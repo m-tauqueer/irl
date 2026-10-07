@@ -1,0 +1,12 @@
+node_modules
+**/node_modules
+**/dist
+**/dist-test
+**/.next
+packages/database/generated
+.git
+docs
+*.log
+.env
+.env.*
+!.env.example

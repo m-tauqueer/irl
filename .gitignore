@@ -1,6 +1,8 @@
 node_modules/
 .pnpm-store/
 dist/
+dist-test/
+packages/database/generated/
 .next/
 *.tsbuildinfo
 coverage/

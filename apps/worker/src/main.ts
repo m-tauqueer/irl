@@ -1,10 +1,20 @@
+import { loadOperatorConfig } from "@ca/config";
 import { PRODUCT_NAME } from "@ca/contracts";
-import { requiresExplicitScope } from "@ca/domain";
+import { startCommandWorker } from "@ca/queue";
 
-const configuredScope = process.env.WORKER_SCOPE_ID;
-if (configuredScope) {
-  const scopeId = requiresExplicitScope(configuredScope);
-  process.stdout.write(`${PRODUCT_NAME} worker ready for explicit scope ${scopeId}\n`);
-} else {
-  process.stdout.write(`${PRODUCT_NAME} worker ready. Jobs require an explicit scopeId.\n`);
+const config = loadOperatorConfig();
+const worker = await startCommandWorker(config.databaseUrl);
+
+process.stdout.write(`${PRODUCT_NAME} worker ready\n`);
+
+async function shutdown(): Promise<void> {
+  await worker.shutdown();
+  process.exit(0);
 }
+
+process.on("SIGTERM", () => {
+  void shutdown();
+});
+process.on("SIGINT", () => {
+  void shutdown();
+});

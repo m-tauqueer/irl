@@ -9,6 +9,8 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@ca/config": "workspace:*",
+    "@ca/database": "workspace:*",
     "@ca/contracts": "workspace:*",
     "@ca/domain": "workspace:*",
     "@nestjs/common": "12.1.2",

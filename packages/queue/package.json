@@ -1,0 +1,28 @@
+{
+  "name": "@ca/queue",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test --test-concurrency=1 dist-test/test/*.test.js"
+  },
+  "dependencies": {
+    "@ca/contracts": "workspace:*",
+    "@ca/database": "workspace:*",
+    "pg": "8.16.3",
+    "pg-boss": "12.37.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "@types/pg": "8.15.5",
+    "typescript": "5.9.3"
+  }
+}

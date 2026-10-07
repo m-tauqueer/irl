@@ -1,0 +1,96 @@
+# Local installation. Required variables are SESSION_SECRET (at least 32 characters),
+# CREDENTIAL_ENCRYPTION_KEY (base64 of 32 bytes), CREDENTIAL_ENCRYPTION_KEY_ID,
+# GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_ALLOWED_HOSTED_DOMAINS,
+# INSTALLATION_DEPLOYED_AT, and POSTGRES_PASSWORD.
+# Production refuses to start when any required value is missing.
+# Migrate runs once before the API and worker. Readiness stays false until that migration has finished.
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: irl
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: irl
+    volumes:
+      - irl-postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U irl -d irl"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["pnpm", "--filter", "@ca/database", "exec", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://irl:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/irl
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["node", "apps/api/dist/main.js"]
+    environment: &app_env
+      NODE_ENV: production
+      PORT: "3001"
+      DATABASE_URL: postgresql://irl:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/irl
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+      API_BASE_URL: ${API_BASE_URL:-http://localhost:3001}
+      INSTALLATION_DEPLOYED_AT: ${INSTALLATION_DEPLOYED_AT:?INSTALLATION_DEPLOYED_AT is required}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?CREDENTIAL_ENCRYPTION_KEY is required}
+      CREDENTIAL_ENCRYPTION_KEY_ID: ${CREDENTIAL_ENCRYPTION_KEY_ID:?CREDENTIAL_ENCRYPTION_KEY_ID is required}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?GOOGLE_CLIENT_SECRET is required}
+      GOOGLE_ALLOWED_HOSTED_DOMAINS: ${GOOGLE_ALLOWED_HOSTED_DOMAINS:?GOOGLE_ALLOWED_HOSTED_DOMAINS is required}
+      AI_ENABLED: "false"
+      PAID_COLLECTION_ENABLED: "false"
+      AUTO_RECHARGE: "false"
+    ports:
+      - "3001:3001"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/api/v1/ready').then((response)=>process.exit(response.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  worker:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["node", "apps/worker/dist/main.js"]
+    environment:
+      <<: *app_env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["pnpm", "--filter", "@ca/web", "exec", "next", "start", "--port", "3000"]
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  irl-postgres:

@@ -74,7 +74,7 @@ P00 closes its feasibility review when specification tasks are accepted; its X p
 
 ## P01 — Foundation, runtime, migrations and verification
 
-Status: IN_PROGRESS. P01.S01.T01 is accepted. Goal: establish a small portable app with one database and durable workers. Relevant requirements: FR-007/019/025, NFR-001–005/007/010–012. Authenticated X access is not a dependency.
+Status: IN_PROGRESS. P01.S01 and P01.S02 are accepted. Next is P01.S03. Goal: establish a small portable app with one database and durable workers. Relevant requirements: FR-007/019/025, NFR-001–005/007/010–012. Authenticated X access is not a dependency.
 
 ### P01.S01 — Application and canonical schema
 
@@ -84,32 +84,37 @@ Status: IN_PROGRESS. P01.S01.T01 is accepted. Goal: establish a small portable a
 - Validate: clean install, typecheck and minimal application build with pinned runtime/toolchain. Artifacts: application/package skeleton and local-development commands.
 - Result (2026-10-07): accepted. `pnpm install`, `pnpm typecheck`, and `pnpm build` exited 0 on Node v26.7.0. `GET /api/v1/health` returned 200. Evidence: `docs/evidence/p01-s01-t01.md`. No browser session was run.
 
-**P01.S01.T02 — Define shared contract and configuration boundaries [NOT_STARTED]**
+**P01.S01.T02 — Define shared contract and configuration boundaries [DONE]**
 - Dependencies: P01.S01.T01.
 - Accept: validate environment, identifiers, API errors, pagination, metric availability and version envelopes; distinguish operator configuration from workspace settings.
 - Validate: invalid/absent critical configuration fails closed and contract fixtures serialize consistently. Artifacts: shared contracts/config modules and sanitized `.env.example` files.
+- Result (2026-10-07): accepted. `pnpm test`, `pnpm typecheck`, and `pnpm build` exited 0. Thirteen contract and configuration tests passed. Empty environment startup exited 1 without printing secret values. Logic review moved shape errors off `IMPORT_INVALID` and kept configuration errors out of the public API list. Evidence: `docs/evidence/p01-s01-t02.md`.
 
-**P01.S01.T03 — Implement canonical baseline migrations [NOT_STARTED]**
+**P01.S01.T03 — Implement canonical baseline migrations [DONE]**
 - Dependencies: P01.S01.T02.
 - Accept: migrations create unified Scope, memberships/invites, verified profiles, nullable manual-account identity, accounts/posts, versioned credentials, observations, jobs/audit/usage structures and required constraints/indexes.
 - Validate: migrate empty PostgreSQL and an earlier fixture; test scope/account/post constraints, null identity and unique verified claims. Artifacts: Prisma schema, migration history and database integration fixtures.
+- Result (2026-10-07): accepted on PostgreSQL 18.6. Empty and earlier-empty databases migrated, and the empty database accepted the migration again. Constraint tests passed for scope shape, manual null identity, unique verified claims, wrong-account snapshots, exact zero, missing-not-zero, approximate display, pre-cutoff posts, and last-owner removal. Evidence: `docs/evidence/p01-s01-t03.md`.
 
 ### P01.S02 — Durable runtime and installation
 
-**P01.S02.T01 — Establish pg-boss API/worker lifecycle [NOT_STARTED]**
+**P01.S02.T01 — Establish pg-boss API/worker lifecycle [DONE]**
 - Dependencies: P01.S01.T03.
 - Accept: worker claims durable bounded jobs, retries classified failures, preserves operation identity and shuts down safely; use pg-boss in PostgreSQL, without an extra queue service.
 - Validate: restart during a fixture job and run two workers; no lost accepted work or duplicate effective domain result. Artifacts: queue adapter, worker bootstrap and lifecycle integration checks.
+- Result (2026-10-07): accepted. Two workers and a replacement worker left one `application_jobs` row per operation. Evidence: `docs/evidence/p01-s02-t01.md`.
 
-**P01.S02.T02 — Add Docker and startup/migration behavior [NOT_STARTED]**
+**P01.S02.T02 — Add Docker and startup/migration behavior [DONE]**
 - Dependencies: P01.S02.T01.
 - Accept: documented containers start web/API/worker/PostgreSQL with persistent storage, explicit migration execution, readiness and required secrets; production misconfiguration fails safely.
 - Validate: fresh supported Docker setup and restart preserve fixture data; readiness stays false before dependencies/migrations are ready. Artifacts: Docker files/compose, startup scripts and setup draft.
+- Result (2026-10-07): accepted. Compose migrated PostgreSQL before the API became healthy. Readiness was false on an empty database and true after migration. A restarted database kept the inserted user. Production startup without required settings exited 1. Evidence: `docs/evidence/p01-s02-t02.md`.
 
-**P01.S02.T03 — Add database transaction and event utilities [NOT_STARTED]**
+**P01.S02.T03 — Add database transaction and event utilities [DONE]**
 - Dependencies: P01.S02.T01.
 - Accept: shared utilities support scoped transactions, operation IDs, bounded pagination, audit records and reservation/job atomicity without API/worker logic divergence.
 - Validate: rollback/failure/concurrent-claim integration cases in real PostgreSQL. Artifacts: shared persistence utilities and transaction fixtures.
+- Result (2026-10-07): accepted. Rollback removed the audit row, concurrent claims kept one reservation, and pagination rejected a limit above 100. The queue worker uses the same transaction helper. Evidence: `docs/evidence/p01-s02-t03.md`.
 
 ### P01.S03 — CI and operational visibility
 

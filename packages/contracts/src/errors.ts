@@ -1,0 +1,55 @@
+export const API_ERROR_CODES = [
+  "UNAUTHENTICATED",
+  "FORBIDDEN_SCOPE",
+  "INSUFFICIENT_ROLE",
+  "ACCOUNT_OWNERSHIP_CONFLICT",
+  "REAUTH_REQUIRED",
+  "CAPABILITY_UNAVAILABLE",
+  "COOLDOWN_ACTIVE",
+  "BUDGET_EXHAUSTED",
+  "PROVIDER_RATE_LIMITED",
+  "BASELINE_INSUFFICIENT",
+  "IMPORT_INVALID",
+] as const;
+
+export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
+
+const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
+  UNAUTHENTICATED: "Authentication is required.",
+  FORBIDDEN_SCOPE: "That scope is not available.",
+  INSUFFICIENT_ROLE: "This action is not available for the current role.",
+  ACCOUNT_OWNERSHIP_CONFLICT: "That social profile cannot be connected.",
+  REAUTH_REQUIRED: "The connection needs to be authorized again.",
+  CAPABILITY_UNAVAILABLE: "That provider capability is not available.",
+  COOLDOWN_ACTIVE: "This action is in a cooldown period.",
+  BUDGET_EXHAUSTED: "The usage allowance is exhausted.",
+  PROVIDER_RATE_LIMITED: "The provider rate limit was reached.",
+  BASELINE_INSUFFICIENT: "There is not enough history for this comparison.",
+  IMPORT_INVALID: "The import could not be accepted.",
+};
+
+export class SchemaError extends Error {
+  constructor() {
+    super("The value could not be accepted.");
+    this.name = "SchemaError";
+  }
+}
+
+export class ContractError extends Error {
+  readonly code: ApiErrorCode;
+
+  constructor(code: ApiErrorCode) {
+    super(API_ERROR_MESSAGES[code]);
+    this.name = "ContractError";
+    this.code = code;
+  }
+}
+
+export interface ApiErrorBody {
+  code: ApiErrorCode;
+  message: string;
+}
+
+export function apiErrorBody(code: ApiErrorCode): ApiErrorBody {
+  return { code, message: API_ERROR_MESSAGES[code] };
+}

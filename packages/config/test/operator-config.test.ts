@@ -1,0 +1,119 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { ConfigError, loadOperatorConfig } from "../src/index.js";
+
+function findExampleEnv(): string {
+  let dir = dirname(fileURLToPath(import.meta.url));
+  for (let depth = 0; depth < 6; depth += 1) {
+    const candidate = join(dir, ".env.example");
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+    dir = dirname(dir);
+  }
+  throw new Error("missing example configuration");
+}
+
+function validEnv(): Record<string, string> {
+  return {
+    NODE_ENV: "test",
+    DATABASE_URL: "postgresql://irl:irl@localhost:5432/irl",
+    APP_BASE_URL: "http://localhost:3000",
+    API_BASE_URL: "http://localhost:3001",
+    INSTALLATION_DEPLOYED_AT: "2026-10-07T00:00:00.000Z",
+    SESSION_SECRET: "s".repeat(32),
+    CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+    CREDENTIAL_ENCRYPTION_KEY_ID: "local-1",
+    GOOGLE_CLIENT_ID: "google-client",
+    GOOGLE_CLIENT_SECRET: "google-secret",
+    GOOGLE_ALLOWED_HOSTED_DOMAINS: "example.com",
+  };
+}
+
+test("valid operator configuration loads and leaves paid collection off", () => {
+  const config = loadOperatorConfig(validEnv());
+  assert.equal(config.aiEnabled, false);
+  assert.equal(config.paidCollectionEnabled, false);
+  assert.equal(config.installationDeployedAt, "2026-10-07T00:00:00.000Z");
+  assert.deepEqual(config.googleAllowedHostedDomains, ["example.com"]);
+  assert.equal(config.xClientId, undefined);
+});
+
+test("absent critical configuration fails closed without echoing values", () => {
+  const env = validEnv();
+  delete env.DATABASE_URL;
+  env.SESSION_SECRET = "too-short";
+  assert.throws(
+    () => loadOperatorConfig(env),
+    (error: unknown) => {
+      assert.ok(error instanceof ConfigError);
+      assert.deepEqual(error.keys.sort(), ["DATABASE_URL", "SESSION_SECRET"]);
+      assert.equal(error.message.includes("too-short"), false);
+      assert.equal(JSON.stringify(error.keys).includes("google-secret"), false);
+      return true;
+    },
+  );
+});
+
+test("optional provider credentials can be absent, but a partial pair fails", () => {
+  const missingX = validEnv();
+  const config = loadOperatorConfig(missingX);
+  assert.equal(config.xClientSecret, undefined);
+
+  const partial = validEnv();
+  partial.X_CLIENT_ID = "x-client";
+  assert.throws(() => loadOperatorConfig(partial), (error: unknown) => error instanceof ConfigError && error.keys.includes("X_CLIENT_SECRET"));
+});
+
+test("enabled AI requires one provider and a key; disabled AI does not", () => {
+  const disabled = validEnv();
+  assert.equal(loadOperatorConfig(disabled).aiApiKey, undefined);
+
+  const enabled = validEnv();
+  enabled.AI_ENABLED = "true";
+  enabled.AI_PROVIDER = "claude";
+  enabled.AI_MODEL = "claude-test";
+  assert.throws(() => loadOperatorConfig(enabled), (error: unknown) => error instanceof ConfigError && error.keys.includes("AI_API_KEY"));
+
+  enabled.AI_API_KEY = "test-key";
+  assert.equal(loadOperatorConfig(enabled).aiProvider, "claude");
+});
+
+test("automatic recharge cannot be turned on through configuration", () => {
+  const env = validEnv();
+  env.AUTO_RECHARGE = "true";
+  assert.throws(() => loadOperatorConfig(env), (error: unknown) => error instanceof ConfigError && error.keys.includes("AUTO_RECHARGE"));
+});
+
+test("public environment names cannot carry secrets", () => {
+  const env = validEnv();
+  env.NEXT_PUBLIC_SESSION_SECRET = "s".repeat(32);
+  assert.throws(
+    () => loadOperatorConfig(env),
+    (error: unknown) => error instanceof ConfigError && error.keys.includes("NEXT_PUBLIC_SESSION_SECRET"),
+  );
+});
+
+test("the checked-in example is not a working configuration", () => {
+  const example = readFileSync(findExampleEnv(), "utf8");
+  const env: Record<string, string> = {};
+  for (const line of example.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) {
+      continue;
+    }
+    const separator = trimmed.indexOf("=");
+    env[trimmed.slice(0, separator)] = trimmed.slice(separator + 1);
+  }
+  assert.throws(() => loadOperatorConfig(env), ConfigError);
+});
+
+test("workspace setting fields are not operator environment keys", () => {
+  const env = validEnv();
+  env.manualCooldown = "15m";
+  const config = loadOperatorConfig(env);
+  assert.equal(JSON.stringify(config).includes("15m"), false);
+});

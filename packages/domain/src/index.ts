@@ -1,4 +1,4 @@
-import type { ScopeKind, WorkspaceRole } from "@ca/contracts";
+import { parseScopeId, type ScopeKind, type WorkspaceRole } from "@ca/contracts";
 
 export interface ScopeRef {
   scopeId: string;
@@ -12,8 +12,5 @@ export interface ActorContext {
 }
 
 export function requiresExplicitScope(scopeId: string | undefined): string {
-  if (!scopeId) {
-    throw new Error("FORBIDDEN_SCOPE");
-  }
-  return scopeId;
+  return parseScopeId(scopeId);
 }

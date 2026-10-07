@@ -2,11 +2,11 @@
 
 Updated: 2026-10-07. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
 
-Current phase: P01. Current subphase: P01.S01. Do not start P01.S02 until this subphase's checks pass. Do not start P02 until the owner completes the P01 manual check.
+Current phase: P01. Subphases P01.S01 and P01.S02 are complete and their combined checks passed. Next subphase: P01.S03. Do not start P02 until the owner completes the P01 manual check.
 
 ## Workspace check
 
-- `irl` contains planning documents only. It is not a git repository. No application scaffold exists.
+- `irl` is a git repository with a public GitHub remote. The foundation skeleton and P01.S01.T02 are implemented locally and are not yet in a new commit.
 - Postiz reference checkout `/home/tauqueer/Desktop/Work/postiz-app` is at `22c034188092be11576190a05a82563a53efed9a`.
 - Local runtimes observed: Node `v26.7.0`, pnpm `11.5.2`, Docker `29.7.2`, PostgreSQL client `18.4`.
 - Sibling Postiz, Engram, and component-library trees stay read-only.
@@ -20,6 +20,11 @@ Current phase: P01. Current subphase: P01.S01. Do not start P01.S02 until this s
 | P00.S03.T01 | DONE | Locked as `observation-manual-stub-v1`. Evidence: `docs/evidence/observation-manual-stub-v1.md`. |
 | P00.S03.T02 | DONE | Owner instructions still match. Live gates recorded. Evidence: `docs/evidence/p00-s03-t02-gate-register.md`. |
 | P01.S01.T01 | DONE | Web, API, worker, contracts, and domain compile. Health route returned 200. Evidence: `docs/evidence/p01-s01-t01.md`. |
+| P01.S01.T02 | DONE | Operator configuration fails closed. Contract tests passed, then a logic review corrected error codes. Evidence: `docs/evidence/p01-s01-t02.md`. |
+| P01.S01.T03 | DONE | Baseline migration applied on PostgreSQL 18.6. Constraint tests passed. Evidence: `docs/evidence/p01-s01-t03.md`. |
+| P01.S02.T01 | DONE | pg-boss workers keep one result per operation across restart. Evidence: `docs/evidence/p01-s02-t01.md`. |
+| P01.S02.T02 | DONE | Compose migrates before readiness. Restart kept the fixture row. Evidence: `docs/evidence/p01-s02-t02.md`. |
+| P01.S02.T03 | DONE | Transaction rollback, exclusive claim, and bounded pagination passed. Evidence: `docs/evidence/p01-s02-t03.md`. |
 | P00.S02.T01 | DONE | Zero-cash protocol written. No call dispatched. Evidence: `docs/evidence/x-access-protocol.md`. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
 

@@ -1,0 +1,29 @@
+{
+  "name": "@ca/database",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && prisma generate",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test --test-concurrency=1 test/*.test.js",
+    "db:migrate": "prisma migrate deploy"
+  },
+  "dependencies": {
+    "@ca/contracts": "workspace:*",
+    "@prisma/client": "7.10.0",
+    "pg": "8.16.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "@types/pg": "8.15.5",
+    "prisma": "7.10.0",
+    "typescript": "5.9.3"
+  }
+}

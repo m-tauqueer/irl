@@ -81,7 +81,7 @@ Target a reproducible Docker Compose installation with Next.js web, NestJS API, 
 
 Expose the web/API through a TLS reverse proxy; do not expose PostgreSQL publicly. Separate migration privileges from routine runtime credentials where practical, restrict secrets to required services, and run containers with minimal filesystem/network privileges. Image readiness must wait for expected schema/configuration, not merely an open port. Worker readiness additionally checks durable queue connectivity and compatible account/policy generations.
 
-The following **proposed names** describe configuration obligations; they are not an existing `.env` or startup API:
+Implemented names are in the repository `.env.example`. The API and worker refuse to start when a critical value is missing or invalid. `PAID_COLLECTION_ENABLED` defaults off. `AUTO_RECHARGE=true` is rejected. Workspace settings such as cooldown and collection enablement are not environment variables.
 
 - `APP_BASE_URL`, `API_BASE_URL`, `DATABASE_URL`, `NODE_ENV`, `INSTALLATION_DEPLOYED_AT`.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOWED_HOSTED_DOMAINS`.

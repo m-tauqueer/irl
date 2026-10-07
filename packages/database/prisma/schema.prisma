@@ -1,0 +1,576 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  DEACTIVATED
+
+  @@map("user_status")
+}
+
+enum ScopeKind {
+  PERSONAL
+  WORKSPACE
+
+  @@map("scope_kind")
+}
+
+enum ScopeLifecycle {
+  ACTIVE
+  DELETING
+  DELETED
+
+  @@map("scope_lifecycle")
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  MEMBER
+
+  @@map("membership_role")
+}
+
+enum MembershipStatus {
+  ACTIVE
+  REMOVED
+
+  @@map("membership_status")
+}
+
+enum IdentityStatus {
+  UNVERIFIED
+  VERIFIED
+
+  @@map("identity_status")
+}
+
+enum ConnectionStatus {
+  MANUAL_ONLY
+  ACTIVE
+  PAUSED
+  REAUTH_REQUIRED
+  BUDGET_PAUSED
+  DISCONNECTED
+  DELETING
+
+  @@map("connection_status")
+}
+
+enum SourceKind {
+  OFFICIAL_API
+  MANUAL
+  IMPORT
+
+  @@map("source_kind")
+}
+
+enum MeasurementKind {
+  LIFETIME
+  INTERVAL
+  POINT_IN_TIME
+
+  @@map("measurement_kind")
+}
+
+enum MetricAvailability {
+  PRESENT
+  UNSUPPORTED
+  PERMISSION_DENIED
+  WINDOW_EXPIRED
+  NOT_RETURNED
+  FETCH_ERROR
+
+  @@map("metric_availability")
+}
+
+enum MetricQuality {
+  EXACT
+  APPROXIMATE
+  INVALID
+
+  @@map("metric_quality")
+}
+
+enum ObservationTrust {
+  API_VERIFIED
+  SELF_REPORTED
+
+  @@map("observation_trust")
+}
+
+enum ReservationState {
+  PENDING
+  CONFIRMED
+  UNCERTAIN
+  RELEASED
+
+  @@map("reservation_state")
+}
+
+enum RunState {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+
+  @@map("run_state")
+}
+
+enum JobState {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+
+  @@map("job_state")
+}
+
+model InstallationConfig {
+  id                 String   @id @db.Uuid
+  deploymentCutoffAt DateTime @map("deployment_cutoff_at") @db.Timestamptz(3)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("installation_config")
+}
+
+model User {
+  id             String     @id @db.Uuid
+  googleIssuer   String     @map("google_issuer")
+  googleSubject  String     @map("google_subject")
+  email          String
+  hostedDomain   String     @map("hosted_domain")
+  status         UserStatus @default(ACTIVE)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastLoginAt    DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  personalScope  Scope?     @relation("PersonalOwner")
+  memberships    Membership[]
+  sessions       Session[]
+  invitesSent    Invite[]   @relation("InvitesSent")
+  invitesAccepted Invite[]  @relation("InvitesAccepted")
+  auditEvents    AuditEvent[]
+
+  @@unique([googleIssuer, googleSubject])
+  @@map("users")
+}
+
+model Scope {
+  id                  String         @id @db.Uuid
+  kind                ScopeKind
+  personalOwnerUserId String?        @unique @map("personal_owner_user_id") @db.Uuid
+  workspaceName       String?        @map("workspace_name")
+  lifecycle           ScopeLifecycle @default(ACTIVE)
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  personalOwner       User?          @relation("PersonalOwner", fields: [personalOwnerUserId], references: [id])
+  memberships         Membership[]
+  invites             Invite[]
+  accounts            ScopeAccount[]
+  auditEvents         AuditEvent[]
+  jobs                ApplicationJob[]
+  reports             AnalysisReport[]
+  policies            UsagePolicy[]
+
+  @@map("scopes")
+}
+
+model Membership {
+  scopeId   String           @map("scope_id") @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  role      MembershipRole
+  status    MembershipStatus @default(ACTIVE)
+  joinedAt  DateTime         @default(now()) @map("joined_at") @db.Timestamptz(3)
+  changedAt DateTime         @default(now()) @map("changed_at") @db.Timestamptz(3)
+  scope     Scope            @relation(fields: [scopeId], references: [id])
+  user      User             @relation(fields: [userId], references: [id])
+
+  @@id([scopeId, userId])
+  @@map("memberships")
+}
+
+model Session {
+  id                String    @id @db.Uuid
+  tokenHash         String    @unique @map("token_hash")
+  userId            String    @map("user_id") @db.Uuid
+  issuedAt          DateTime  @default(now()) @map("issued_at") @db.Timestamptz(3)
+  idleExpiresAt     DateTime  @map("idle_expires_at") @db.Timestamptz(3)
+  absoluteExpiresAt DateTime  @map("absolute_expires_at") @db.Timestamptz(3)
+  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz(3)
+  authenticationDomain String @map("authentication_domain")
+  user              User      @relation(fields: [userId], references: [id])
+
+  @@map("sessions")
+}
+
+model Invite {
+  id               String           @id @db.Uuid
+  scopeId          String           @map("scope_id") @db.Uuid
+  tokenHash        String           @unique @map("token_hash")
+  intendedEmail    String           @map("intended_email")
+  role             MembershipRole
+  invitedByUserId  String           @map("invited_by_user_id") @db.Uuid
+  expiresAt        DateTime         @map("expires_at") @db.Timestamptz(3)
+  revokedAt        DateTime?        @map("revoked_at") @db.Timestamptz(3)
+  acceptedAt       DateTime?        @map("accepted_at") @db.Timestamptz(3)
+  acceptedByUserId String?          @map("accepted_by_user_id") @db.Uuid
+  scope            Scope            @relation(fields: [scopeId], references: [id])
+  invitedBy        User             @relation("InvitesSent", fields: [invitedByUserId], references: [id])
+  acceptedBy       User?            @relation("InvitesAccepted", fields: [acceptedByUserId], references: [id])
+
+  @@map("invites")
+}
+
+model AuditEvent {
+  id         String   @id @db.Uuid
+  actorUserId String? @map("actor_user_id") @db.Uuid
+  workerId   String?  @map("worker_id")
+  scopeId    String?  @map("scope_id") @db.Uuid
+  action     String
+  targetIds  Json     @map("target_ids") @db.JsonB
+  metadata   Json     @db.JsonB
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  actor      User?    @relation(fields: [actorUserId], references: [id])
+  scope      Scope?   @relation(fields: [scopeId], references: [id])
+
+  @@index([scopeId, createdAt])
+  @@map("audit_events")
+}
+
+model SocialProfile {
+  id                String   @id @db.Uuid
+  platform          String
+  identityNamespace String   @map("identity_namespace")
+  externalAccountId String   @map("external_account_id")
+  entityType        String   @map("entity_type")
+  verifiedAt        DateTime @map("verified_at") @db.Timestamptz(3)
+  account           ScopeAccount?
+
+  @@unique([platform, identityNamespace, externalAccountId, entityType])
+  @@map("social_profiles")
+}
+
+model ScopeAccount {
+  id                  String           @id @db.Uuid
+  scopeId             String           @map("scope_id") @db.Uuid
+  socialProfileId     String?          @unique @map("social_profile_id") @db.Uuid
+  platform            String
+  displayHandle       String?          @map("display_handle")
+  displayName         String?          @map("display_name")
+  identityStatus      IdentityStatus   @default(UNVERIFIED) @map("identity_status")
+  connectionStatus    ConnectionStatus @map("connection_status")
+  generation          Int              @default(1)
+  eligiblePostsSince  DateTime         @map("eligible_posts_since") @db.Timestamptz(3)
+  trackingStartedAt   DateTime?        @map("tracking_started_at") @db.Timestamptz(3)
+  discoveryCheckpoint Json?            @map("discovery_checkpoint") @db.JsonB
+  createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  scope               Scope            @relation(fields: [scopeId], references: [id])
+  socialProfile       SocialProfile?   @relation(fields: [socialProfileId], references: [id])
+  bindings            CollectorBinding[]
+  posts               Post[]
+  runs                CollectionRun[]
+  accountSnapshots    AccountSnapshot[]
+
+  @@unique([id, scopeId])
+  @@index([scopeId])
+  @@map("scope_accounts")
+}
+
+model CollectorBinding {
+  id                      String     @id @db.Uuid
+  scopeId                 String     @map("scope_id") @db.Uuid
+  accountId               String     @map("account_id") @db.Uuid
+  sourceKind              SourceKind @map("source_kind")
+  adapterVersion          String     @map("adapter_version")
+  capabilityVersion       String     @map("capability_version")
+  status                  String
+  authenticationPrincipal String?    @map("authentication_principal")
+  createdAt               DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  supersededAt            DateTime?  @map("superseded_at") @db.Timestamptz(3)
+  account                 ScopeAccount @relation(fields: [accountId, scopeId], references: [id, scopeId])
+  credentials             Credential[]
+  postSnapshots           PostSnapshot[]
+  accountSnapshots        AccountSnapshot[]
+
+  @@unique([id, accountId, scopeId])
+  @@map("collector_bindings")
+}
+
+model Credential {
+  id                     String    @id @db.Uuid
+  scopeId                String    @map("scope_id") @db.Uuid
+  accountId              String    @map("account_id") @db.Uuid
+  bindingId              String    @map("binding_id") @db.Uuid
+  accessCiphertext       Bytes     @map("access_ciphertext")
+  refreshCiphertext      Bytes?    @map("refresh_ciphertext")
+  encryptionKeyVersion   String    @map("encryption_key_version")
+  credentialVersion      Int       @map("credential_version")
+  expiresAt              DateTime? @map("expires_at") @db.Timestamptz(3)
+  refreshLeaseOwner      String?   @map("refresh_lease_owner")
+  refreshLeaseEpoch      Int?      @map("refresh_lease_epoch")
+  refreshLeaseUntil      DateTime? @map("refresh_lease_until") @db.Timestamptz(3)
+  revokedAt              DateTime? @map("revoked_at") @db.Timestamptz(3)
+  binding                CollectorBinding @relation(fields: [bindingId, accountId, scopeId], references: [id, accountId, scopeId])
+  refreshAttempts        CredentialRefreshAttempt[]
+
+  @@map("credentials")
+}
+
+model CredentialRefreshAttempt {
+  id                 String   @id @db.Uuid
+  credentialId       String   @map("credential_id") @db.Uuid
+  accountId          String   @map("account_id") @db.Uuid
+  scopeId            String   @map("scope_id") @db.Uuid
+  credentialVersion  Int      @map("credential_version")
+  accountGeneration  Int      @map("account_generation")
+  leaseOwner         String   @map("lease_owner")
+  leaseEpoch         Int      @map("lease_epoch")
+  dispatchedAt       DateTime @map("dispatched_at") @db.Timestamptz(3)
+  outcome            String
+  recoveryState      String   @map("recovery_state")
+  credential         Credential @relation(fields: [credentialId], references: [id])
+
+  @@map("credential_refresh_attempts")
+}
+
+model OAuthAttempt {
+  id                     String    @id @db.Uuid
+  stateHash              String    @unique @map("state_hash")
+  actorUserId            String    @map("actor_user_id") @db.Uuid
+  sessionId              String    @map("session_id") @db.Uuid
+  scopeId                String    @map("scope_id") @db.Uuid
+  provider               String
+  intendedAccountId      String?   @map("intended_account_id") @db.Uuid
+  pkceVerifierCiphertext Bytes?    @map("pkce_verifier_ciphertext")
+  expiresAt              DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt             DateTime? @map("consumed_at") @db.Timestamptz(3)
+
+  @@map("oauth_attempts")
+}
+
+model Post {
+  id              String    @id @db.Uuid
+  scopeId         String    @map("scope_id") @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  externalPostId  String?   @map("external_post_id")
+  manualDedupKey  String?   @map("manual_dedup_key")
+  canonicalUrl    String?   @map("canonical_url")
+  publishedAt     DateTime? @map("published_at") @db.Timestamptz(3)
+  discoveredAt    DateTime  @map("discovered_at") @db.Timestamptz(3)
+  contentMetadata Json      @default("{}") @map("content_metadata") @db.JsonB
+  deletionState   String    @default("ACTIVE") @map("deletion_state")
+  metadataSource  String    @map("metadata_source")
+  account         ScopeAccount @relation(fields: [accountId, scopeId], references: [id, scopeId])
+  snapshots       PostSnapshot[]
+
+  @@unique([id, scopeId])
+  @@unique([id, accountId, scopeId])
+  @@index([accountId, publishedAt, id])
+  @@map("posts")
+}
+
+model CollectionRun {
+  id             String    @id @db.Uuid
+  scopeId        String    @map("scope_id") @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  trigger        String
+  actorUserId    String?   @map("actor_user_id") @db.Uuid
+  idempotencyKey String    @map("idempotency_key")
+  generation     Int
+  state          RunState
+  checkpoints    Json      @default("{}") @db.JsonB
+  startedAt      DateTime? @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
+  resultCounts   Json      @default("{}") @map("result_counts") @db.JsonB
+  failureReason  String?   @map("failure_reason")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  account        ScopeAccount @relation(fields: [accountId, scopeId], references: [id, scopeId])
+  attempts       RequestAttempt[]
+  postSnapshots  PostSnapshot[]
+  accountSnapshots AccountSnapshot[]
+
+  @@unique([id, accountId, scopeId])
+  @@unique([scopeId, idempotencyKey])
+  @@index([accountId, state, createdAt])
+  @@map("collection_runs")
+}
+
+model PostSnapshot {
+  id                    String            @id @db.Uuid
+  scopeId               String            @map("scope_id") @db.Uuid
+  accountId             String            @map("account_id") @db.Uuid
+  postId                String            @map("post_id") @db.Uuid
+  bindingId             String            @map("binding_id") @db.Uuid
+  collectionRunId       String            @map("collection_run_id") @db.Uuid
+  observationKey        String            @unique @map("observation_key")
+  observedAt            DateTime          @map("observed_at") @db.Timestamptz(3)
+  collectedAt           DateTime          @map("collected_at") @db.Timestamptz(3)
+  providerMeasuredAt    DateTime?         @map("provider_measured_at") @db.Timestamptz(3)
+  measurementKind       MeasurementKind   @map("measurement_kind")
+  periodStart           DateTime?         @map("period_start") @db.Timestamptz(3)
+  periodEnd             DateTime?         @map("period_end") @db.Timestamptz(3)
+  sourceKind            SourceKind        @map("source_kind")
+  trust                 ObservationTrust
+  sourceVersion         String            @map("source_version")
+  metricSchemaVersion   String            @map("metric_schema_version")
+  quality               MetricQuality
+  metricMetadata        Json              @map("metric_metadata") @db.JsonB
+  supersedesSnapshotId  String?           @map("supersedes_snapshot_id") @db.Uuid
+  impressions           BigInt?
+  views                 BigInt?
+  reach                 BigInt?
+  likes                 BigInt?
+  replies               BigInt?
+  comments              BigInt?
+  reposts               BigInt?
+  quotes                BigInt?
+  bookmarks             BigInt?
+  clicks                BigInt?
+  profileVisits         BigInt?           @map("profile_visits")
+  post                  Post              @relation(fields: [postId, accountId, scopeId], references: [id, accountId, scopeId])
+  binding               CollectorBinding  @relation(fields: [bindingId, accountId, scopeId], references: [id, accountId, scopeId])
+  collectionRun         CollectionRun     @relation(fields: [collectionRunId, accountId, scopeId], references: [id, accountId, scopeId])
+  supersedes            PostSnapshot?     @relation("SnapshotRevision", fields: [supersedesSnapshotId], references: [id])
+  supersededBy          PostSnapshot[]    @relation("SnapshotRevision")
+
+  @@index([postId, observedAt, id])
+  @@map("post_snapshots")
+}
+
+model AccountSnapshot {
+  id                  String           @id @db.Uuid
+  scopeId             String           @map("scope_id") @db.Uuid
+  accountId           String           @map("account_id") @db.Uuid
+  bindingId           String           @map("binding_id") @db.Uuid
+  collectionRunId     String           @map("collection_run_id") @db.Uuid
+  observationKey      String           @unique @map("observation_key")
+  observedAt          DateTime         @map("observed_at") @db.Timestamptz(3)
+  collectedAt         DateTime         @map("collected_at") @db.Timestamptz(3)
+  providerMeasuredAt  DateTime?        @map("provider_measured_at") @db.Timestamptz(3)
+  measurementKind     MeasurementKind  @map("measurement_kind")
+  sourceKind          SourceKind       @map("source_kind")
+  trust               ObservationTrust
+  sourceVersion       String           @map("source_version")
+  metricSchemaVersion String           @map("metric_schema_version")
+  quality             MetricQuality
+  metricMetadata      Json             @map("metric_metadata") @db.JsonB
+  followers           BigInt?
+  following           BigInt?
+  totalPosts          BigInt?          @map("total_posts")
+  account             ScopeAccount     @relation(fields: [accountId, scopeId], references: [id, scopeId])
+  binding             CollectorBinding @relation(fields: [bindingId, accountId, scopeId], references: [id, accountId, scopeId])
+  collectionRun       CollectionRun    @relation(fields: [collectionRunId, accountId, scopeId], references: [id, accountId, scopeId])
+
+  @@index([accountId, observedAt, id])
+  @@map("account_snapshots")
+}
+
+model RequestAttempt {
+  id                  String            @id @db.Uuid
+  runId               String            @map("run_id") @db.Uuid
+  scopeId             String            @map("scope_id") @db.Uuid
+  accountId           String            @map("account_id") @db.Uuid
+  endpointFamily      String            @map("endpoint_family")
+  attemptIdentity     String            @map("attempt_identity")
+  dispatchedAt        DateTime          @map("dispatched_at") @db.Timestamptz(3)
+  outcome             String
+  resourceEstimate    Json              @map("resource_estimate") @db.JsonB
+  rateLimitMetadata   Json              @default("{}") @map("rate_limit_metadata") @db.JsonB
+  reconciliationState String            @map("reconciliation_state")
+  run                 CollectionRun     @relation(fields: [runId, accountId, scopeId], references: [id, accountId, scopeId])
+  ledgerEntries       UsageLedgerEntry[]
+
+  @@unique([runId, attemptIdentity])
+  @@map("request_attempts")
+}
+
+model UsagePolicy {
+  id               String   @id @db.Uuid
+  scopeId          String?  @map("scope_id") @db.Uuid
+  userId           String?  @map("user_id") @db.Uuid
+  enabledCollectors Json    @map("enabled_collectors") @db.JsonB
+  manualCooldown   String   @map("manual_cooldown")
+  aiRequestLimit   Int      @map("ai_request_limit")
+  aiTokenLimit     Int      @map("ai_token_limit")
+  effectiveVersion Int      @map("effective_version")
+  scope            Scope?   @relation(fields: [scopeId], references: [id])
+
+  @@map("usage_policies")
+}
+
+model BudgetReservation {
+  id              String           @id @db.Uuid
+  requestIdentity String           @map("request_identity")
+  scopeId         String           @map("scope_id") @db.Uuid
+  accountId       String?          @map("account_id") @db.Uuid
+  actorUserId     String?          @map("actor_user_id") @db.Uuid
+  allowanceType   String           @map("allowance_type")
+  reservedQuantity BigInt          @map("reserved_quantity")
+  state           ReservationState
+  estimateVersion Int              @map("estimate_version")
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @default(now()) @map("updated_at") @db.Timestamptz(3)
+  ledgerEntries   UsageLedgerEntry[]
+
+  @@unique([scopeId, requestIdentity])
+  @@map("budget_reservations")
+}
+
+model UsageLedgerEntry {
+  id               String            @id @db.Uuid
+  attemptId        String?           @map("attempt_id") @db.Uuid
+  reservationId    String            @map("reservation_id") @db.Uuid
+  scopeId          String            @map("scope_id") @db.Uuid
+  accountId        String            @map("account_id") @db.Uuid
+  estimatedUsage   BigInt            @map("estimated_usage")
+  observedUsage    BigInt?           @map("observed_usage")
+  evidenceSource   String            @map("evidence_source")
+  reconciliation   Json              @db.JsonB
+  attempt          RequestAttempt?   @relation(fields: [attemptId], references: [id])
+  reservation      BudgetReservation @relation(fields: [reservationId], references: [id])
+
+  @@map("usage_ledger_entries")
+}
+
+model AnalysisReport {
+  id                     String   @id @db.Uuid
+  scopeId                String   @map("scope_id") @db.Uuid
+  subjectType            String   @map("subject_type")
+  subjectId              String   @map("subject_id") @db.Uuid
+  requestedByUserId      String   @map("requested_by_user_id") @db.Uuid
+  factsSchemaVersion     String   @map("facts_schema_version")
+  algorithmVersion       String   @map("algorithm_version")
+  evidenceSnapshotIds    Json     @map("evidence_snapshot_ids") @db.JsonB
+  asOf                   DateTime @map("as_of") @db.Timestamptz(3)
+  knowledgeCutoffAt      DateTime @map("knowledge_cutoff_at") @db.Timestamptz(3)
+  provider               String?
+  model                  String?
+  templateVersion        String   @map("template_version")
+  inputHash              String   @map("input_hash")
+  state                  String
+  validatedOutput        Json?    @map("validated_output") @db.JsonB
+  usage                  Json     @db.JsonB
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  scope                  Scope    @relation(fields: [scopeId], references: [id])
+
+  @@index([scopeId, subjectId, createdAt])
+  @@map("analysis_reports")
+}
+
+model ApplicationJob {
+  id             String   @id @db.Uuid
+  scopeId        String   @map("scope_id") @db.Uuid
+  kind           String
+  subjectIds     Json     @map("subject_ids") @db.JsonB
+  idempotencyKey String   @map("idempotency_key")
+  state          JobState
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  scope          Scope    @relation(fields: [scopeId], references: [id])
+
+  @@unique([scopeId, idempotencyKey])
+  @@map("application_jobs")
+}
