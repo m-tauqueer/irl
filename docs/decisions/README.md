@@ -1,0 +1,24 @@
+# Decision Register
+
+Baseline: 2026-10-07. Read this register before changing the architecture.
+
+Owner decisions are confirmed in the conversation. Technical baseline decisions are selected implementation defaults, supported by the audit; they remain revisitable with evidence. A change must update its decision record and every affected specification/task.
+
+## Records
+
+- [0001 — Foundation and selective Postiz reuse](0001-foundation.md): owner-confirmed.
+- [0002 — Company login, scopes and roles](0002-identity-scopes-and-roles.md): owner-confirmed core; security mechanics are technical defaults.
+- [0003 — Free-first collection and provider gates](0003-free-first-collection.md): owner-confirmed approach; actual eligibility pending.
+- [0004 — PostgreSQL runtime and durable jobs](0004-runtime-and-storage.md): selected technical baseline.
+- [0005 — Observations and deterministic analytics](0005-observations-and-analytics.md): owner-confirmed principle; initial numeric rules are technical defaults.
+- [0006 — AI provider and usage boundaries](0006-ai-provider-and-usage.md): owner-confirmed global key and provider options; implementation contract selected.
+- [0007 — Social identity ownership and source replacement](0007-account-ownership.md): settled planning decision; verification/upgrade safeguards selected.
+- [0008 — Delivery sequence and deferred scope](0008-delivery-sequence.md): owner-confirmed platform priority; detailed gates selected.
+- [0009 — Observation and manual-stub contract lock](0009-observation-contract-lock.md): specification alignment; owner decisions unchanged.
+- [0010 — Project name and implementation cadence](0010-project-name-and-cadence.md): owner-confirmed. The project name is irl. Work proceeds one phase at a time.
+
+## Change protocol
+
+Record context, decision, rejected alternatives, consequences, evidence, affected documents and implementation tasks. Supersede an old record instead of deleting the history. Changing a default must not silently migrate existing observations or invalidate historical report semantics.
+
+The latest explicit owner instruction wins. If it changes a material constraint, first identify what changes technically, then update the decision and linked requirements.

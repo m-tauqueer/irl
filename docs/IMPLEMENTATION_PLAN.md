@@ -1,0 +1,683 @@
+# irl — Implementation Plan
+
+Status: implementation started 2026-10-07. P00 evidence tasks are in progress. Remaining tasks stay `NOT_STARTED` until their acceptance is recorded. Documentation and the reference checkout are planning inputs, not completion evidence.
+
+Planning date: 2026-10-07. Accepted owner decisions are recorded in [PRD.md](PRD.md) and [decisions/README.md](decisions/README.md). Technical contracts live in [TRD.md](TRD.md), [ARCHITECTURE.md](ARCHITECTURE.md), [METRICS.md](METRICS.md), [PROVIDER_CAPABILITIES.md](PROVIDER_CAPABILITIES.md), [AI_SPEC.md](AI_SPEC.md), and [POSTIZ_AUDIT.md](POSTIZ_AUDIT.md).
+
+## 1. Execution rules
+
+- Begin implementation when the owner requests it. Within the authorized scope, proceed through unblocked tasks without requiring a new approval for every phase. Keep each task reviewable and report actual validation, unresolved concerns and document changes at handoff. No commit without explicit owner instruction.
+- Use the task IDs as stable references. Do not renumber completed or referenced tasks. New necessary work receives a new ID with explicit dependencies.
+- A dependency means that task's acceptance is satisfied. Dependencies below point only to earlier IDs; they do not implicitly require every preceding phase to close.
+- Do not mark a live-provider task complete from fixtures. Record blocked credentials, app approval, promotion eligibility, provider-policy permission or billing allowance as an external gate with evidence. Never resolve one by spending, registering a card or enabling recharge without authorization.
+- A task's **Accept** field states its completion contract; **Validate** states required checks/evidence; **Artifacts** identifies its deliverables. Proposed source paths and evidence files are implementation outputs, not files claimed to exist now.
+- Task states: `NOT_STARTED`, `IN_PROGRESS`, `BLOCKED`, `READY_FOR_OWNER_QA`, `DONE`. Keep precise partial progress in evidence; a blocked live check does not make unfinished acceptance done.
+- Automated checks must suit the risk: isolated mathematical units, real PostgreSQL transaction/migration tests, scoped API integration tests, selected browser journeys and provider contract fixtures. Do not call tests run or passing until their commands and results are recorded.
+- Phase close requires its task acceptances, owner-facing journey checks and a logic review against the PRD. Public distribution and deployment are separate explicitly authorized actions.
+- Maintain status/evidence in this document and `docs/evidence/`; implementation can introduce `docs/progress.md` as the concise live tracker. Record actual commands, fixture/live distinction, environment, provider/API version and missing checks. Never store secrets or raw tokens in evidence.
+
+## 2. Gates and useful parallel progress
+
+The verified X gate is **P00.S02.T02**. It establishes this installation's available credit/access, native eligible-post discovery, required metrics and two real observations. Reference documentation does not pass it. If it remains blocked, the schema, scopes, collector contracts, manual data path, calculations and UI can proceed through their listed dependencies. **P04.S02.T01** cannot enable live X without it. The manual pilot remains explicitly manual.
+
+The first automated X release closes at P08 only after real X validation. The public self-host distribution gate is separate, **P08.S03.T02**. LinkedIn, Instagram, Reddit, comments/advanced AI and social listening each require their own capability, retention and AI-policy validation before feature implementation claims.
+
+Numbers such as polling cadence, collection horizons, shared caps and baseline thresholds are proposed defaults or operator configuration. Resolve them in the referenced contracts before activating external requests. Initial analytics has no arbitrary 0–100 score or reach projection.
+
+## P00 — Feasibility, source access and provenance
+
+Status: specification review accepted 2026-10-07. P00.S02.T02 remains blocked on authorized X credentials and a permitted allowance. Goal: establish what can legally and technically work, select reusable code, and leave a viable manual route independent of provider credentials. Relevant requirements: FR-008, FR-013–014, FR-020, FR-022–025, FR-042, NFR-005/009.
+
+### P00.S01 — Pinned reference and capability review
+
+**P00.S01.T01 — Pin and inspect Postiz reuse [DONE]**
+- Dependencies: none.
+- Accept: record upstream commit/license, inspect provider/auth/schema/worker seams, select candidate files and rejected scheduling dependencies; the lean foundation remains independent.
+- Validate: read actual pinned code and license; distinguish working implementations from placeholders. Artifacts: updated `POSTIZ_AUDIT.md`, provenance inventory and reuse boundaries.
+- Result (2026-10-07): accepted. Checkout remains clean, shallow, and detached at `22c034188092be11576190a05a82563a53efed9a` under AGPL-3.0. X `refreshToken` is a placeholder; account analytics uses a constant percentage. No code copied. Evidence: `docs/evidence/p00-s01-t01-postiz-review.md`, `POSTIZ_AUDIT.md` section 12, `SOURCE_PROVENANCE.md`. Live provider access was not tested.
+
+**P00.S01.T02 — Refresh provider and policy matrix [DONE]**
+- Dependencies: P00.S01.T01.
+- Accept: document candidate endpoints, account types, permissions, discovery limits, pricing, storage/retention and external-AI constraints for X, LinkedIn and Instagram; mark authenticated access unverified.
+- Validate: primary-source links, dated versions and explicit unresolved gates. Artifacts: `PROVIDER_CAPABILITIES.md`, evidence source register and provider-policy records.
+- Result (2026-10-07): accepted from primary pages re-read the same day. X remains pay-per-use, with owned reads at US$0.001 only when the authenticated user owns the app. This installation has no credit, entitlement, or authenticated evidence. LinkedIn approval, discovery, retention, and AI gates stay open. Instagram Insights pages returned HTTP 400 or 404, so those gates stay unverified. Evidence: `docs/evidence/p00-s01-t02-provider-refresh.md`. No live API call was made.
+
+### P00.S02 — Credential-gated X proof
+
+**P00.S02.T01 — Prepare a zero-cash validation protocol [DONE]**
+- Dependencies: P00.S01.T02.
+- Accept: define read-only test requests and resource estimate, eligibility checks, dashboard ceiling, auto-recharge-off verification and a hard stop before any unapproved cash usage.
+- Validate: review protocol without dispatching paid calls; absent credentials/eligible allowance yields a documented gate. Artifacts: `docs/evidence/x-access-protocol.md` and sanitized operator checklist.
+- Result (2026-10-07): accepted. The protocol lists the two read-only calls, documented cost cases from US$0.010 to US$0.070, console checks for free balance and auto-recharge off, and a hard stop. No call was dispatched. No X credentials are present in `irl`.
+
+**P00.S02.T02 — Prove real own-account discovery and metrics [BLOCKED]**
+- Dependencies: P00.S02.T01.
+- Accept: with authorized credentials and verified allowed allowance, fetch the authenticated identity, discover eligible own posts and capture two dated observations for a real post; record actual exposed counters and usage. Otherwise remain blocked.
+- Validate: sanitized request/response shape, scopes, account identity, timestamps, credit expiry and billing evidence; no token dumps or assumed free tier. Artifacts: `docs/evidence/x-access.md`, capability corrections and go/no-go finding.
+- Blocker (2026-10-07): no authorized X credentials and no evidenced free-credit allowance or expiry. Missing evidence is the operator console check in `docs/evidence/x-access-protocol.md`. Foundation and manual-mode work continue. Do not treat documentation prices as a passed live test.
+
+### P00.S03 — Manual route and specification readiness
+
+**P00.S03.T01 — Lock observation and manual-stub contracts [DONE]**
+- Dependencies: P00.S01.T01.
+- Accept: define source/provenance, exact/missing/approximate states, persisted cutoff, timestamp validation and unverified local manual accounts that cannot reserve global social identities.
+- Validate: review zero, missing, rounded, duplicate, foreign-scope and pre-cutoff examples. Artifacts: updated TRD/METRICS contracts and versioned manual import specification.
+- Result (2026-10-07): accepted as `observation-manual-stub-v1`. Seven contradictions were aligned in the TRD, metrics, architecture, security, provider capabilities, and the P02/P04 admission tasks. Evidence: `docs/evidence/observation-manual-stub-v1.md` and `docs/evidence/p00-s03-t01-contract-review.md`. Decision 0009 records the alignment.
+
+**P00.S03.T02 — Review implementation baseline and gate ownership [DONE]**
+- Dependencies: P00.S01.T02, P00.S03.T01.
+- Accept: review accepted decisions/defaults against current owner instructions, release boundaries and responsibility for credentials/policy/cost gates; flag only unresolved owner choices that affect execution. Manual implementation may proceed while P00.S02.T02 is blocked.
+- Validate: trace requirements to phases and record unresolved configuration without falsely checking live capabilities. Artifacts: reviewed PRD/plan/ADRs and gate register.
+- Result (2026-10-07): accepted. Owner instructions still match the decisions after the contract lock. Live X, Google client, AI key, and hosting remain operator gates. They do not block the foundation or manual path. Evidence: `docs/evidence/p00-s03-t02-gate-register.md`.
+
+P00 closes its feasibility review when specification tasks are accepted; its X proof can remain outstanding with the automated-release gate visibly open. Do not label X integration feasible for this installation until that proof succeeds.
+
+## P01 — Foundation, runtime, migrations and verification
+
+Status: IN_PROGRESS. P01.S01.T01 is accepted. Goal: establish a small portable app with one database and durable workers. Relevant requirements: FR-007/019/025, NFR-001–005/007/010–012. Authenticated X access is not a dependency.
+
+### P01.S01 — Application and canonical schema
+
+**P01.S01.T01 — Create lean application boundaries [DONE]**
+- Dependencies: P00.S03.T02.
+- Accept: scaffold Next.js UI, NestJS API and worker with shared domain/contracts; no Postiz scheduling app, duplicated business service or UI credential handling.
+- Validate: clean install, typecheck and minimal application build with pinned runtime/toolchain. Artifacts: application/package skeleton and local-development commands.
+- Result (2026-10-07): accepted. `pnpm install`, `pnpm typecheck`, and `pnpm build` exited 0 on Node v26.7.0. `GET /api/v1/health` returned 200. Evidence: `docs/evidence/p01-s01-t01.md`. No browser session was run.
+
+**P01.S01.T02 — Define shared contract and configuration boundaries [NOT_STARTED]**
+- Dependencies: P01.S01.T01.
+- Accept: validate environment, identifiers, API errors, pagination, metric availability and version envelopes; distinguish operator configuration from workspace settings.
+- Validate: invalid/absent critical configuration fails closed and contract fixtures serialize consistently. Artifacts: shared contracts/config modules and sanitized `.env.example` files.
+
+**P01.S01.T03 — Implement canonical baseline migrations [NOT_STARTED]**
+- Dependencies: P01.S01.T02.
+- Accept: migrations create unified Scope, memberships/invites, verified profiles, nullable manual-account identity, accounts/posts, versioned credentials, observations, jobs/audit/usage structures and required constraints/indexes.
+- Validate: migrate empty PostgreSQL and an earlier fixture; test scope/account/post constraints, null identity and unique verified claims. Artifacts: Prisma schema, migration history and database integration fixtures.
+
+### P01.S02 — Durable runtime and installation
+
+**P01.S02.T01 — Establish pg-boss API/worker lifecycle [NOT_STARTED]**
+- Dependencies: P01.S01.T03.
+- Accept: worker claims durable bounded jobs, retries classified failures, preserves operation identity and shuts down safely; use pg-boss in PostgreSQL, without an extra queue service.
+- Validate: restart during a fixture job and run two workers; no lost accepted work or duplicate effective domain result. Artifacts: queue adapter, worker bootstrap and lifecycle integration checks.
+
+**P01.S02.T02 — Add Docker and startup/migration behavior [NOT_STARTED]**
+- Dependencies: P01.S02.T01.
+- Accept: documented containers start web/API/worker/PostgreSQL with persistent storage, explicit migration execution, readiness and required secrets; production misconfiguration fails safely.
+- Validate: fresh supported Docker setup and restart preserve fixture data; readiness stays false before dependencies/migrations are ready. Artifacts: Docker files/compose, startup scripts and setup draft.
+
+**P01.S02.T03 — Add database transaction and event utilities [NOT_STARTED]**
+- Dependencies: P01.S02.T01.
+- Accept: shared utilities support scoped transactions, operation IDs, bounded pagination, audit records and reservation/job atomicity without API/worker logic divergence.
+- Validate: rollback/failure/concurrent-claim integration cases in real PostgreSQL. Artifacts: shared persistence utilities and transaction fixtures.
+
+### P01.S03 — CI and operational visibility
+
+**P01.S03.T01 — Establish automated verification gates [NOT_STARTED]**
+- Dependencies: P01.S02.T02, P01.S02.T03.
+- Accept: CI installs pinned dependencies, checks types/lint/tests/migrations/build and runs core integration tests without live external credentials.
+- Validate: green clean checkout plus intentionally failing representative test/schema fixture; secrets are absent from output. Artifacts: CI workflow and test registry.
+
+**P01.S03.T02 — Add structured logs and health signals [NOT_STARTED]**
+- Dependencies: P01.S03.T01.
+- Accept: correlate API operation, queue run and worker outcome; expose dependency/queue health and error classes without credentials/content leakage.
+- Validate: injected timeout, retry and startup failure produce useful sanitized evidence. Artifacts: logging/health modules and operator diagnostics instructions.
+
+**P01.S03.T03 — Record foundation capacity and recovery assumptions [NOT_STARTED]**
+- Dependencies: P01.S03.T02.
+- Accept: define initial expected accounts/posts/snapshots and bounded defaults, identify backup surfaces/keys and migration rollback limits; no unlimited-scale promises.
+- Validate: measured seed/query baseline and reviewed recovery checklist. Artifacts: foundation evidence and proposed operational configuration in TRD.
+
+## P02 — Company identity, Personal scope and workspaces
+
+Status: UNIMPLEMENTED. Goal: establish correct identity and isolation before collecting anyone's data. Relevant requirements: FR-001–007/010/015/023, NFR-001/005/006.
+
+### P02.S01 — Company sign-in and session lifecycle
+
+**P02.S01.T01 — Implement verified Google Workspace sign-in [NOT_STARTED]**
+- Dependencies: P01.S01.T03, P01.S03.T01.
+- Accept: validate issuer/audience/signature/expiry and approved `hd`; bind state/nonce and reject email-domain-only claims or invalid callbacks.
+- Validate: mocked cryptographic/token fixtures plus a credential-gated live company sign-in; missing live credentials remains explicit. Artifacts: identity/OIDC adapter, callback endpoints and auth evidence.
+
+**P02.S01.T02 — Bootstrap user and Personal scope atomically [NOT_STARTED]**
+- Dependencies: P02.S01.T01.
+- Accept: one identity creates one private Personal scope; repeated callbacks are idempotent and company domain creates no team membership.
+- Validate: simultaneous first-login transactions, repeated callback and approved-domain user without invitations. Artifacts: shared identity bootstrap and PostgreSQL uniqueness checks.
+
+**P02.S01.T03 — Implement sessions, logout and revocation [NOT_STARTED]**
+- Dependencies: P02.S01.T02.
+- Accept: secure session lifecycle, appropriate CSRF protection, expiry/logout and deployment revocation; session identity cannot supply unchecked workspace roles.
+- Validate: expired/revoked session, logout replay, cross-site mutation and role-change cases. Artifacts: session/guard modules and negative API tests.
+
+**P02.S01.T04 — Deliver minimal login and Personal entry UX [NOT_STARTED]**
+- Dependencies: P02.S01.T03.
+- Accept: company sign-in success opens Personal; rejected domain/error states are understandable; no private data renders before authorization.
+- Validate: browser sign-in/error/logout journey using fixture identity and gated real sign-in. Artifacts: login/bootstrap pages and journey evidence.
+
+### P02.S02 — Workspace membership and ownership
+
+**P02.S02.T01 — Implement scoped workspace creation and roles [NOT_STARTED]**
+- Dependencies: P02.S01.T03.
+- Accept: workspace creation atomically establishes OWNER on the same Scope identity; one user can join multiple workspaces with independent roles.
+- Validate: multiple memberships, create race and MEMBER-in-A/ADMIN-in-B authorization fixtures. Artifacts: workspace domain/API and role-policy checks.
+
+**P02.S02.T02 — Implement invitation creation and preview [NOT_STARTED]**
+- Dependencies: P02.S02.T01.
+- Accept: authorized managers mint hashed, expiring, revocable invites with allowed role/recipient; previews disclose only approved minimal metadata.
+- Validate: member denial, unauthorized role escalation, expiry and revoked-token preview. Artifacts: invite endpoints/storage and audit events.
+
+**P02.S02.T03 — Implement atomic invite acceptance [NOT_STARTED]**
+- Dependencies: P02.S02.T02.
+- Accept: acceptance validates identity and consumes once in the membership transaction; cannot demote existing members or create a membership after revoke/expiry.
+- Validate: concurrent users, concurrent revoke/accept, intended-recipient mismatch and existing-owner acceptance. Artifacts: acceptance transaction and integration race tests.
+
+**P02.S02.T04 — Implement removal, leave and owner transfer [NOT_STARTED]**
+- Dependencies: P02.S02.T03.
+- Accept: role hierarchy governs removals; last owner is protected; explicit transfer is atomic; departed users lose access while team-owned accounts survive.
+- Validate: simultaneous owner operations, stale sessions, removed-member requests and Personal privacy after joining/leaving. Artifacts: lifecycle endpoints, audit and boundary tests.
+
+### P02.S03 — Explicit scope routing and action permission
+
+**P02.S03.T01 — Enforce shared scope authorization in API/worker [NOT_STARTED]**
+- Dependencies: P02.S02.T04, P01.S02.T03.
+- Accept: `/api/v1/scopes/:scopeId/...` and workspace-management requests resolve explicit scope/membership; repositories require scope; no silent Personal downgrade for mutations.
+- Validate: forged IDs, scope/post mismatch, unknown Personal scope, removed member and job ownership cases. Artifacts: authorization context, scoped repositories and negative suite.
+
+**P02.S03.T02 — Implement navigation switching and cache separation [NOT_STARTED]**
+- Dependencies: P02.S03.T01, P02.S01.T04.
+- Accept: switcher lists authorized Personal/workspaces, routes carry scope, query keys include it, obsolete work is canceled and multi-tab navigation is independent.
+- Validate: delayed old response, Back/Forward and two-tab scope journeys; no other-scope flashes or relabeling. Artifacts: app context/navigation foundation and browser checks.
+
+**P02.S03.T03 — Define role/action policies and shared caps [NOT_STARTED]**
+- Dependencies: P02.S03.T01.
+- Accept: OWNER/ADMIN connector mutations and MEMBER refresh/AI requests use distinct policies. Admission reserves installation, scope, and requester allowance and enforces account cooldown and provider limits, or AI token, concurrency, and monetary ceilings, before every outbound attempt including retries. Role does not bypass. Members cannot import or write metrics.
+- Validate: direct endpoint calls and simultaneous actors with zero/unset allowances. Artifacts: action policies, cap configuration and admission contract.
+
+**P02.S03.T04 — Deliver workspace member/settings journey [NOT_STARTED]**
+- Dependencies: P02.S03.T02, P02.S03.T03.
+- Accept: create/invite/join/list/leave/transfer flows reflect actual per-scope roles; restricted controls and server denials agree.
+- Validate: two-user/two-workspace browser journey including last owner and a Personal known-record denial. Artifacts: workspace settings UI and owner QA evidence.
+
+## P03 — Account ownership, OAuth and collector contracts
+
+Status: UNIMPLEMENTED. Goal: secure reusable collection seams, not a publishing integration. Relevant requirements: FR-008–015/017/019–021/022A, NFR-001/003/006/009.
+
+### P03.S01 — Account model and authorization transaction
+
+**P03.S01.T01 — Implement verified profile claims and manual stubs [NOT_STARTED]**
+- Dependencies: P02.S03.T01, P00.S03.T01.
+- Accept: verified identity tuple uniquely maps to an immutable owning ScopeAccount; manual stubs have local UUID/null identity; multiple provider accounts per scope work.
+- Validate: concurrent cross-scope claims, handle rename, page/profile namespaces and manual handle squatting. Artifacts: account domain/repository and transactional ownership tests.
+
+**P03.S01.T02 — Implement OAuth initiation and one-use state [NOT_STARTED]**
+- Dependencies: P03.S01.T01, P02.S03.T03.
+- Accept: authorized initiation freezes user/scope/provider/reconnect target, expiry, nonce and PKCE material; safe return destinations only.
+- Validate: member initiation denial, altered state, scope change, expired/reused state and malicious return URL. Artifacts: OAuth transaction endpoints/storage and unit/integration checks.
+
+**P03.S01.T03 — Implement callback reauthorization and identity binding [NOT_STARTED]**
+- Dependencies: P03.S01.T02.
+- Accept: callback binds initiating user, consumes transaction, rechecks scope role and verified external identity before claiming/storing; revoked access or mismatch is denied.
+- Validate: actor/session swap, removed admin, simultaneous callbacks and reconnect to another profile. Artifacts: callback orchestration and provider-neutral contract tests.
+
+**P03.S01.T04 — Implement reviewed stub-to-official upgrade [NOT_STARTED]**
+- Dependencies: P03.S01.T03.
+- Accept: transaction verifies profile claim/post authorship and preserves manual lineage; same-scope duplicates require explicit review; foreign ownership returns generic conflict.
+- Validate: invalid declared author, competing verified claim, same-scope duplicate, rollback and accepted matching-post import. Artifacts: upgrade/reconciliation workflow and auditable identity evidence.
+
+### P03.S02 — Credential refresh and connector lifecycle
+
+**P03.S02.T01 — Implement encrypted credential bindings [NOT_STARTED]**
+- Dependencies: P03.S01.T03, P01.S01.T02.
+- Accept: versioned bindings encrypt secrets, require production key, restrict decryption to trusted collectors and store granting actor independently of scope ownership.
+- Validate: wrong/tampered key, secret redaction, version read and user deletion without team-credential cascade. Artifacts: credential vault/binding module and crypto tests.
+
+**P03.S02.T02 — Implement concurrency-safe token refresh [NOT_STARTED]**
+- Dependencies: P03.S02.T01, P01.S02.T03.
+- Accept: lease-owner/epoch, credential-version and account-generation checks prevent stale overwrite; uncertain refresh outcomes use documented provider recovery or reconnection instead of blindly replaying a possibly rotated one-use token.
+- Validate: two workers, reconnect during refresh, expired lease holder, timeout after token rotation, captured-response persistence retry and provider rejection. Artifacts: refresh domain, race tests and status mapping.
+
+**P03.S02.T03 — Implement reconnect, disconnect and generation fences [NOT_STARTED]**
+- Dependencies: P03.S02.T02, P02.S02.T04.
+- Accept: admin-only lifecycle increments relevant generations, stops new work and prevents late responses resurrecting disconnected/deleted bindings; historical data follows retention policy.
+- Validate: in-flight request followed by disconnect/delete/reconnect, old callback and departed admin. Artifacts: lifecycle domain/API and fence integration suite.
+
+**P03.S02.T04 — Expose safe account health and capability responses [NOT_STARTED]**
+- Dependencies: P03.S02.T03.
+- Accept: members receive profile/collection/permission health without secrets; Personal and workspace controls expose correct allowed actions and manual/automatic status.
+- Validate: serialization/role tests and no credentials in response/log snapshots. Artifacts: account DTOs/endpoints and minimal management views.
+
+### P03.S03 — Provider-neutral ingestion contracts
+
+**P03.S03.T01 — Define collector registry and capability versions [NOT_STARTED]**
+- Dependencies: P03.S02.T02, P00.S01.T02.
+- Accept: separate authorization, discovery, post/account metrics and optional reply methods; declare source semantics, permissions, batching/limits and policy versions.
+- Validate: fixture collectors lacking impressions or discovery never appear fully capable; no publishing dependency. Artifacts: provider interfaces/registry and capability fixtures.
+
+**P03.S03.T02 — Implement normalized observations and provenance [NOT_STARTED]**
+- Dependencies: P03.S03.T01, P01.S01.T03.
+- Accept: typed nullable counters/extras/availability retain metric semantics, actual observation time, run/source/binding generation and precision; reject invalid attribution.
+- Validate: missing vs zero, approximate counts, partial responses, correction and timestamp cases. Artifacts: ingestion mappers/contracts and validation suite.
+
+**P03.S03.T03 — Implement idempotent persistence and discovery checkpoints [NOT_STARTED]**
+- Dependencies: P03.S03.T02, P01.S02.T03.
+- Accept: canonical posts/observations and checkpoints commit consistently; retry cannot duplicate effective observations or skip uncommitted discovery pages.
+- Validate: fail between page fetch/write/checkpoint, replay batches, duplicate source keys and out-of-order provider results. Artifacts: ingestion transactions and PostgreSQL replay tests.
+
+**P03.S03.T04 — Classify provider failures and bounded retries [NOT_STARTED]**
+- Dependencies: P03.S03.T03, P03.S02.T03.
+- Accept: distinguish throttle/transient/permission/deletion/unsupported responses; obey retry-after, timeouts and lifecycle fences; failed collection never stores zeros.
+- Validate: contract fixtures for 429/5xx/permission denial/partial data and restart recovery. Artifacts: collector error policy and sanitized run-status evidence.
+
+## P04 — X collection, snapshots, budgets and first growth chart
+
+Status: UNIMPLEMENTED. Goal: deliver real X time-series when permitted and a permanent honest manual route. Relevant requirements: FR-016–026/035–037, NFR-003/005. Manual tasks deliberately do not depend on the real-X gate.
+
+### P04.S01 — Cost admission and manual refresh
+
+**P04.S01.T01 — Implement atomic shared reservations and usage ledger [NOT_STARTED]**
+- Dependencies: P02.S03.T03, P01.S02.T03, P03.S03.T01.
+- Accept: before every outbound attempt, including retries, reserve installation, scope, and requester allowance and enforce account cooldown/concurrency plus provider allowance in that same admission; zero/unset paid allowance blocks paid calls; uncertain dispatch stays reserved until reconciliation; report external vs estimated usage separately.
+- Validate: concurrent requests, nested caps, rollback and provider price/capability changes with real PostgreSQL fixtures. Artifacts: budget domain/ledger and admission race tests.
+
+**P04.S01.T02 — Admit/coalesce user refresh requests [NOT_STARTED]**
+- Dependencies: P04.S01.T01, P03.S03.T04, P01.S02.T01.
+- Accept: Personal owners and workspace members may request refresh under shared limits; identical in-flight work coalesces, unauthorized connector changes remain denied.
+- Validate: two members/tabs, stale membership, replay operation and zero allowance without external calls. Artifacts: refresh endpoints/job acknowledgments and admission integration checks.
+
+**P04.S01.T03 — Reconcile retry, credit expiry and uncertain requests [NOT_STARTED]**
+- Dependencies: P04.S01.T02.
+- Accept: usage reconciliation handles known success/failure and uncertain remote outcomes conservatively; retries receive admission; expiry/exhaustion stops automation without auto-recharge or collector substitution.
+- Validate: timeout after dispatch, retry-after, expired allowance and multiple worker races; no double release of reservations. Artifacts: reconciliation/recovery policy and budget evidence.
+
+### P04.S02 — Official X activation and discovery
+
+**P04.S02.T01 — Activate authorized zero-cash X binding [NOT_STARTED]**
+- Dependencies: P00.S02.T02, P03.S03.T04, P02.S03.T03, P04.S01.T03.
+- Accept: reviewed X adapter connects verified identity with minimal read permissions, confirms allowable metrics/allowance and keeps auto-recharge off; no unapproved cash calls.
+- Validate: owner-authorized real connection and sanitized permission/billing evidence; verify adapter differs from publishing-first Postiz behavior. Artifacts: X binding/adapter and updated access evidence.
+
+**P04.S02.T02 — Implement bounded eligible-post discovery [NOT_STARTED]**
+- Dependencies: P03.S03.T03.
+- Accept: X discovery handles pagination, published/cutoff times, authored-post types, delayed discovery and checkpoint restart without pre-cutoff backfill or missing-page advancement.
+- Validate: deterministic pagination/cutoff/replay fixtures; real discovery check runs only after P04.S02.T01. Artifacts: X discovery mapper/service and contract tests.
+
+**P04.S02.T03 — Validate real discovery and identity upgrade [NOT_STARTED]**
+- Dependencies: P04.S02.T01, P04.S02.T02, P03.S01.T04.
+- Accept: real own posts persist with verified account authorship; any prior manual stub upgrades only through reviewed identity reconciliation and preserves manual observations.
+- Validate: real eligible post sample, retry/reconnect and source-lineage inspection. Artifacts: real-X discovery/upgrade evidence and capability corrections.
+
+### P04.S03 — Durable collection and observation lifecycle
+
+**P04.S03.T01 — Implement bounded age-aware polling schedule [NOT_STARTED]**
+- Dependencies: P03.S03.T04, P01.S02.T01, P04.S01.T03.
+- Accept: configured every-few-hours cadence prioritizes eligible post ages, bounds old-post work and avoids overlapping collection; restart retains next work and cutoff.
+- Validate: clock-controlled jobs, two schedulers, missed run, old posts and disabled source using fixtures. Artifacts: scheduler policy and queue integration tests.
+
+**P04.S03.T02 — Persist post/account snapshots and run health [NOT_STARTED]**
+- Dependencies: P04.S03.T01, P03.S03.T03.
+- Accept: observations append with real time; partial/failure/correction states remain truthful; follower snapshots are separate, freshness distinguishes attempts from success, and private-field age limits do not stop otherwise available public counters.
+- Validate: repeated runs, field-specific age boundary, timeout/partial responses, clock ordering and worker crash tests; live observations remain gated. Artifacts: snapshot collection domain and run/status APIs.
+
+### P04.S04 — Permanent manual ingestion and minimal chart
+
+**P04.S04.T01 — Implement scoped manual posts and observation form [NOT_STARTED]**
+- Dependencies: P03.S01.T01, P03.S03.T02, P02.S03.T03.
+- Accept: Personal owners/workspace owners/admins create local account/post records and dated manual observations with exact/missing/approximate states; corrections append audited same-subject revisions. Members cannot edit values and writes never establish verified global identity.
+- Validate: member denial, foreign account/scope, invalid time/count, cutoff and handle-squatting cases. Artifacts: manual domain/endpoints and basic entry UI.
+
+**P04.S04.T02 — Implement import preview and idempotent commit [NOT_STARTED]**
+- Dependencies: P04.S04.T01, P03.S03.T03.
+- Accept: bounded versioned imports preview errors/source identity and commit valid approved rows atomically or with explicitly reviewed partial semantics; re-import preserves uniqueness and source lineage.
+- Validate: mixed valid/invalid rows, duplicates, missing/approximate values, import replay and cross-scope IDs. Artifacts: import parser/preview/commit flow and fixtures.
+
+**P04.S04.T03 — Deliver first timestamp growth and source-health screen [NOT_STARTED]**
+- Dependencies: P04.S04.T02, P04.S03.T02, P02.S03.T02.
+- Accept: a manual or authorized automatic post shows actual dated observations, gaps, approximate indicators and last successful collection; no index-spaced false time or unavailable zeros.
+- Validate: 10:00/12:30 fixture, failed middle refresh, two scopes and responsive basic chart. Artifacts: minimal post detail/chart and manual-pilot evidence.
+
+**P04.S04.T04 — Verify repeated real X collection [NOT_STARTED]**
+- Dependencies: P04.S02.T03, P04.S03.T02, P04.S01.T03, P04.S04.T03.
+- Accept: collect at least two real dated observations under bounded allowed usage; verify worker restart and a rejected/limited request preserve history and allowance.
+- Validate: real profile/post timestamps, counters/provenance, sanitized usage reconciliation and no duplicate effective observations. Artifacts: `docs/evidence/x-timeseries.md` and owner growth journey evidence.
+
+P04 manual-pilot acceptance can be handed off through S04 while official S01/S02 real checks remain blocked. Full P04 automated X close requires those real checks; describe the two states separately.
+
+## P05 — Deterministic analytics and historical comparison
+
+Status: UNIMPLEMENTED. Goal: produce explainable, age-aligned facts before adding AI. Relevant requirements: FR-027–034, NFR-010/012.
+
+### P05.S01 — Mathematical contracts
+
+**P05.S01.T01 — Implement engagement and time-delta calculators [NOT_STARTED]**
+- Dependencies: P04.S04.T03.
+- Accept: approved formulas distinguish metric semantics/denominators, use true elapsed times and return explicit unavailable/correction states; first observation is not measured-from-publication velocity.
+- Validate: hand-calculated cases, zero denominator, null/approximate counters, unequal intervals and duplicate times. Artifacts: analytics functions and formula tests linked to METRICS.md.
+
+**P05.S01.T02 — Implement velocity and acceleration evidence [NOT_STARTED]**
+- Dependencies: P05.S01.T01.
+- Accept: consecutive valid intervals produce versioned rates/acceleration with interval metadata; gaps and corrections follow documented exclusions rather than smoothing into invented facts.
+- Validate: 100→250 over 2.5h gives 60/hour; unequal adjacent interval and counter-correction fixtures. Artifacts: rate evidence types and deterministic fixtures.
+
+**P05.S01.T03 — Build eligible same-age benchmark cohorts [NOT_STARTED]**
+- Dependencies: P05.S01.T02, P03.S03.T03.
+- Accept: choose same account/post kind/metric semantics, measured exact data and comparable ages; pin observation asOf and ingestion knowledgeCutoffAt so replay excludes later-learned backdated imports; use METRICS defaults without interpolation v1.
+- Validate: older lifetime count, future data, later backdated imports, original-report replay, incompatible source, insufficient coverage and small cohorts. Artifacts: cohort selection/query module and eligibility evidence.
+
+### P05.S02 — Comparative and aggregate results
+
+**P05.S02.T01 — Implement median, relative performance and percentile [NOT_STARTED]**
+- Dependencies: P05.S01.T03.
+- Accept: report eligible sample count, tie/zero-baseline handling, reference age and formula version; below the required minimum, return building-baseline rather than a number.
+- Validate: sorted/tied cohort, zero median, min-sample boundary and held-out current post. Artifacts: comparison calculators and explainability records.
+
+**P05.S02.T02 — Implement scoped overview and follower aggregates [NOT_STARTED]**
+- Dependencies: P05.S02.T01.
+- Accept: aggregate bounded windows without double-counting snapshots/posts; follower change is observational and missing values are not zeros or causal conversion.
+- Validate: irregular account snapshots, duplicate runs, partial metric coverage and two-scope fixtures. Artifacts: overview/audience aggregation modules and tests.
+
+**P05.S02.T03 — Version analyses and recomputation [NOT_STARTED]**
+- Dependencies: P05.S02.T02.
+- Accept: results retain formula, definition/source/capability generation, evidence IDs, observation asOf and knowledgeCutoffAt; recomputation cannot silently alter an existing report's original facts or knowledge boundary.
+- Validate: formula upgrade, later backdated import, preserved report replay, capability change and stale-generation commit. Artifacts: analysis/evidence persistence and recomputation contract.
+
+### P05.S03 — Analytics APIs and verification
+
+**P05.S03.T01 — Expose bounded scoped analytics endpoints [NOT_STARTED]**
+- Dependencies: P05.S02.T03, P02.S03.T01.
+- Accept: overview/post/audience responses expose approved facts and explanations with pagination/range constraints and explicit insufficient-data states.
+- Validate: forged scope/subject, excessive range, null values and measured indexed query plans. Artifacts: scoped analytics controllers/DTOs and API integration checks.
+
+**P05.S03.T02 — Compare implementation against a reference dataset [NOT_STARTED]**
+- Dependencies: P05.S03.T01.
+- Accept: all displayed core facts match hand/reference calculations for irregular/exact/missing/corrected/cohort fixtures; no 0–100 score or reach projection appears.
+- Validate: golden deterministic dataset through database→analytics→API with recorded expected values. Artifacts: analytics acceptance evidence and regression fixtures.
+
+**P05.S03.T03 — Review metric definitions and cold-start UX contract [NOT_STARTED]**
+- Dependencies: P05.S03.T02.
+- Accept: owner can inspect denominator, interval, cohort and availability reason; unsupported causal/conversion claims and incompatible cross-platform comparisons are absent.
+- Validate: owner-facing result review and PRD scenarios E/F/G. Artifacts: reviewed METRICS/API examples and metric-help copy.
+
+## P06 — Polished analytics-first application
+
+Status: UNIMPLEMENTED. Goal: turn verified data/permission contracts into a coherent usable product. Relevant requirements: FR-006/014/026/035–040, NFR-008. Engram/library references inform design without carrying their product, auth or asset assumptions.
+
+### P06.S01 — Design foundations and navigation
+
+**P06.S01.T01 — Establish licensed UI tokens and primitives [NOT_STARTED]**
+- Dependencies: P05.S03.T03, P00.S01.T01.
+- Accept: coherent cards/buttons/inputs/states, light/dark tokens, accessible focus and licensed fonts/icons; reused components retain provenance and do not duplicate incompatible systems.
+- Validate: primitive/theme gallery and asset/license inventory; keyboard and contrast checks. Artifacts: shared UI foundations, design reference notes and asset provenance.
+
+**P06.S01.T02 — Build the analytics shell and scope navigation [NOT_STARTED]**
+- Dependencies: P06.S01.T01, P02.S03.T04.
+- Accept: Overview/Posts/Audience/AI Analyst/Accounts navigation with secondary Settings, permanently visible scope, correct per-scope routes and mobile navigation.
+- Validate: Personal/two-workspace, Back/Forward, refresh and two-tab journeys at narrow/tablet/desktop sizes. Artifacts: app shell/navigation and browser evidence.
+
+### P06.S02 — Core analytics screens
+
+**P06.S02.T01 — Deliver Overview and post exploration [NOT_STARTED]**
+- Dependencies: P06.S01.T02, P05.S03.T01.
+- Accept: bounded account/range filters, recent posts, growth detail, truthful timestamp charts, comparisons/cohort explanations, metric availability and collection health.
+- Validate: seeded normal/empty/stale/cold-start/approximate/correction datasets; chart tooltips show actual observation times. Artifacts: Overview/Posts screens and selected browser checks.
+
+**P06.S02.T02 — Deliver Audience, Accounts and Settings [NOT_STARTED]**
+- Dependencies: P06.S02.T01, P03.S02.T04, P04.S01.T02.
+- Accept: follower history/capabilities, safe account health, manual ingestion, permission-aware connector settings and member refresh actions reflect API truth; no unavailable demographics invented.
+- Validate: OWNER/ADMIN/MEMBER/Personal journeys, quota denials, reconnect-required and source-disabled screens. Artifacts: audience/account/settings screens and role/state evidence.
+
+### P06.S03 — UX acceptance and isolation regression
+
+**P06.S03.T01 — Verify accessibility, responsiveness and states [NOT_STARTED]**
+- Dependencies: P06.S02.T02.
+- Accept: keyboard flows, labels/focus, touch targets, reduced motion, light/dark and narrow/tablet/desktop layouts work for real empty/loading/error states.
+- Validate: browser/manual QA at documented breakpoints with screenshots only where useful; record defects and fixes. Artifacts: UI acceptance checklist and results.
+
+**P06.S03.T02 — Verify scope/cache boundaries end to end [NOT_STARTED]**
+- Dependencies: P06.S03.T01.
+- Accept: delayed responses, cached post details, exports and tabs cannot cross/rename scopes; removed members lose access without relying on hidden buttons.
+- Validate: two-user/two-workspace browser plus direct API negative suite, including known Personal record IDs. Artifacts: scope journey regression and phase acceptance evidence.
+
+## P07 — Evidence-based AI reports, Claude and OpenAI
+
+Status: UNIMPLEMENTED. Goal: explain deterministic analytics through two implemented adapters, one active deployment provider. Relevant requirements: FR-041–046, NFR-001/005/006/010. Disabled AI remains a supported state.
+
+### P07.S01 — Permitted evidence and provider adapters
+
+**P07.S01.T01 — Establish per-source AI input policy and evidence bundle [NOT_STARTED]**
+- Dependencies: P05.S03.T03, P00.S01.T02.
+- Accept: bounded immutable scope-local facts reference exact analyses/snapshots and policy versions; explicitly gate provider-derived facts/text/replies whose external processing is not verified permitted.
+- Validate: permitted manual examples, blocked unresolved API-source policy and cross-scope/source-lineage cases; transformed data never automatically counts as exempt. Artifacts: evidence builder/policy module and reviewed AI_SPEC.
+
+**P07.S01.T02 — Implement OpenAI report adapter [NOT_STARTED]**
+- Dependencies: P07.S01.T01, P04.S01.T03.
+- Accept: pinned official interface/model supports shared schema, bounded input/output/deadlines and normalized refusal/error/usage; secret stays operator-side and requests obey permission/admission.
+- Validate: adapter contract fixtures including malformed/refused/truncated output; live calls only if OpenAI is selected and authorized. The unused adapter needs no second deployment key. Artifacts: OpenAI adapter and conformance evidence.
+
+**P07.S01.T03 — Implement Claude report adapter and active selection [NOT_STARTED]**
+- Dependencies: P07.S01.T02.
+- Accept: Claude implements the same contract; operator selects exactly one active provider/model/key; no automatic cross-provider fallback or member-level credential setting.
+- Validate: shared adapter conformance suite and missing/multiple/invalid configuration; real end-to-end calls use only the selected authorized provider at final acceptance. Artifacts: Claude adapter, configuration and provider evidence.
+
+### P07.S02 — Report generation and metered execution
+
+**P07.S02.T01 — Implement versioned prompts and strict report output [NOT_STARTED]**
+- Dependencies: P07.S01.T03.
+- Accept: post and account-period reports explain approved facts, cite only allowed evidence IDs and separate measured facts from hypotheses; server owns numeric displays/URLs/metadata.
+- Validate: cold-start facts, injected source instructions, invented reference IDs, unsupported causal claims and schema refusal/truncation. Artifacts: prompt/schema versions, render contract and evaluation fixtures.
+
+**P07.S02.T02 — Implement atomic report admission and durable lifecycle [NOT_STARTED]**
+- Dependencies: P07.S02.T01, P04.S01.T03, P03.S02.T03.
+- Accept: members can request generation under installation/scope/requester caps; evidence is reauthorized, attempts reserved, usage reconciled and generation fences checked before saving.
+- Validate: concurrency, membership loss, account disconnect/delete, uncertain billing outcome, retry and zero allowance. Artifacts: report orchestration/jobs and transaction/permission tests.
+
+**P07.S02.T03 — Implement safe report caching and freshness [NOT_STARTED]**
+- Dependencies: P07.S02.T02.
+- Accept: cache key includes scope/subject/range/evidence, observation asOf, knowledgeCutoffAt and analytics/source/policy/provider/model/prompt versions; current authorization always applies; generation time differs from evidence observation time.
+- Validate: same prompt across two scopes, changed metric/source generation, revoked membership and failed-refresh stale evidence. Artifacts: report repository/cache and freshness contract tests.
+
+### P07.S03 — Analyst UX and report acceptance
+
+**P07.S03.T01 — Deliver AI Analyst and contextual report actions [NOT_STARTED]**
+- Dependencies: P07.S02.T03, P06.S03.T02.
+- Accept: user requests/view reports, sees scope, evidence/freshness/status and disabled/policy/budget reasons; Personal reports private and workspace reports shared with authorized members.
+- Validate: member generation, scope switch during queueing, failure/retry and no-key installation. Artifacts: Analyst/report components and browser journey.
+
+**P07.S03.T02 — Evaluate report factuality and injection resistance [NOT_STARTED]**
+- Dependencies: P07.S03.T01.
+- Accept: reports preserve approved measured facts, disclose baseline limitations and make no invented sentiment/causal/mathematical claims; untrusted text cannot obtain tools/secrets/scope changes.
+- Validate: deterministic adversarial dataset through both adapters' fixtures and selected authorized live generations; human rubric with concrete failure examples. Artifacts: AI evaluation set/results and fixes.
+
+**P07.S03.T03 — Verify provider-off and one-active-provider operations [NOT_STARTED]**
+- Dependencies: P07.S03.T02.
+- Accept: analytics works with AI disabled; chosen provider handles actual permitted owner reports; switching operator provider invalidates incompatible cache without changing ownership/history.
+- Validate: no-key startup, provider switch, usage limits and policy-disabled API-data report. Artifacts: operator AI runbook and accepted report evidence.
+
+## P08 — Internal X acceptance, operations and public distribution gate
+
+Status: UNIMPLEMENTED. Goal: prove owner use and recoverability, then separately assess public self-host distribution. Relevant requirements: PRD success criteria, NFR-001–012. Real-X acceptance cannot be substituted by a manual pilot.
+
+### P08.S01 — Owner journey and operational failure checks
+
+**P08.S01.T01 — Complete the real owner X milestone [NOT_STARTED]**
+- Dependencies: P04.S04.T04, P05.S03.T03, P06.S03.T02, P07.S03.T03.
+- Accept: owner signs in, connects verified X, discovers eligible posts, observes historical growth, inspects same-age comparisons and receives a permitted AI report; workspace/privacy/cap rules pass.
+- Validate: owner-driven real journey with provider/model/policy versions and observation timestamps; a policy-blocked API report remains outstanding or uses explicitly approved manual evidence without mislabeling it.
+- Artifacts: `docs/evidence/internal-x-release.md`, outstanding gate list and release decision.
+
+**P08.S01.T02 — Exercise real operational failure and restart behavior [NOT_STARTED]**
+- Dependencies: P08.S01.T01, P01.S03.T03.
+- Accept: worker/database/API restart, throttle, revoked grant, unavailable AI and exhausted credit cause truthful states without loss, duplicate results, budget bypass or leaked secrets.
+- Validate: controlled failures using safe fixtures where real fault injection is inappropriate; bounded load measurement and operator diagnosis. Artifacts: failure/scale evidence and documented limits.
+
+### P08.S02 — Backup, restore and privacy lifecycle
+
+**P08.S02.T01 — Implement and rehearse complete backup/restore [NOT_STARTED]**
+- Dependencies: P08.S01.T02.
+- Accept: recover canonical data, histories, jobs/usage and encryption-key availability into an isolated environment with correct versions; paused providers cannot incur calls during restore.
+- Validate: actual backup→fresh restore→read observations→safe worker enable rehearsal; record measured recovery time and gap without invented SLOs. Artifacts: backup/restore scripts, runbook and sanitized rehearsal evidence.
+
+**P08.S02.T02 — Verify retention, export, disconnect and deletion [NOT_STARTED]**
+- Dependencies: P08.S02.T01, P03.S02.T03.
+- Accept: documented provider-compatible lifecycle removes/retains correct personal/team records, derived reports/caches and cleanup metadata; late jobs cannot resurrect deleted data.
+- Validate: departed connecting admin, Personal erasure, workspace deletion, in-flight collection/AI and backup-retention review. Artifacts: lifecycle implementation/tests and privacy/retention documentation.
+
+### P08.S03 — Self-host documentation and distribution review
+
+**P08.S03.T01 — Verify reproducible operator onboarding [NOT_STARTED]**
+- Dependencies: P08.S02.T02.
+- Accept: README/setup guide explains Google hosted-domain configuration, platform app credentials/eligibility, zero-cash/manual mode, single active AI key, persistent storage, upgrades and recovery.
+- Validate: clean supported installation by following the docs, with no unpublished operator assumptions or bundled credentials. Artifacts: README, self-host/upgrade/runbooks and installation evidence.
+
+**P08.S03.T02 — Review public distribution readiness separately [NOT_STARTED]**
+- Dependencies: P08.S03.T01, P00.S01.T01.
+- Accept: complete license/provenance/NOTICE obligations, asset rights, setup limitations, security/privacy/cost defaults and supported-provider claims; record go/no-go independently of internal owner acceptance.
+- Validate: dependency/source/assets inventory, clean release package and five release checks below; unresolved policy/access/redistribution gate blocks the affected public claim.
+- Artifacts: distribution review checklist/report and owner approval record. This task does not itself publish, commit or deploy.
+
+## P09 — LinkedIn personal profiles and company pages
+
+Status: UNIMPLEMENTED. Goal: support both requested LinkedIn entity types only after separately verified analytics/discovery/policy access. Relevant requirements: FR-013–014/047; applicable common requirements remain mandatory.
+
+### P09.S01 — Access, approval and policy proof
+
+**P09.S01.T01 — Validate member/page capabilities and permitted processing [NOT_STARTED]**
+- Dependencies: P08.S03.T01, P00.S01.T02.
+- Accept: refresh current APIs/versions, personal statistics and restricted member discovery, organization statistics/discovery/page roles, app review, quotas, retention/export and external-AI policy.
+- Validate: authorized real profile and page probes separately; publishing authorization is insufficient. Artifacts: LinkedIn evidence and per-entity capability/policy matrix; blocked access remains visible.
+
+**P09.S01.T02 — Finalize supported LinkedIn collection contracts [NOT_STARTED]**
+- Dependencies: P09.S01.T01.
+- Accept: choose supported OAuth permissions/discovery strategy per entity, metric semantics and deletion/retention actions; define honest manual-only path where native discovery is unavailable.
+- Validate: review profile/page identity namespaces, admin permissions, input-policy gating and source compatibility with METRICS. Artifacts: reviewed LinkedIn adapter/data-policy design and decision record.
+
+### P09.S02 — Adapters and observations
+
+**P09.S02.T01 — Implement approved profile/page authorization and discovery [NOT_STARTED]**
+- Dependencies: P09.S01.T02, P03.S03.T04.
+- Accept: separate entity bindings, verified identities/page authorization and bounded cutoff/checkpoint discovery; support multiple pages per workspace without duplicate/foreign claims.
+- Validate: permission/page-role loss, token expiry, pagination and namespace collision fixtures plus gated live tests. Artifacts: LinkedIn adapters and account/discovery contract suite.
+
+**P09.S02.T02 — Implement LinkedIn metrics and lifecycle obligations [NOT_STARTED]**
+- Dependencies: P09.S02.T01, P04.S01.T03.
+- Accept: versioned supported observations, shared quotas and provider-specific refresh/delete/retention logic; unavailable profile/page metrics remain unavailable and AI policy remains enforced.
+- Validate: missing metric, counter correction, revoked page role, retries and policy expiry fixtures; real repeated observations. Artifacts: mappers/jobs, lifecycle tests and sanitized snapshots evidence.
+
+### P09.S03 — UX and live acceptance
+
+**P09.S03.T01 — Add LinkedIn entity/capability UX [NOT_STARTED]**
+- Dependencies: P09.S02.T02, P06.S03.T02.
+- Accept: distinguish profile vs company page, automatic/manual limitations and available denominator meanings; comparisons do not treat incompatible X/LinkedIn metrics as identical.
+- Validate: Personal profile and workspace page journeys, no-native-discovery fallback and policy-disabled AI. Artifacts: capability-aware screens/help and browser tests.
+
+**P09.S03.T02 — Accept both entity types and release claims [NOT_STARTED]**
+- Dependencies: P09.S03.T01.
+- Accept: approved real profile and page pass connect/discover/observe/chart/benchmark lifecycle and privacy checks; document supported access/approval limits rather than promising every installation identical capabilities.
+- Validate: owner/provider acceptance checklist, retention/deletion evidence and AI-policy decision; unsupported entity stays blocked. Artifacts: LinkedIn release evidence and capability documentation.
+
+## P10 — Instagram Creator/Business analytics
+
+Status: UNIMPLEMENTED. Goal: add official professional-account analytics with an explicitly chosen validated login route. Relevant requirements: FR-048 and shared collector/privacy/analytics requirements.
+
+### P10.S01 — API route, account eligibility and access validation
+
+**P10.S01.T01 — Validate professional route and real Insights access [NOT_STARTED]**
+- Dependencies: P09.S03.T02, P00.S01.T02.
+- Accept: compare current Instagram-login/Facebook-login routes, select the suitable supported route, verify account eligibility, scopes/review/assets, metrics/version changes and quotas.
+- Validate: authorized Creator/Business account probes, actual discovery/Insights and required linked assets where applicable; personal accounts are not promised. Artifacts: Instagram access evidence and route decision.
+
+**P10.S01.T02 — Finalize semantic, retention and AI contracts [NOT_STARTED]**
+- Dependencies: P10.S01.T01.
+- Accept: define views/impressions/reach/plays and entity/account metrics individually; document observation limits, storage/deletion and permitted AI input before implementation.
+- Validate: current primary policy/docs and real response mapping; unusable metrics or unresolved processing policy stay gated. Artifacts: Instagram capability/policy contract and METRICS compatibility notes.
+
+### P10.S02 — Connection, discovery and snapshot collection
+
+**P10.S02.T01 — Implement approved Instagram authorization/discovery [NOT_STARTED]**
+- Dependencies: P10.S01.T02, P03.S03.T04.
+- Accept: verified professional account ownership, selected-route permissions and bounded eligible-media discovery/checkpoints; no unnecessary publishing scopes or business-role assumptions.
+- Validate: wrong account kind, lost asset permissions, reauthorization, duplicate claims and pagination fixtures plus gated live flow. Artifacts: Instagram binding/discovery adapter and contract tests.
+
+**P10.S02.T02 — Implement professional snapshots and degradation [NOT_STARTED]**
+- Dependencies: P10.S02.T01, P04.S01.T03.
+- Accept: collect supported post/account metrics with source/version provenance, shared admission and truthful missing states; professional-status/permission loss stops unsupported collection safely.
+- Validate: metric deprecation, missing Insights, revoked grant/status change, retries and repeated real observations. Artifacts: snapshot mappers/jobs and lifecycle evidence.
+
+### P10.S03 — UX and provider release gate
+
+**P10.S03.T01 — Deliver Instagram capability-aware analytics [NOT_STARTED]**
+- Dependencies: P10.S02.T02, P06.S03.T02.
+- Accept: views/reach/plays and account data use correct labels/help; unsupported history/demographics remain explicit; report input follows the approved source policy.
+- Validate: mixed media types, unavailable metrics, Personal/workspace and member refresh journeys. Artifacts: Instagram screen adaptations and browser checks.
+
+**P10.S03.T02 — Accept real professional-account lifecycle [NOT_STARTED]**
+- Dependencies: P10.S03.T01.
+- Accept: real eligible account passes connect/discover/repeated observations/chart/comparison and deletion/retention checks; public docs describe selected route and app-review prerequisites accurately.
+- Validate: owner acceptance, scope isolation, reconnect/status degradation and explicit AI processing decision. Artifacts: Instagram release evidence and updated self-host capability guide.
+
+## P11 — Reddit, advanced analytics/AI and social listening
+
+Status: UNIMPLEMENTED. Goal: extend the product through independent validated capabilities; none are required to call the initial X release complete. Relevant requirements: FR-034/049–051. Each subphase has its own owner start and provider/data-policy gate.
+
+### P11.S01 — Reddit own-account analytics
+
+**P11.S01.T01 — Validate Reddit approval and own-data policy [NOT_STARTED]**
+- Dependencies: P08.S03.T01, P00.S01.T02.
+- Accept: establish approved developer access/use case, OAuth/discovery, score/upvote/view semantics, quotas, retention/deletion and AI processing permissions before promising support.
+- Validate: dated primary documentation and authorized own-account probe; approval/credential absence stays blocked. Artifacts: Reddit capability/evidence/policy contract.
+
+**P11.S01.T02 — Implement and accept supported Reddit collection [NOT_STARTED]**
+- Dependencies: P11.S01.T01, P03.S03.T04, P04.S01.T03.
+- Accept: approved scoped own-account collector, snapshots, capability UI and shared caps work; score/ratios/upvotes are not mislabeled or compared with incompatible metrics.
+- Validate: contract fixtures, repeated real observations, removal/permission/privacy and manual fallback journey. Artifacts: Reddit adapter/tests and owner release evidence.
+
+### P11.S02 — Validated forecasting and richer comparisons
+
+**P11.S02.T01 — Evaluate reach/decay forecasting before shipping [NOT_STARTED]**
+- Dependencies: P08.S01.T01, P05.S03.T03.
+- Accept: propose versioned model, eligibility, uncertainty and calibration criteria; compare with simple baselines on time-held-out measured data; ship only if documented criteria pass.
+- Validate: holdout leakage, irregular/missing observations, sample-size limits and calibration/backtesting. Artifacts: experiment/evaluation record; approved model or explicit no-go.
+
+**P11.S02.T02 — Evaluate content cohorts and composite scores [NOT_STARTED]**
+- Dependencies: P11.S02.T01.
+- Accept: topic/format cohorts and any score have transparent features, sufficient samples and source-compatible definitions; no hidden arbitrary 87/100 quality label.
+- Validate: stability/bias/small-cohort checks, baseline comparison and owner interpretation review. Artifacts: approved advanced-metrics contract, optional implementation and evaluation evidence.
+
+### P11.S03 — Scoped chat and permitted reply intelligence
+
+**P11.S03.T01 — Design and implement bounded analytics chat [NOT_STARTED]**
+- Dependencies: P08.S01.T01, P07.S03.T03.
+- Accept: separately reviewed chat uses authorized read-only structured tools, evidence citations and shared caps; no arbitrary SQL, cross-scope history, connector mutation or publishing capability.
+- Validate: tool allowlist, injection, scope switch/membership loss and budget/retention cases. Artifacts: chat decision/design, optional implementation and adversarial acceptance.
+
+**P11.S03.T02 — Validate reply collection and theme/sentiment reports [NOT_STARTED]**
+- Dependencies: P11.S03.T01, P00.S01.T02.
+- Accept: each platform separately permits reply discovery/storage/external processing; collection is bounded, minimized and source-labeled; summaries distinguish observed samples from all discussion.
+- Validate: provider access/policy probes, commenter privacy, deleted content, missing-thread bias and injection fixtures. Artifacts: per-provider reply capability gates, approved collectors and report evaluation.
+
+### P11.S04 — Separate social-listening capability
+
+**P11.S04.T01 — Validate listening sources and dataset boundaries [NOT_STARTED]**
+- Dependencies: P08.S03.T01, P00.S01.T02.
+- Accept: independently approve X/Reddit/web/search sources, permitted collection/storage/AI use, cost and tenant boundaries; public discussions remain separate from owned-account snapshots.
+- Validate: source approval/current terms, ownership/privacy and rate/cost review; no scraping bypass assumption. Artifacts: listening design/policy/collector decisions and gate register.
+
+**P11.S04.T02 — Implement bounded topic exploration after approval [NOT_STARTED]**
+- Dependencies: P11.S04.T01, P07.S03.T03.
+- Accept: topic/keyword queries retrieve approved bounded sources and cite freshness/relevance/coverage; reports cannot mix listening observations into creator performance cohorts.
+- Validate: cross-scope monitoring, uncertain matches, outdated/deleted results, cost exhaustion and source provenance. Artifacts: optional listening collectors/UI/evaluations and owner acceptance.
+
+## 3. Five release checks
+
+These are end-to-end acceptance checks; run the provider-specific variants for each later integration. P08.S01 covers internal X acceptance; P08.S03 evaluates public distribution separately.
+
+1. **Identity and role boundary:** use two company users, two workspaces and distinct roles; exercise login, invitation acceptance, owner transfer, connector denial, member refresh/report admission, removal and known Personal-record denial. Verify API results as well as UI controls.
+2. **Real collection durability:** connect an authorized real X identity, discover an eligible own post and collect repeated observations; restart the worker and simulate throttle/permission loss safely. Confirm preserved history, idempotency, correct freshness and bounded permitted usage. A fixture/manual run cannot pass the real-X portion.
+3. **Mathematics through presentation:** run the reference dataset from persisted observations through analytics/API/charts/AI evidence. Check unequal intervals, zero/missing/approximate/corrected values, fair post ages and cold-start states. Every displayed numeric claim traces to its versioned deterministic evidence.
+4. **Isolation across surfaces:** delay a request, switch scopes, use Back/Forward and two tabs; try forged scope/account/report IDs, cached results, exports and queued AI. No Personal/workspace data, tokens or stale-generation results escape their authorized scope.
+5. **Self-host and recovery:** install clean Docker following public-facing instructions, configure company auth and safe allowances, collect/import data, back up/restore to a fresh isolated installation and exercise disconnect/deletion. Verify encrypted credentials are recoverable only with the intended keys and restored workers cannot dispatch calls before explicit enablement.
+
+## 4. Completion evidence and deferred choices
+
+At every phase close, record implemented task IDs, actual checks, owner QA, changes to requirements/defaults, known limits, external gates and the next unblocked task. Evidence must identify fixture/manual/live data and never contain secrets. No optimistic checkboxes or claimed implementation from this draft.
+
+Hosting provider, final name/branding, exact cost ceilings, polling/horizon defaults, retention windows, initial capacity and production SLOs are configured or finalized before their relevant activation/release task. Provider approvals, native endpoint eligibility and external-AI permission are evidence gates, not defaults to assume. A new framework/database/queue, publishing feature, account-scope transfer or hosted billing product requires a separate owner decision and ADR rather than an opportunistic implementation change.

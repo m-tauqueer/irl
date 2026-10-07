@@ -1,0 +1,38 @@
+# Implementation progress
+
+Updated: 2026-10-07. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
+
+Current phase: P01. Current subphase: P01.S01. Do not start P01.S02 until this subphase's checks pass. Do not start P02 until the owner completes the P01 manual check.
+
+## Workspace check
+
+- `irl` contains planning documents only. It is not a git repository. No application scaffold exists.
+- Postiz reference checkout `/home/tauqueer/Desktop/Work/postiz-app` is at `22c034188092be11576190a05a82563a53efed9a`.
+- Local runtimes observed: Node `v26.7.0`, pnpm `11.5.2`, Docker `29.7.2`, PostgreSQL client `18.4`.
+- Sibling Postiz, Engram, and component-library trees stay read-only.
+
+## Active work
+
+| Task | State | Notes |
+| --- | --- | --- |
+| P00.S01.T01 | DONE | Pin, AGPL-3.0 license, and reuse boundaries accepted. No Postiz code copied. Evidence: `docs/evidence/p00-s01-t01-postiz-review.md`. |
+| P00.S01.T02 | DONE | Primary X, LinkedIn, and Instagram sources re-read. Authenticated access remains unverified. Evidence: `docs/evidence/p00-s01-t02-provider-refresh.md`. |
+| P00.S03.T01 | DONE | Locked as `observation-manual-stub-v1`. Evidence: `docs/evidence/observation-manual-stub-v1.md`. |
+| P00.S03.T02 | DONE | Owner instructions still match. Live gates recorded. Evidence: `docs/evidence/p00-s03-t02-gate-register.md`. |
+| P01.S01.T01 | DONE | Web, API, worker, contracts, and domain compile. Health route returned 200. Evidence: `docs/evidence/p01-s01-t01.md`. |
+| P00.S02.T01 | DONE | Zero-cash protocol written. No call dispatched. Evidence: `docs/evidence/x-access-protocol.md`. |
+| P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
+
+## Runtime pins prepared for P01
+
+Checked against npm on 2026-10-07. Not installed yet.
+
+- Next.js `16.4.0` (`node >= 20.9.0`).
+- NestJS `@nestjs/core` `12.1.2` (`node >= 20`).
+- Prisma GA pair: `prisma` `7.10.0` and `@prisma/client` `7.10.0` (`node ^20.19 || ^22.12 || >=24.0`). Prisma CLI `latest` is still `8.0.0-rc.20`; the foundation uses the GA 7.10 line so migrations are not pinned to a release candidate.
+- pg-boss `12.37.0` (`node >= 22.12.0`, PostgreSQL 13+).
+- TypeScript latest observed: `7.0.2`. Peer compatibility with Nest/Next will be confirmed at scaffold time.
+
+## Next
+
+Integrate the three reviews, lock P00 specification tasks that have evidence, mark P00.S02.T02 blocked if no X credentials are present, then scaffold the P01 monorepo.

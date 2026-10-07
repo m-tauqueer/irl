@@ -1,0 +1,124 @@
+# Security and self-hosting operations
+
+Status: DRAFT requirements and proposed runbooks. No services, migrations, backup commands, deployment scripts or security controls exist yet in this project. Owner decisions are binding; named configuration and operational defaults below are proposed until implemented and verified. Sources checked on 2026-10-07.
+
+Read with [architecture](ARCHITECTURE.md), [technical design](TRD.md), [provider capabilities](PROVIDER_CAPABILITIES.md), [AI specification](AI_SPEC.md), [implementation plan](IMPLEMENTATION_PLAN.md), and [decision records](decisions/README.md).
+
+## Trust model
+
+Application privacy isolates personal scopes from companies and workspaces from each other. A workspace `OWNER`/`ADMIN` cannot inspect a member's personal analytics, reports or connector credentials. The global installation operator can administer the database, runtime and encryption secrets, so self-hosting does **not** provide cryptographic secrecy from that operator. Document this distinction in setup and privacy materials. Database/network administrators and backup custodians require an explicit operational trust relationship.
+
+External social providers and the configured AI processor receive only the data needed and permitted for the requested operation. Membership in an application workspace does not establish a platform account role or permission for third-party AI processing. Public visibility of a post does not remove acquisition, retention or redistribution restrictions.
+
+## Authentication and admission
+
+V1 uses Google login only, with an installation-configured allowlist of verified Google Workspace hosted domains. There is no email/password fallback and no per-workspace admission-domain override. Any eligible authenticated user receives a private personal scope, may create a workspace and become its `OWNER`, or may join through an authorized invite. Login itself is not invite-only; workspace joining is.
+
+Use Google's stable `sub` as the login identity. Verify signature, issuer, configured audience, expiry and flow-specific CSRF/state/nonce protections server-side. Validate the token's `hd` claim against the installation allowlist: an email suffix or client-side `hd` hint is insufficient. Google's [token verification guide](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token) documents this distinction. Do not automatically merge accounts based only on email; linking an existing identity requires proof of control.
+
+Missing/invalid domains reject admission. Existing sessions must also be invalidated or denied if the operator changes admission policy to exclude them. Model provider auth failures and Google outages as explicit authentication failures; do not introduce a hidden password bypass. Specify an operator-controlled recovery/configuration process for deployment mistakes before beta, keeping application workspace ownership independent of server-operator identity.
+
+Google hosted-domain validation at login is not continuous directory synchronization. An employee's removal from Google Workspace does not, by itself, establish immediate application-session revocation. V1 must expose application deactivation/session revocation and document its operator process; directory-driven automatic offboarding remains future work unless explicitly implemented and tested.
+
+Use opaque high-entropy session cookies backed by revocable database sessions. Proposed initial lifetimes are seven days absolute and twelve hours idle; these require validation in implementation. Cookies are Secure in production, HttpOnly, narrowly scoped and SameSite as appropriate for the chosen login flow. Store session-token hashes, rotate on authentication, and revoke on logout, user deactivation and compromise. Check revocation and current membership at API authorization time; long-lived JWT role claims must not substitute for current membership.
+
+## Scope and role enforcement
+
+Scope-local analytics/data APIs use `/api/v1/scopes/:scopeId/...`; workspace management uses `/api/v1/workspaces/:scopeId/...` with the same workspace scope identity. Every route resolves authorization on the server. The scope selector is a convenience, not proof of authorization. Carry scope identity through query services, database relations, job payloads, imports, caches, AI evidence/report retrieval and exports. A guessed account/post/report/job ID must not bypass its owning scope.
+
+- Personal scope: only its owning user has application access and connector administration.
+- Workspace `OWNER`/`ADMIN`: connector and workspace settings management, member/invite administration according to [technical design](TRD.md), and permitted analytics operations.
+- Workspace `MEMBER`: view analytics and request refresh/new AI reports within the same caps. Membership confers no connector/settings administration or provider-secret access.
+- Installation operator: global provider/AI/domain/limit/secret configuration through protected deployment configuration; this is not an extra workspace membership role.
+
+Use database uniqueness and scoped foreign-key invariants in addition to service checks. Prevent last-owner removal/demotion atomically with concurrency-safe locking or equivalent serialization. Recheck authorization when a queued user-requested operation executes; removed members and disabled scopes cannot rely on permissions captured at enqueue time. Scheduled system operations use an explicit scope-bound principal and the same account/policy/budget checks.
+
+Proposed workspace invitations bind a specific email and expire after seven days. Generate unpredictable single-use tokens, store only a hash, and consume atomically with membership creation. Acceptance requires eligible Google-domain admission and matching verified identity/email according to the validated identity policy. Handle forwarded, replayed, expired, revoked and concurrently accepted invitations. Revoke outstanding invitations when their workspace or inviter loses authority; avoid account enumeration in errors.
+
+## Social identity and OAuth
+
+A globally unique verified social profile belongs to one immutable owning scope. Disconnect does not free that identity for another scope, transfer historical data or make personal data visible to a company. V1 has no transfers/cross-scope history reuse. A conflict returns a generic ownership error without exposing another scope or user. Manual handles/URLs remain unverified and cannot squat a verified global identity.
+
+Keep installation application credentials separate from user/account access and refresh tokens. `ScopeAccount` holds immutable ownership/identity; a replaceable source binding and versioned credential record hold the collection mechanism. Reconnection must prove the same external identity, including namespace and account/page type. If the attempt names an account, a different provider identity is denied and creates nothing. A new account is created only when the user starts a connection with no frozen account id.
+
+OAuth authorization requests use unguessable, short-lived, single-use state bound to the initiating session, owning scope, provider, account operation and exact redirect URI. Use PKCE where supported and validate provider/issuer to prevent mix-up. Before starting **and** completing the callback, recheck the user's current connector-management permission. Callback data cannot select an arbitrary workspace or overwrite a foreign account. Do not put raw secrets or account history in state. Follow the [OWASP OAuth guidance](https://cheatsheetseries.owasp.org/cheatsheets/OAuth2_Cheat_Sheet.html).
+
+Request only scopes necessary for analytics; publishing permissions need a demonstrated provider requirement and a documented exception, not inherited Postiz defaults. Record granted permissions/account type, expiry and capability verification separately. Verify official roles for LinkedIn pages and the selected Meta login path. A token refresh cannot upgrade capabilities unless the new grant actually permits them.
+
+## Encryption and refresh races
+
+Encrypt account access/refresh credentials using an authenticated envelope with AES-256-GCM, a dedicated random 256-bit encryption key and a fresh unique nonce per encryption. Bind scope/account/provider/credential version as authenticated associated data. Store ciphertext, nonce, tag and key identifier; fail closed on authentication failure. The encryption secret is distinct from session-signing material, database passwords, app credentials and AI keys.
+
+Never persist plaintext tokens in rows, jobs, analytics JSONB, audit logs, exported files or error traces. Decrypt only in the worker/service path that needs the provider call; frontend clients and workspace members never receive credential values. Encrypt backups separately, because snapshots and metadata are private even when tokens are encrypted.
+
+Use a durable account lock or equivalent PostgreSQL coordination plus credential-generation checks for refresh. If two workers race, a stale result must not overwrite rotated tokens. Each job carries a source/account fence and expected credential generation; reload/reconcile a changed generation safely rather than using stale credentials. Disconnect, reconnect, deletion and scope disablement increment fences. Check immediately before an external call and before committing its result. A request already sent may complete, but its stale response must not resurrect data or credentials.
+
+Rotation retains needed key versions until records and permitted backups have been re-encrypted or expired. Restoration requires the matching encryption key material; a database-only restore can recover charts while leaving every connector unusable. Keep a separate protected recovery copy and test restoration without exposing keys. Compromise response revokes provider tokens, rotates installation app/AI/session secrets as applicable, and audits affected source versions.
+
+## Metering and input boundaries
+
+Manual, scheduled, retried and member-requested refreshes all use one durable collection path and budget checks. Before each external request, including retries, reserve conservative installation, scope, and requester allowance, and enforce account cooldown plus provider limits, in that same admission. Role names do not bypass caps. API balance/deduplication observations inform reconciliation, not permission to overspend. Promotional X collection stops on unusable credits; no auto-recharge or silent paid upgrade occurs.
+
+AI generation uses [shared reservations](AI_SPEC.md) before every attempt. Unknown timeouts remain reserved until reconciled; zero/unconfigured ceilings disable paid calls. Members may generate within those ceilings, with per-requester rate/concurrency limits and shared workspace/installation limits. Persist denials and usage without leaking private report text across scopes.
+
+Bound import size, row count, nesting, text lengths and processing time. Validate types, external IDs, timestamps and account ownership/visibility. Archive ingestion must select only relevant files, guard path traversal/decompression bombs and avoid importing DMs/address books by default. Never fetch arbitrary user-supplied URLs server-side to scrape metrics. Any later permitted fetcher needs SSRF protections, bounded redirects and verified provider host rules.
+
+Render provider/AI text as untrusted content; escape HTML and sanitize supported Markdown. Protect mutating APIs from CSRF, constrain CORS to configured application origins, and enforce backend permission checks regardless of frontend controls. Rate-limit login callbacks, invitations, imports, refresh and AI request routes. Use parameterized queries and safe structured job payloads.
+
+## Data lifecycle and audit
+
+Refresh recovery must also handle uncertain provider outcomes: a timeout may have rotated a one-use token. Use lease-owner/epoch fencing as well as credential/account generations. Do not automatically replay the old token after lease expiry; follow documented provider recovery or request reconnection. A captured successful response retries persistence rather than repeating refresh. See [TRD](TRD.md).
+
+Disconnect stops collection and invalidates credentials/jobs; retain previous observations only within recorded provider policy and user expectations. Deletion is a distinct confirmed operation with an explicit cascade over credentials, source bindings, posts, snapshots, analysis caches, reports and evidence. Retention expiry and provider takedown/deletion requests may require earlier removal. Clarify backup expiry and restore-time reapplication of deletion tombstones; backups must not silently restore deleted live data.
+
+[Provider capabilities](PROVIDER_CAPABILITIES.md) identifies LinkedIn's unresolved personal-statistics retention and AI classifications. Block affected ingestion/processing until resolved. Keep deletion and retention schedules source-aware; a single indefinite-retention default is inadequate. Apply policy changes to existing stored/queued/report data as required, not only newly connected accounts.
+
+Audit actor, scope, action, target identifier, timestamp, outcome and safe reason codes for membership/role/invite changes, OAuth operations, disconnect/deletion, refresh, AI generation, quota denials, key/config changes and restore operations. Logs must redact credentials, authorization headers, cookies, login/invite codes, raw prompts/responses and private post/comment text. Workspace audit access never includes another scope's records. Define log/backup retention and review scope before beta; no existing log infrastructure is implied.
+
+## Proposed deployment contract
+
+Target a reproducible Docker Compose installation with Next.js web, NestJS API, a dedicated durable worker and PostgreSQL. Prisma manages application migrations; pg-boss uses PostgreSQL for durable jobs. No Redis, Temporal, billing service or compulsory external analytics warehouse is required. Pin versions during implementation and record migration/queue-library compatibility.
+
+Expose the web/API through a TLS reverse proxy; do not expose PostgreSQL publicly. Separate migration privileges from routine runtime credentials where practical, restrict secrets to required services, and run containers with minimal filesystem/network privileges. Image readiness must wait for expected schema/configuration, not merely an open port. Worker readiness additionally checks durable queue connectivity and compatible account/policy generations.
+
+The following **proposed names** describe configuration obligations; they are not an existing `.env` or startup API:
+
+- `APP_BASE_URL`, `API_BASE_URL`, `DATABASE_URL`, `NODE_ENV`, `INSTALLATION_DEPLOYED_AT`.
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOWED_HOSTED_DOMAINS`.
+- `SESSION_SECRET`, `CREDENTIAL_ENCRYPTION_KEY`, `CREDENTIAL_ENCRYPTION_KEY_ID`; a protected keyring format must be specified for rotation.
+- `X_CLIENT_ID`, `X_CLIENT_SECRET`, and whichever separately documented application-key fields the chosen X OAuth flow needs. Do not overload these with a browser cookie or a user's access token.
+- `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`; `META_APP_ID`, `META_APP_SECRET` after choosing and verifying the Meta login path.
+- `AI_ENABLED`, `AI_PROVIDER` (`claude` or `openai`), `AI_MODEL`, one active `AI_API_KEY`, versioned input/output rate configuration, token ceilings and global/scope/requester limits.
+- Collection limits, backup destination/encryption configuration and retention settings with explicit units. Their exact variable names belong in the implemented deployment documentation.
+
+Secrets must not use `NEXT_PUBLIC_*`, client bundles, checked-in examples or command-line values that expose them in process listings/logs. Generate actual values outside documentation; validate format/presence without printing them. Disabled optional integrations should not block deterministic/manual analytics startup. Google/domain admission and credential-encryption requirements remain mandatory for the enabled product features.
+
+## Runbooks to implement and verify
+
+These are expected procedures and acceptance checks, **not executable commands that already exist**. Concrete scripts/commands must be supplied and tested in the deployment phase.
+
+### Fresh install and upgrade
+
+Validate configuration/secrets, create the database, apply migrations once, initialize the queue schema compatibly, then start API/web/worker and check readiness. Establish the installation deployment timestamp once and preserve it across restarts/upgrades. Verify an allowed Google user receives a personal scope and can create a workspace without bootstrapping a special workspace owner from the server operator.
+
+For upgrades, take a tested recoverable backup, review migration compatibility, quiesce affected jobs when necessary, apply migrations and deploy compatible API/worker versions. Define application rollback and forward database recovery per migration; reverting a container does not reverse a destructive migration. Avoid destructive automatic migrations on every replica startup.
+
+### Backup and restore
+
+Back up PostgreSQL consistently, including application state, queue jobs/reservations, deletion tombstones and relevant version/configuration metadata. Keep encrypted backups with restricted access and bounded retention. Protect a separate recoverable copy of the credential-encryption keyring and necessary installation secrets; avoid placing an unencrypted database and its decryption keys together. Choose backup cadence and recovery targets before beta; proposed daily backups require owner/operator validation.
+
+Restore into an isolated environment with external collection/AI disabled. Restore compatible application/queue schema and key material, reapply deletion/retention rules, verify scoped read access and credential decryption, and check queued job/reservation/fence consistency. Reconcile possibly sent external requests before enabling retries; do not refund uncertain usage or replay stale work automatically. Run one deliberately authorized operation after approval/configuration permits it, then document measured recovery time and data loss. Restore must be rehearsed, not merely described.
+
+### Worker recovery and provider outage
+
+Terminate/restart a worker in verification and demonstrate that durable jobs resume without duplicate snapshots, stale credential writes or foreign-scope data. Recheck subject/source generations, membership for user jobs, policies and budgets on resumed work. [pg-boss](https://github.com/timgit/pg-boss) supplies durable queue primitives; it does not make external provider requests or business writes exactly once.
+
+For throttling/outage, use bounded backoff and provider reset headers, maintain visible last-success/failure/freshness state and allow manual observations where applicable. Balance exhaustion pauses automated X calls. Credential revocation requests reconnection by authorized users; do not silently scrape as recovery.
+
+### Incident, deletion and secret loss
+
+Disable affected outbound work, revoke sessions/invites and provider credentials as appropriate, rotate compromised secrets and account fences, preserve sanitized audit evidence, and review exposed scopes. If encryption keys are lost, clearly report connector decryption failure and reconnect after a recovery decision; do not pretend a backup without keys provides complete service recovery. Confirm deletion cascades and ensure restored backups do not undo them.
+
+## Beta acceptance
+
+Required checks cover wrong-scope reads/writes, ordinary-member metering and forbidden admin actions, personal privacy, invalid Google domains, revocation, invitation races, last-owner races, OAuth callback replay/mix-up, stale refresh generations, in-flight disconnect/deletion, malformed imports, AI policy/injection failures and uncertain usage. Rehearse fresh install, upgrade/rollback strategy, encrypted backup restoration with keys, worker restart and provider outage. Each result must reference executable evidence in the eventual implementation; this DRAFT is not a completed security audit or deployment certification.
