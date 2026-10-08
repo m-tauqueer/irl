@@ -1,7 +1,7 @@
 import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { API_PREFIX } from "@ca/contracts";
-import { databaseReady } from "@ca/database";
+import { dependencyReport } from "@ca/database";
 
 @Controller()
 export class HealthController {
@@ -11,11 +11,12 @@ export class HealthController {
   }
 
   @Get("ready")
-  async ready(): Promise<{ status: "ready" }> {
+  async ready(): Promise<{ status: "ready"; database: boolean; migration: boolean; queue: boolean }> {
     const config = loadOperatorConfig();
-    if (!(await databaseReady(config.databaseUrl))) {
-      throw new ServiceUnavailableException({ status: "not_ready" });
+    const report = await dependencyReport(config.databaseUrl);
+    if (!report.database || !report.migration) {
+      throw new ServiceUnavailableException({ status: "not_ready", ...report });
     }
-    return { status: "ready" };
+    return { status: "ready", ...report };
   }
 }

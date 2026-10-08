@@ -7,7 +7,12 @@
   },
   "scripts": {
     "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "oxlint --deny-warnings apps packages",
     "test": "pnpm -r --if-present test",
+    "verify:gate": "node scripts/expect-red-fixture.mjs",
     "build": "pnpm -r --if-present build"
+  },
+  "devDependencies": {
+    "oxlint": "1.30.0"
   }
 }

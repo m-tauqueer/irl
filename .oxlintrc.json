@@ -1,0 +1,9 @@
+{
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/dist-test/**",
+    "**/generated/**",
+    "**/.next/**",
+    "**/node_modules/**"
+  ]
+}

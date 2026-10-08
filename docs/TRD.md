@@ -318,6 +318,10 @@ Initial scale envelope for validation: one internal company installation, tens o
 
 Proposed service targets: paginated stored-data queries under one second at p95 on documented reference hardware; queued metered requests acknowledge without waiting for providers; bounded chart payloads; no full-table scan per dashboard. Measure rather than claim these targets as achieved.
 
+Measured on 2026-10-07 against local PostgreSQL 18.6, not under concurrent load: inserting 20,000 audit rows took 541 ms, and the first page of 50 rows for one scope returned in 17 ms. That does not establish the one-million-row index target or a p95 service target.
+
+The baseline migration is forward-only. Restarting a container does not undo it. Recovery requires a PostgreSQL backup of both the application tables and the `pgboss` schema, plus the credential-encryption key stored outside that backup. A database restore without the matching key recovers history and leaves connectors unreadable.
+
 Keep read paths available when collectors or AI are down. Expose liveness/readiness separately. Worker health includes last job success, overdue work, retry/dead-job count and active pause reasons.
 
 Raw provider payload retention is disabled by default. Store only necessary fields. Provider-specific retention overrides generic app defaults and applies to derived reports/caches/backups as required. LinkedIn and Meta capabilities remain gated until classifications are verified.

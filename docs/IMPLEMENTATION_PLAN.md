@@ -74,7 +74,7 @@ P00 closes its feasibility review when specification tasks are accepted; its X p
 
 ## P01 — Foundation, runtime, migrations and verification
 
-Status: IN_PROGRESS. P01.S01 and P01.S02 are accepted. Next is P01.S03. Goal: establish a small portable app with one database and durable workers. Relevant requirements: FR-007/019/025, NFR-001–005/007/010–012. Authenticated X access is not a dependency.
+Status: ACCEPTED LOCALLY, waiting on the owner manual check. P01.S01 through P01.S03 passed their automated checks on 2026-10-07. GitHub Actions has not run. Goal: establish a small portable app with one database and durable workers. Relevant requirements: FR-007/019/025, NFR-001–005/007/010–012. Authenticated X access is not a dependency.
 
 ### P01.S01 — Application and canonical schema
 
@@ -118,20 +118,23 @@ Status: IN_PROGRESS. P01.S01 and P01.S02 are accepted. Next is P01.S03. Goal: es
 
 ### P01.S03 — CI and operational visibility
 
-**P01.S03.T01 — Establish automated verification gates [NOT_STARTED]**
+**P01.S03.T01 — Establish automated verification gates [DONE]**
 - Dependencies: P01.S02.T02, P01.S02.T03.
 - Accept: CI installs pinned dependencies, checks types/lint/tests/migrations/build and runs core integration tests without live external credentials.
 - Validate: green clean checkout plus intentionally failing representative test/schema fixture; secrets are absent from output. Artifacts: CI workflow and test registry.
+- Result (2026-10-07): accepted locally. `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm build`, and `pnpm verify:gate` exited 0. The red fixture failed and printed no secrets. GitHub Actions has not run. Evidence: `docs/evidence/p01-s03-t01.md`.
 
-**P01.S03.T02 — Add structured logs and health signals [NOT_STARTED]**
+**P01.S03.T02 — Add structured logs and health signals [DONE]**
 - Dependencies: P01.S03.T01.
 - Accept: correlate API operation, queue run and worker outcome; expose dependency/queue health and error classes without credentials/content leakage.
 - Validate: injected timeout, retry and startup failure produce useful sanitized evidence. Artifacts: logging/health modules and operator diagnostics instructions.
+- Result (2026-10-07): accepted. Timeout, transient, and startup classes are tested. A database URL and bearer token were removed from the formatted log. Evidence: `docs/evidence/p01-s03-t02.md`.
 
-**P01.S03.T03 — Record foundation capacity and recovery assumptions [NOT_STARTED]**
+**P01.S03.T03 — Record foundation capacity and recovery assumptions [DONE]**
 - Dependencies: P01.S03.T02.
 - Accept: define initial expected accounts/posts/snapshots and bounded defaults, identify backup surfaces/keys and migration rollback limits; no unlimited-scale promises.
 - Validate: measured seed/query baseline and reviewed recovery checklist. Artifacts: foundation evidence and proposed operational configuration in TRD.
+- Result (2026-10-07): accepted as a baseline. 20,000 audit rows seeded in 541 ms and a 50-row page returned in 17 ms on local PostgreSQL 18.6. This is not the one-million-row or p95 claim. Evidence: `docs/evidence/p01-s03-t03.md`.
 
 ## P02 — Company identity, Personal scope and workspaces
 

@@ -2,7 +2,7 @@
 
 Updated: 2026-10-07. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
 
-Current phase: P01. Subphases P01.S01 and P01.S02 are complete and their combined checks passed. Next subphase: P01.S03. Do not start P02 until the owner completes the P01 manual check.
+Current phase: P01 is waiting on the owner manual check. Automated checks for P01.S01 through P01.S03 passed. Do not start P02 until that manual check is answered. The P01.S03 changes after commit `32436ea` are not committed yet.
 
 ## Workspace check
 
@@ -25,6 +25,9 @@ Current phase: P01. Subphases P01.S01 and P01.S02 are complete and their combine
 | P01.S02.T01 | DONE | pg-boss workers keep one result per operation across restart. Evidence: `docs/evidence/p01-s02-t01.md`. |
 | P01.S02.T02 | DONE | Compose migrates before readiness. Restart kept the fixture row. Evidence: `docs/evidence/p01-s02-t02.md`. |
 | P01.S02.T03 | DONE | Transaction rollback, exclusive claim, and bounded pagination passed. Evidence: `docs/evidence/p01-s02-t03.md`. |
+| P01.S03.T01 | DONE | Local verify suite passed, including the red fixture gate. GitHub Actions has not run. Evidence: `docs/evidence/p01-s03-t01.md`. |
+| P01.S03.T02 | DONE | Operation logs drop database URLs and bearer tokens. Evidence: `docs/evidence/p01-s03-t02.md`. |
+| P01.S03.T03 | DONE | 20,000-row page measured at 17 ms. Not a million-row or p95 claim. Evidence: `docs/evidence/p01-s03-t03.md`. |
 | P00.S02.T01 | DONE | Zero-cash protocol written. No call dispatched. Evidence: `docs/evidence/x-access-protocol.md`. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
 

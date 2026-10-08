@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@ca/config": "workspace:*",
+    "@ca/observability": "workspace:*",
     "@ca/database": "workspace:*",
     "@ca/contracts": "workspace:*",
     "@ca/domain": "workspace:*",

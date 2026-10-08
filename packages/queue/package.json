@@ -17,6 +17,7 @@
   "dependencies": {
     "@ca/contracts": "workspace:*",
     "@ca/database": "workspace:*",
+    "@ca/observability": "workspace:*",
     "pg": "8.16.3",
     "pg-boss": "12.37.0"
   },

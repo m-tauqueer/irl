@@ -16,6 +16,7 @@ COPY packages/config/package.json packages/config/package.json
 COPY packages/contracts/package.json packages/contracts/package.json
 COPY packages/database/package.json packages/database/package.json
 COPY packages/domain/package.json packages/domain/package.json
+COPY packages/observability/package.json packages/observability/package.json
 COPY packages/queue/package.json packages/queue/package.json
 
 RUN pnpm install --frozen-lockfile
@@ -26,6 +27,7 @@ COPY packages ./packages
 RUN pnpm --filter @ca/contracts build \
   && pnpm --filter @ca/domain build \
   && pnpm --filter @ca/config build \
+  && pnpm --filter @ca/observability build \
   && pnpm --filter @ca/database build \
   && pnpm --filter @ca/queue build \
   && pnpm --filter @ca/api build \

@@ -3,6 +3,7 @@ import pg from "pg";
 import { PgBoss } from "pg-boss";
 import { ContractError, SchemaError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
+import { classifyOperationalError, writeLog } from "@ca/observability";
 import { COMMAND_QUEUE, PermanentJobError, parseJobCommand, type JobCommand } from "./command.js";
 
 export interface QueueRuntime {
@@ -63,7 +64,25 @@ export async function startCommandWorker(
           );
         });
         results.push({ id: job.id, status: "completed" as const });
+        writeLog({
+          service: "worker",
+          operationId: command.operationId,
+          scopeId: command.scopeId,
+          jobId: job.id,
+          outcome: "succeeded",
+          message: command.kind,
+        });
       } catch (error) {
+        const errorClass = classifyOperationalError(error);
+        const operationId = typeof job.data === "object" && job.data && "operationId" in job.data && typeof job.data.operationId === "string" ? job.data.operationId : job.id;
+        writeLog({
+          service: "worker",
+          operationId,
+          jobId: job.id,
+          outcome: "failed",
+          errorClass,
+          message: error instanceof Error ? error.name : "Error",
+        });
         if (error instanceof SchemaError || error instanceof ContractError || error instanceof PermanentJobError) {
           results.push({ id: job.id, status: "deadletter" as const });
         } else {
