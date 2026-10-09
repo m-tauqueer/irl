@@ -11,12 +11,13 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "test": "tsc -p tsconfig.test.json && node --test --test-concurrency=1 dist-test/test/*.test.js"
   },
   "dependencies": {
     "@ca/contracts": "workspace:*",
     "@ca/database": "workspace:*",
+    "@ca/identity": "workspace:*",
     "@ca/observability": "workspace:*",
     "pg": "8.16.3",
     "pg-boss": "12.37.0"

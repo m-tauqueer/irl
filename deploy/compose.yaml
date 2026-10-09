@@ -86,6 +86,9 @@ services:
       context: ..
       dockerfile: Dockerfile
     command: ["pnpm", "--filter", "@ca/web", "exec", "next", "start", "--port", "3000"]
+    environment:
+      API_INTERNAL_URL: http://api:3001
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
     ports:
       - "3000:3000"
     depends_on:

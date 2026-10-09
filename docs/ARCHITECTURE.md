@@ -1,6 +1,6 @@
 # irl architecture
 
-Status: planned target architecture; this document does not describe an implemented application.
+Status: target architecture with P01/P02 foundation code implemented. Current runtime evidence and remaining acceptance gates are recorded in `evidence/p02-logic-review.md`; later analytics/provider/AI sections remain planned.
 
 The application is a purpose-built, free, open-source creator analytics product.
 It selectively adapts reviewed Postiz provider and OAuth components instead of retaining the scheduling application.
@@ -390,3 +390,10 @@ Access proof must precede X implementation promises: promotional eligibility, na
 LinkedIn personal/page discovery and analytics access, provider-specific storage restrictions, and Instagram professional/media capabilities remain explicit later gates.
 No integration is marked available solely because Postiz implements publishing authentication.
 Acceptance tests and phase dependencies are detailed in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) and [TRD.md](TRD.md).
+
+
+## Phase 2 transport and authorization correction
+
+See [decision 0011](decisions/0011-phase2-review-boundaries.md). Browsers use the web origin for API requests and Google callbacks. Next forwards `/api/v1/...` to the operator's server-only `API_INTERNAL_URL`; cookies and invitation links therefore work without exposing an internal Docker hostname. Scope routes and navigation derive current roles from authorized server responses; no selected-scope cookie changes another tab.
+
+Scope-changing operations serialize on the workspace row before authorization. Protected reads and worker commit checks hold authorization locks through their transaction. Queue insertion and application acknowledgement are atomic, and queue identities include scope. Phase 2 request admission is a foundation for P04/P07 outbound metering, with all unavailable collectors failing closed.

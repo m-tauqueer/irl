@@ -138,73 +138,85 @@ Status: ACCEPTED LOCALLY, waiting on the owner manual check. P01.S01 through P01
 
 ## P02 — Company identity, Personal scope and workspaces
 
-Status: UNIMPLEMENTED. Goal: establish correct identity and isolation before collecting anyone's data. Relevant requirements: FR-001–007/010/015/023, NFR-001/005/006.
+Status: DONE for fixture and browser acceptance. On 2026-10-07 the full local suite and the two-user browser journey passed. Live Google sign-in remains an operator gate because the client id is still a placeholder; that gate does not block P03. See `docs/evidence/p02-logic-review.md` and decision 0011. Goal: establish correct identity and isolation before collecting anyone's data. Relevant requirements: FR-001–007/010/015/023, NFR-001/005/006.
 
 ### P02.S01 — Company sign-in and session lifecycle
 
-**P02.S01.T01 — Implement verified Google Workspace sign-in [NOT_STARTED]**
+**P02.S01.T01 — Implement verified Google Workspace sign-in [DONE]**
 - Dependencies: P01.S01.T03, P01.S03.T01.
 - Accept: validate issuer/audience/signature/expiry and approved `hd`; bind state/nonce and reject email-domain-only claims or invalid callbacks.
 - Validate: mocked cryptographic/token fixtures plus a credential-gated live company sign-in; missing live credentials remains explicit. Artifacts: identity/OIDC adapter, callback endpoints and auth evidence.
+- Result (2026-10-07): fixture evidence accepted. Signed tokens, bad signatures, expiry, audience, nonce, and missing or foreign hosted domains were tested. Live Google sign-in was not run because the client id is still a placeholder. Evidence: `docs/evidence/p02-s01.md`.
 
-**P02.S01.T02 — Bootstrap user and Personal scope atomically [NOT_STARTED]**
+**P02.S01.T02 — Bootstrap user and Personal scope atomically [DONE]**
 - Dependencies: P02.S01.T01.
 - Accept: one identity creates one private Personal scope; repeated callbacks are idempotent and company domain creates no team membership.
 - Validate: simultaneous first-login transactions, repeated callback and approved-domain user without invitations. Artifacts: shared identity bootstrap and PostgreSQL uniqueness checks.
+- Result (2026-10-07): accepted. Two concurrent bootstraps created one user, one personal scope, and no membership. Evidence: `docs/evidence/p02-s01.md`.
 
-**P02.S01.T03 — Implement sessions, logout and revocation [NOT_STARTED]**
+**P02.S01.T03 — Implement sessions, logout and revocation [DONE]**
 - Dependencies: P02.S01.T02.
 - Accept: secure session lifecycle, appropriate CSRF protection, expiry/logout and deployment revocation; session identity cannot supply unchecked workspace roles.
 - Validate: expired/revoked session, logout replay, cross-site mutation and role-change cases. Artifacts: session/guard modules and negative API tests.
+- Result (2026-10-07): accepted for revocation, logout replay, and cross-site origin rejection. The session cookie does not carry a role. Evidence: `docs/evidence/p02-s01.md`.
 
-**P02.S01.T04 — Deliver minimal login and Personal entry UX [NOT_STARTED]**
+**P02.S01.T04 — Deliver minimal login and Personal entry UX [DONE]**
 - Dependencies: P02.S01.T03.
 - Accept: company sign-in success opens Personal; rejected domain/error states are understandable; no private data renders before authorization.
 - Validate: browser sign-in/error/logout journey using fixture identity and gated real sign-in. Artifacts: login/bootstrap pages and journey evidence.
+- Result (2026-10-07): pages build at `/login`, `/login/error`, and `/personal`. The clicked fixture journey showed the unsigned personal page, the approved-domain error, the signed-in personal scope, and logout. Live Google sign-in was not run. Evidence: `docs/evidence/p02-logic-review.md`.
 
 ### P02.S02 — Workspace membership and ownership
 
-**P02.S02.T01 — Implement scoped workspace creation and roles [NOT_STARTED]**
+**P02.S02.T01 — Implement scoped workspace creation and roles [DONE]**
 - Dependencies: P02.S01.T03.
 - Accept: workspace creation atomically establishes OWNER on the same Scope identity; one user can join multiple workspaces with independent roles.
 - Validate: multiple memberships, create race and MEMBER-in-A/ADMIN-in-B authorization fixtures. Artifacts: workspace domain/API and role-policy checks.
+- Result (2026-10-07): accepted. Two workspaces were created together, and one user held different roles in each. Evidence: `docs/evidence/p02-s02.md`.
 
-**P02.S02.T02 — Implement invitation creation and preview [NOT_STARTED]**
+**P02.S02.T02 — Implement invitation creation and preview [DONE]**
 - Dependencies: P02.S02.T01.
 - Accept: authorized managers mint hashed, expiring, revocable invites with allowed role/recipient; previews disclose only approved minimal metadata.
 - Validate: member denial, unauthorized role escalation, expiry and revoked-token preview. Artifacts: invite endpoints/storage and audit events.
+- Result (2026-10-07): accepted. Admin invite escalation and member invite denial were tested. Preview returns only name, role, and expiry. Evidence: `docs/evidence/p02-s02.md`.
 
-**P02.S02.T03 — Implement atomic invite acceptance [NOT_STARTED]**
+**P02.S02.T03 — Implement atomic invite acceptance [DONE]**
 - Dependencies: P02.S02.T02.
 - Accept: acceptance validates identity and consumes once in the membership transaction; cannot demote existing members or create a membership after revoke/expiry.
 - Validate: concurrent users, concurrent revoke/accept, intended-recipient mismatch and existing-owner acceptance. Artifacts: acceptance transaction and integration race tests.
+- Result (2026-10-07): accepted. Overlapping accepts produced one membership. A mismatched email was refused. An owner who accepted a member invite stayed owner. Evidence: `docs/evidence/p02-s02.md`.
 
-**P02.S02.T04 — Implement removal, leave and owner transfer [NOT_STARTED]**
+**P02.S02.T04 — Implement removal, leave and owner transfer [DONE]**
 - Dependencies: P02.S02.T03.
 - Accept: role hierarchy governs removals; last owner is protected; explicit transfer is atomic; departed users lose access while team-owned accounts survive.
 - Validate: simultaneous owner operations, stale sessions, removed-member requests and Personal privacy after joining/leaving. Artifacts: lifecycle endpoints, audit and boundary tests.
+- Result (2026-10-07): accepted. The last owner cannot leave. Transfer changes roles and keeps the account. A removed member is denied. Evidence: `docs/evidence/p02-s02.md`.
 
 ### P02.S03 — Explicit scope routing and action permission
 
-**P02.S03.T01 — Enforce shared scope authorization in API/worker [NOT_STARTED]**
+**P02.S03.T01 — Enforce shared scope authorization in API/worker [DONE]**
 - Dependencies: P02.S02.T04, P01.S02.T03.
 - Accept: `/api/v1/scopes/:scopeId/...` and workspace-management requests resolve explicit scope/membership; repositories require scope; no silent Personal downgrade for mutations.
 - Validate: forged IDs, scope/post mismatch, unknown Personal scope, removed member and job ownership cases. Artifacts: authorization context, scoped repositories and negative suite.
+- Result (2026-10-07): accepted. A wrong-scope post is not found. Another person's personal scope is denied. Queued commands that name an actor use the same check. Evidence: `docs/evidence/p02-s03.md`.
 
-**P02.S03.T02 — Implement navigation switching and cache separation [NOT_STARTED]**
+**P02.S03.T02 — Implement navigation switching and cache separation [DONE]**
 - Dependencies: P02.S03.T01, P02.S01.T04.
 - Accept: switcher lists authorized Personal/workspaces, routes carry scope, query keys include it, obsolete work is canceled and multi-tab navigation is independent.
 - Validate: delayed old response, Back/Forward and two-tab scope journeys; no other-scope flashes or relabeling. Artifacts: app context/navigation foundation and browser checks.
+- Result (2026-10-07): routes `/scopes` and `/scopes/[scopeId]` build. The clicked two-tab check kept Personal and Beta independent, including after the other personal scope was rejected. Evidence: `docs/evidence/p02-logic-review.md`.
 
-**P02.S03.T03 — Define role/action policies and shared caps [NOT_STARTED]**
+**P02.S03.T03 — Define role/action policies and shared caps [DONE]**
 - Dependencies: P02.S03.T01.
-- Accept: OWNER/ADMIN connector mutations and MEMBER refresh/AI requests use distinct policies. Admission reserves installation, scope, and requester allowance and enforces account cooldown and provider limits, or AI token, concurrency, and monetary ceilings, before every outbound attempt including retries. Role does not bypass. Members cannot import or write metrics.
+- Accept: OWNER/ADMIN connector mutations and MEMBER refresh/AI requests use distinct policies. Command admission reserves installation, scope, and requester request allowance atomically; zero/unset limits deny all roles. Members cannot import or write metrics. Specify account cooldown, provider/retry/billing and AI token/concurrency/cost gates for implementation before real dispatch in P04/P07. No Phase 2 command acknowledgement may claim an unavailable collector ran or was queued.
 - Validate: direct endpoint calls and simultaneous actors with zero/unset allowances. Artifacts: action policies, cap configuration and admission contract.
+- Review result (2026-10-07): action-specific installation/scope/requester command limits and idempotency were corrected. The later full suite ran those PostgreSQL cases. Outbound P04/P07 controls remain unimplemented. Evidence: `docs/evidence/p02-logic-review.md`.
 
-**P02.S03.T04 — Deliver workspace member/settings journey [NOT_STARTED]**
+**P02.S03.T04 — Deliver workspace member/settings journey [DONE]**
 - Dependencies: P02.S03.T02, P02.S03.T03.
 - Accept: create/invite/join/list/leave/transfer flows reflect actual per-scope roles; restricted controls and server denials agree.
 - Validate: two-user/two-workspace browser journey including last owner and a Personal known-record denial. Artifacts: workspace settings UI and owner QA evidence.
+- Result (2026-10-07): the clicked two-user journey created two workspaces, accepted member and admin invites, compared their controls, removed and reinvited, transferred ownership, and protected the last owner. Evidence: `docs/evidence/p02-logic-review.md`.
 
 ## P03 — Account ownership, OAuth and collector contracts
 

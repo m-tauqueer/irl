@@ -1,6 +1,6 @@
 # Technical Requirements Document
 
-Status: detailed draft for implementation. No application code exists yet.  
+Status: detailed implementation contract with P01/P02 foundation code and current review evidence in `evidence/p02-logic-review.md`. Later phase features remain unimplemented.
 Baseline date: 2026-10-07. Project name: irl.
 
 Read [PRD](PRD.md), [architecture](ARCHITECTURE.md), [decisions](decisions/README.md), and [implementation plan](IMPLEMENTATION_PLAN.md) alongside this document. Numeric analytics definitions are authoritative in [METRICS](METRICS.md); provider access claims are authoritative in [provider capabilities](PROVIDER_CAPABILITIES.md).
@@ -35,7 +35,7 @@ irl/
     ai/                  provider contract, input/output validation, templates
     contracts/           public DTOs, validation schemas, error codes
   deploy/                portable Docker deployment assets
-~~~ 
+~~~
 
 These paths are planned, not created by the documentation task. Keep packages cohesive; do not create a package for every helper.
 
@@ -138,7 +138,7 @@ Useful indexes: account/scope; post(accountId,publishedAt,id); snapshots(postId,
 
 ### 4.4 Budgets and AI
 
-- UsagePolicy: installation and optionally scope/user limits; enabled collectors; manual cooldown; AI request/token limits; effective version.
+- UsagePolicy: installation and optionally scope/user limits; enabled collectors; manual cooldown; separate refresh request and AI request/token limits; effective version.
 - BudgetReservation: request identity; scope/account/actor; allowance type; conservative reserved quantity; PENDING/CONFIRMED/UNCERTAIN/RELEASED state; estimate version; timestamps.
 - UsageLedgerEntry: attempt; reservation; estimated/observed usage; source of evidence; reconciliation details.
 - AnalysisReport: id; scopeId; subject type/id; requestedBy; facts schema/version; algorithm version; snapshot/evidence IDs; provider/model; template version; input hash; createdAt; state; validated output; usage.
@@ -151,7 +151,7 @@ Saved facts/results may have provider-derived retention restrictions. Deleting s
 
 Google is the only initial application login provider. Do not add password login or assume an email suffix proves company membership.
 
-Validate signed Google tokens with the official verification library: signature, issuer, audience, expiry, stable subject, verified email, and verified hosted-domain hd against the installation allowlist. Bind the chosen login flow to server-verified state/nonce and CSRF protection. The frontend hd hint is not enforcement.
+Validate signed Google tokens against Google's published JWKS using the standards-based `jose` verifier: signature, issuer, audience, expiry, stable subject, verified email, and verified hosted-domain hd against the installation allowlist. Bind the chosen login flow to server-verified state/nonce and CSRF protection. The frontend hd hint is not enforcement.
 
 Use opaque, revocable server sessions with Secure, HttpOnly cookies and appropriate SameSite protection. All mutation routes require origin/CSRF protection. Proposed defaults are seven-day absolute lifetime and twelve-hour idle lifetime; document the actual configured values at implementation.
 
@@ -347,3 +347,10 @@ No current application behavior, authenticated X capability, promotional eligibi
 Before live automation: record X credentials/entitlements, endpoint-specific billing, available fields, and two real observations. Before LinkedIn/Instagram: validate the access, retention and permitted AI mappings documented in [provider capabilities](PROVIDER_CAPABILITIES.md).
 
 Before public distribution: validate the developer-app ownership/use-case model, attribution/license materials, redistribution rights for copied UI assets, installation configuration, and self-host lifecycle. Internal usefulness and public integration approval are separate milestones.
+
+
+## P02 review implementation boundaries (2026-10-07)
+
+[Decision 0011](decisions/0011-phase2-review-boundaries.md) records the corrected implementation. Browser calls use same-origin `/api/v1/...` transport through Next to `API_INTERNAL_URL`; Google callbacks use `APP_BASE_URL/api/v1/auth/google/callback`. `API_BASE_URL` remains a local/server transport fallback. Login attempts hash state/nonce, encrypt PKCE verifier and optional invitation return path, expire after ten minutes, and are consumed once before token exchange. Google ID tokens require RS256, issuer, audience, subject, issued-at, expiry, nonce, verified email and hosted domain; validate `azp` when present and normalize both documented Google issuer spellings to one principal.
+
+The current command-admission foundation counts active reservation quantities across installation/scope/requester policies, uses separate refresh and AI request counters, and binds idempotency to actor/action. It has no billing-period reset or external dispatch authority. Account cooldowns, provider and AI token/cost/concurrency limits, uncertain dispatch and reconciliation remain P04/P07 work. Until those handlers/gates exist, refresh returns `CAPABILITY_UNAVAILABLE` without reserving or queuing a command.

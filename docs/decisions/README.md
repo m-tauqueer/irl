@@ -17,6 +17,8 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 - [0009 — Observation and manual-stub contract lock](0009-observation-contract-lock.md): specification alignment; owner decisions unchanged.
 - [0010 — Project name and implementation cadence](0010-project-name-and-cadence.md): owner-confirmed. The project name is irl. Work proceeds one phase at a time.
 
+- [0011 — Phase 2 authentication transport and admission boundaries](0011-phase2-review-boundaries.md): technical corrections from the owner-requested logic review; current revalidation gates remain explicit.
+
 ## Change protocol
 
 Record context, decision, rejected alternatives, consequences, evidence, affected documents and implementation tasks. Supersede an old record instead of deleting the history. Changing a default must not silently migrate existing observations or invalidate historical report semantics.

@@ -1,6 +1,6 @@
 # Security and self-hosting operations
 
-Status: DRAFT requirements and proposed runbooks. No services, migrations, backup commands, deployment scripts or security controls exist yet in this project. Owner decisions are binding; named configuration and operational defaults below are proposed until implemented and verified. Sources checked on 2026-10-07.
+Status: requirements and proposed runbooks, with P01/P02 foundation implementations and a current logic review. Production, restore, provider and browser acceptance remain unverified. Use `evidence/p02-logic-review.md` for current evidence; the requirements below are not a blanket implementation-completion claim. Sources checked on 2026-10-07.
 
 Read with [architecture](ARCHITECTURE.md), [technical design](TRD.md), [provider capabilities](PROVIDER_CAPABILITIES.md), [AI specification](AI_SPEC.md), [implementation plan](IMPLEMENTATION_PLAN.md), and [decision records](decisions/README.md).
 
@@ -20,7 +20,7 @@ Missing/invalid domains reject admission. Existing sessions must also be invalid
 
 Google hosted-domain validation at login is not continuous directory synchronization. An employee's removal from Google Workspace does not, by itself, establish immediate application-session revocation. V1 must expose application deactivation/session revocation and document its operator process; directory-driven automatic offboarding remains future work unless explicitly implemented and tested.
 
-Use opaque high-entropy session cookies backed by revocable database sessions. Proposed initial lifetimes are seven days absolute and twelve hours idle; these require validation in implementation. Cookies are Secure in production, HttpOnly, narrowly scoped and SameSite as appropriate for the chosen login flow. Store session-token hashes, rotate on authentication, and revoke on logout, user deactivation and compromise. Check revocation and current membership at API authorization time; long-lived JWT role claims must not substitute for current membership.
+Use opaque high-entropy session cookies backed by revocable database sessions. Proposed initial lifetimes are seven days absolute and twelve hours idle; these require validation in implementation. Company deployments must use HTTPS; cookies are Secure on the configured HTTPS public web origin, HttpOnly, narrowly scoped and SameSite=Lax for the Google redirect flow. Local HTTP development does not set Secure. Store session-token hashes, rotate on authentication, and revoke on logout, user deactivation and compromise. Check revocation and current membership at API authorization time; long-lived JWT role claims must not substitute for current membership.
 
 ## Scope and role enforcement
 
@@ -83,7 +83,7 @@ Expose the web/API through a TLS reverse proxy; do not expose PostgreSQL publicl
 
 Implemented names are in the repository `.env.example`. The API and worker refuse to start when a critical value is missing or invalid. `PAID_COLLECTION_ENABLED` defaults off. `AUTO_RECHARGE=true` is rejected. Workspace settings such as cooldown and collection enablement are not environment variables.
 
-- `APP_BASE_URL`, `API_BASE_URL`, `DATABASE_URL`, `NODE_ENV`, `INSTALLATION_DEPLOYED_AT`.
+- `APP_BASE_URL`, `API_BASE_URL`, `API_INTERNAL_URL`, `DATABASE_URL`, `NODE_ENV`, `INSTALLATION_DEPLOYED_AT`.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOWED_HOSTED_DOMAINS`.
 - `SESSION_SECRET`, `CREDENTIAL_ENCRYPTION_KEY`, `CREDENTIAL_ENCRYPTION_KEY_ID`; a protected keyring format must be specified for rotation.
 - `X_CLIENT_ID`, `X_CLIENT_SECRET`, and whichever separately documented application-key fields the chosen X OAuth flow needs. Do not overload these with a browser cookie or a user's access token.
@@ -122,3 +122,10 @@ Disable affected outbound work, revoke sessions/invites and provider credentials
 ## Beta acceptance
 
 Required checks cover wrong-scope reads/writes, ordinary-member metering and forbidden admin actions, personal privacy, invalid Google domains, revocation, invitation races, last-owner races, OAuth callback replay/mix-up, stale refresh generations, in-flight disconnect/deletion, malformed imports, AI policy/injection failures and uncertain usage. Rehearse fresh install, upgrade/rollback strategy, encrypted backup restoration with keys, worker restart and provider outage. Each result must reference executable evidence in the eventual implementation; this DRAFT is not a completed security audit or deployment certification.
+
+
+## Phase 2 review operator note
+
+Register `APP_BASE_URL/api/v1/auth/google/callback` as the Google OAuth redirect URI. Browser traffic stays on the web origin; the Compose web service sets `API_INTERNAL_URL=http://api:3001` only for server transport. Configure the public web URL independently and use HTTPS for a company deployment. Invitation return paths are restricted and encrypted in login attempts. API request logs contain route templates, never raw invitation URLs or OAuth queries; proxies must also avoid recording these bearer values.
+
+The application checks current allowed hosted domains on session use and production actor jobs. Domain validation does not implement continuous Google directory synchronization. Unit/JWT fixtures and offline PostgreSQL schema checks do not establish a live Google login, production deployment or concurrent application transaction proof. Current evidence and remaining operator checks are in [the review report](evidence/p02-logic-review.md).

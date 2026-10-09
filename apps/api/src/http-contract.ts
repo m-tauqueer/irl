@@ -1,0 +1,62 @@
+import { ArgumentsHost, Catch, HttpException, type ExceptionFilter } from "@nestjs/common";
+import { apiErrorBody, ContractError, parseScopeId, SchemaError } from "@ca/contracts";
+import { assertSameOrigin, NotFoundError, readSession, SESSION_COOKIE } from "@ca/identity";
+import { loadOperatorConfig } from "@ca/config";
+import type pg from "pg";
+
+export interface ApiRequest { headers: { cookie?: string }; header(name: string): string | undefined; body?: Record<string, unknown> }
+export function readCookie(header: string | undefined, name: string): string | undefined {
+  for (const part of header?.split(";") ?? []) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === name) return rest.join("=");
+  }
+  return undefined;
+}
+export function uuid(value: unknown): string {
+  try { return parseScopeId(typeof value === "string" ? value : undefined); }
+  catch { throw new ContractError("VALIDATION_ERROR"); }
+}
+export function textField(value: unknown, max = 254): string {
+  if (typeof value !== "string" || !value.trim() || value.length > max) throw new ContractError("VALIDATION_ERROR");
+  return value.trim();
+}
+export async function authenticatedUser(pool: pg.Pool, request: ApiRequest, mutate = false): Promise<string> {
+  const config = loadOperatorConfig();
+  if (mutate) {
+    try { assertSameOrigin(request.header("origin"), config.appBaseUrl); }
+    catch { throw new ContractError("FORBIDDEN_SCOPE"); }
+  }
+  const token = readCookie(request.headers.cookie, SESSION_COOKIE);
+  if (!token) throw new ContractError("UNAUTHENTICATED");
+  const client = await pool.connect();
+  try {
+    const session = await readSession(client, token, new Date(), config.googleAllowedHostedDomains);
+    if (!session) throw new ContractError("UNAUTHENTICATED");
+    return session.userId;
+  } finally { client.release(); }
+}
+export const CONTRACT_STATUS = {
+  UNAUTHENTICATED: 401, FORBIDDEN_SCOPE: 403, INSUFFICIENT_ROLE: 403,
+  INVITE_INVALID: 404, NOT_FOUND: 404, VALIDATION_ERROR: 400,
+  CONFLICT: 409, BUDGET_EXHAUSTED: 429, COOLDOWN_ACTIVE: 429,
+  CAPABILITY_UNAVAILABLE: 409,
+} as const;
+@Catch()
+export class HttpContractFilter implements ExceptionFilter {
+  catch(error: unknown, host: ArgumentsHost): void {
+    const response = host.switchToHttp().getResponse<{ status(code: number): { json(body: unknown): void } }>();
+    if (error instanceof ContractError) {
+      response.status(CONTRACT_STATUS[error.code as keyof typeof CONTRACT_STATUS] ?? 400).json(apiErrorBody(error.code));
+    } else if (error instanceof SchemaError) {
+      response.status(400).json(apiErrorBody("VALIDATION_ERROR"));
+    } else if (error instanceof NotFoundError) {
+      response.status(404).json(apiErrorBody("NOT_FOUND"));
+    } else if (error instanceof HttpException) {
+      const status = error.getStatus();
+      response.status(status).json(apiErrorBody(status === 401 ? "UNAUTHENTICATED" : status === 403 ? "FORBIDDEN_SCOPE" : status === 404 ? "NOT_FOUND" : "VALIDATION_ERROR"));
+    } else {
+      // Never expose SQL, token exchange responses or configuration values.
+      response.status(500).json(apiErrorBody("INTERNAL_ERROR"));
+    }
+  }
+}

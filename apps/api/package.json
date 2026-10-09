@@ -5,11 +5,13 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "start": "node dist/main.js"
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "start": "node dist/main.js",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js"
   },
   "dependencies": {
     "@ca/config": "workspace:*",
+    "@ca/identity": "workspace:*",
     "@ca/observability": "workspace:*",
     "@ca/database": "workspace:*",
     "@ca/contracts": "workspace:*",
@@ -17,11 +19,13 @@
     "@nestjs/common": "12.1.2",
     "@nestjs/core": "12.1.2",
     "@nestjs/platform-express": "12.1.2",
+    "pg": "8.16.3",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
+    "@types/pg": "8.15.5",
     "typescript": "5.9.3"
   }
 }

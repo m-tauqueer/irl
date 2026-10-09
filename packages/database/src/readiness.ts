@@ -1,5 +1,5 @@
 import pg from "pg";
-import { BASELINE_MIGRATION } from "./constants.js";
+import { REQUIRED_MIGRATIONS } from "./constants.js";
 
 export interface DependencyReport {
   database: boolean;
@@ -17,13 +17,13 @@ export async function dependencyReport(databaseUrl: string): Promise<DependencyR
     await pool.query("SELECT 1");
     const migration = await pool.query(
       `SELECT 1 FROM "_prisma_migrations"
-       WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL`,
-      [BASELINE_MIGRATION],
+       WHERE migration_name = ANY($1::text[]) AND finished_at IS NOT NULL AND rolled_back_at IS NULL`,
+      [[...REQUIRED_MIGRATIONS]],
     );
     const queue = await pool.query("SELECT 1 FROM information_schema.schemata WHERE schema_name = 'pgboss'");
     return {
       database: true,
-      migration: (migration.rowCount ?? 0) === 1,
+      migration: (migration.rowCount ?? 0) === REQUIRED_MIGRATIONS.length,
       queue: (queue.rowCount ?? 0) === 1,
     };
   } catch {

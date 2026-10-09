@@ -22,21 +22,17 @@ mode: clean, shallow, detached reference checkout
 
 The direct Git network transport failed DNS in this environment. Authentic shallow Git objects were fetched from GitHub's upload-pack endpoint through available HTTP transport, indexed into a temporary bare repository, and cloned locally. Origin points to the official repository. The commit was verified; this is a Git checkout, not an archive imported as a fabricated commit.
 
-## Not implemented or verified
+## Implemented and current verification status
 
-A compiling web, API, and worker skeleton exists. Database migrations, login, workspace runtime, OAuth connection, collector, snapshot engine, dashboard, AI adapter, deployment, and live end-to-end tests do not.
+P01 foundation and P02 identity/workspace implementations exist. The owner-requested logic review corrected authentication, invitation lifecycle, ownership races, scope authorization, shared command admission, queue transaction/commit checks, and the minimal browser flows. These corrections are local and preserve prior uncommitted work. See [current review evidence](evidence/p02-logic-review.md) and [decision 0011](decisions/0011-phase2-review-boundaries.md).
 
-No actual credentials were used. P00.S02.T02 is blocked: X promotional eligibility, endpoint entitlement/charges, available fields, native discovery and repeated snapshots remain untested. LinkedIn approval/discovery/retention/AI classifications and current Meta Insights capabilities remain gated. The zero-cash procedure is `docs/evidence/x-access-protocol.md`.
+The 2026-10-07 revalidation passed type checking, lint, the full test suite, the production build, the intentional-failure gate, and the two-user Firefox journey. Live Google login was not exercised because the client id is still a placeholder. Earlier sandbox failures are historical.
 
-No paid usage, recharge, commit, push, deployment, public distribution or external messages were performed.
+Social-account OAuth, collectors, snapshots, analytics dashboards and AI adapters remain future implementation. P00.S02.T02 still needs authorized X credentials and allowed-usage evidence; fixture or documentation checks do not establish X entitlement. This review made no commits, pushes, deployments, purchases or external messages.
 
 ## Next execution
 
-Implementation was requested on 2026-10-07. P00 specification tasks except the live X proof are accepted. P00.S02.T02 stays blocked. P01.S01.T01 is accepted. Next unblocked work is P01.S01.T02, shared configuration and contracts.
-
-Keep actual API access as a separately evidenced gate. If credentials/eligible allowance are unavailable, proceed with independent foundation, fixtures and the manual pilot without claiming automated X completion.
-
-All implementation tasks begin NOT_STARTED. The source audit and this documentation provide planning inputs; they do not automatically satisfy a task requiring runtime or authenticated evidence.
+P02 fixture and browser acceptance is complete. Live Google remains an operator input and does not block P03. Preserve the blocked live X gate while working on independent authorized foundation checks. See [the review report](evidence/p02-logic-review.md).
 
 ## Deferred owner inputs
 
@@ -56,3 +52,5 @@ Do not restart requirements gathering. Preserve private personal scopes, multi-w
 Do not assume Postiz publishing scopes grant analytics access. Do not assume every account receives owner-discounted X reads. Do not infer past growth from one cumulative counter.
 
 Record any changed requirement in its decision and linked specifications before executing incompatible work.
+
+The interrupted review's session-rotation and queue refinements were included in the 2026-10-07 suite and browser journey recorded in `docs/evidence/p02-logic-review.md`.

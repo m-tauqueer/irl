@@ -207,6 +207,18 @@ model Session {
   @@map("sessions")
 }
 
+model LoginAttempt {
+  id                      String    @id @db.Uuid
+  stateHash               String    @unique @map("state_hash")
+  nonceHash               String    @map("nonce_hash")
+  codeVerifierCiphertext  Bytes     @map("code_verifier_ciphertext")
+  returnPathCiphertext    Bytes?    @map("return_path_ciphertext")
+  expiresAt               DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt              DateTime? @map("consumed_at") @db.Timestamptz(3)
+
+  @@map("login_attempts")
+}
+
 model Invite {
   id               String           @id @db.Uuid
   scopeId          String           @map("scope_id") @db.Uuid
@@ -494,10 +506,11 @@ model UsagePolicy {
   userId           String?  @map("user_id") @db.Uuid
   enabledCollectors Json    @map("enabled_collectors") @db.JsonB
   manualCooldown   String   @map("manual_cooldown")
+  refreshRequestLimit Int   @default(0) @map("refresh_request_limit")
   aiRequestLimit   Int      @map("ai_request_limit")
   aiTokenLimit     Int      @map("ai_token_limit")
   effectiveVersion Int      @map("effective_version")
-  scope            Scope?   @relation(fields: [scopeId], references: [id])
+  scope            Scope?   @relation(fields: [scopeId], references: [id], onDelete: Cascade)
 
   @@map("usage_policies")
 }

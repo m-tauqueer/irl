@@ -10,6 +10,12 @@ export const API_ERROR_CODES = [
   "PROVIDER_RATE_LIMITED",
   "BASELINE_INSUFFICIENT",
   "IMPORT_INVALID",
+  "INVITE_INVALID",
+  "VALIDATION_ERROR",
+  "NOT_FOUND",
+  "CONFLICT",
+  "INTERNAL_ERROR",
+  "SERVICE_UNAVAILABLE",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
@@ -26,6 +32,12 @@ const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   PROVIDER_RATE_LIMITED: "The provider rate limit was reached.",
   BASELINE_INSUFFICIENT: "There is not enough history for this comparison.",
   IMPORT_INVALID: "The import could not be accepted.",
+  INVITE_INVALID: "This invitation is no longer available.",
+  VALIDATION_ERROR: "The request could not be accepted.",
+  NOT_FOUND: "The record was not found.",
+  CONFLICT: "This action conflicts with the current state.",
+  INTERNAL_ERROR: "The request could not be completed.",
+  SERVICE_UNAVAILABLE: "The service is unavailable. Try again.",
 };
 
 export class SchemaError extends Error {

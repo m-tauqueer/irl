@@ -3,18 +3,24 @@ import { NestFactory } from "@nestjs/core";
 import { loadOperatorConfig } from "@ca/config";
 import { API_PREFIX } from "@ca/contracts";
 import { createOperationId, writeLog } from "@ca/observability";
+import { HttpContractFilter } from "./http-contract.js";
 import { AppModule } from "./app.module.js";
 
 async function bootstrap(): Promise<void> {
   loadOperatorConfig();
   const app = await NestFactory.create(AppModule);
   app.setGlobalPrefix(API_PREFIX.slice(1));
-  app.use((req: { method?: string; path?: string; header: (name: string) => string | undefined }, res: { setHeader: (name: string, value: string) => void; statusCode: number; on: (event: string, listener: () => void) => void }, next: () => void) => {
-    const operationId = req.header("x-operation-id") ?? createOperationId();
+  app.useGlobalFilters(new HttpContractFilter());
+  // Nest's Express adapter installs JSON and urlencoded parsers. Reading the
+  // body stream a second time can hang forms after it has already ended.
+  app.use((req: { method?: string; route?: { path?: string } }, res: { setHeader: (name: string, value: string) => void; statusCode: number; on: (event: string, listener: () => void) => void }, next: () => void) => {
+    const operationId = createOperationId();
     const started = Date.now();
     res.setHeader("x-operation-id", operationId);
     res.on("finish", () => {
-      const path = (req.path ?? "").split("?")[0] ?? "";
+      // Route templates retain useful endpoint names without recording invite
+      // tokens, resource identifiers, OAuth queries or attacker-supplied paths.
+      const path = req.route?.path ?? "unmatched";
       writeLog({
         service: "api",
         operationId,

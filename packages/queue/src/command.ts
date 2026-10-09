@@ -21,9 +21,10 @@ export interface JobCommand {
   accountId?: string;
   runId?: string;
   generation?: number;
+  actorUserId?: string;
 }
 
-const SECRET_KEYS = new Set(["accessToken", "refreshToken", "token", "secret", "apiKey", "password", "authorization"]);
+const COMMAND_FIELDS = new Set(["operationId", "scopeId", "kind", "accountId", "runId", "generation", "actorUserId"]);
 
 export class TransientJobError extends Error {
   constructor() {
@@ -40,11 +41,11 @@ export class PermanentJobError extends Error {
 }
 
 export function parseJobCommand(input: unknown): JobCommand {
-  assertNoSecrets(input);
   if (typeof input !== "object" || input === null) {
     throw new SchemaError();
   }
   const record = input as Record<string, unknown>;
+  if (Object.keys(record).some((key) => !COMMAND_FIELDS.has(key))) throw new SchemaError();
   const kind = record.kind;
   if (typeof kind !== "string" || !JOB_KINDS.includes(kind as JobKind)) {
     throw new SchemaError();
@@ -60,22 +61,13 @@ export function parseJobCommand(input: unknown): JobCommand {
     command.runId = parseScopeId(typeof record.runId === "string" ? record.runId : undefined);
   }
   if (record.generation !== undefined) {
-    if (typeof record.generation !== "number" || !Number.isInteger(record.generation) || record.generation < 1) {
+    if (typeof record.generation !== "number" || !Number.isSafeInteger(record.generation) || record.generation < 1 || record.generation > 2147483647) {
       throw new SchemaError();
     }
     command.generation = record.generation;
   }
+  if (record.actorUserId !== undefined) {
+    command.actorUserId = parseScopeId(typeof record.actorUserId === "string" ? record.actorUserId : undefined);
+  }
   return command;
-}
-
-function assertNoSecrets(value: unknown): void {
-  if (typeof value !== "object" || value === null) {
-    return;
-  }
-  for (const [key, child] of Object.entries(value)) {
-    if (SECRET_KEYS.has(key)) {
-      throw new SchemaError();
-    }
-    assertNoSecrets(child);
-  }
 }

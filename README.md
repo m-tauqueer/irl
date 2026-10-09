@@ -10,7 +10,7 @@ The target application tracks connected social accounts, saves metric observatio
 
 The initial company deployment uses Google Workspace login, private personal scopes and shared workspaces. Members can request refreshes/AI within limits; owners/admins manage connections.
 
-The foundation skeleton is in `apps/` and `packages/`. It is not a working analytics product and it is not a promise of free external API or inference usage. Live X collection remains blocked.
+The identity/workspace foundation is in `apps/` and `packages/`; current review results and acceptance gates are in [the Phase 2 review](docs/evidence/p02-logic-review.md). It is not a working analytics product and it is not a promise of free external API or inference usage. Live X collection remains blocked.
 
 ## Origins
 

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
@@ -26,16 +27,22 @@ async function recreate(name) {
 function migrate(name) {
   execFileSync(
     "pnpm",
-    ["--dir", "/home/tauqueer/Desktop/Work/irl", "--filter", "@ca/database", "exec", "prisma", "migrate", "deploy"],
+    ["--dir", fileURLToPath(new URL("../../../", import.meta.url)), "--filter", "@ca/database", "exec", "prisma", "migrate", "deploy"],
     { env: { ...process.env, DATABASE_URL: databaseUrl(name) }, stdio: "pipe" },
   );
 }
 
-test("readiness stays false until the baseline migration exists", async () => {
+test("readiness requires every migration used by the current API", async () => {
   await recreate("irl_not_ready");
   assert.equal(await databaseReady(databaseUrl("irl_not_ready")), false);
   migrate("irl_not_ready");
   assert.equal(await databaseReady(databaseUrl("irl_not_ready")), true);
+  const client = new pg.Client({ connectionString: databaseUrl("irl_not_ready") });
+  try {
+    await client.connect();
+    await client.query("UPDATE _prisma_migrations SET finished_at = NULL WHERE migration_name = '20261007160000_phase2_logic_guards'");
+    assert.equal(await databaseReady(databaseUrl("irl_not_ready")), false);
+  } finally { await client.end(); }
 });
 
 test("transactions roll back, claims are exclusive, and pages stay bounded", async () => {

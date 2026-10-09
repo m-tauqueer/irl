@@ -5,6 +5,7 @@ export const OPERATOR_ENV_KEYS = [
   "DATABASE_URL",
   "APP_BASE_URL",
   "API_BASE_URL",
+  "API_INTERNAL_URL",
   "INSTALLATION_DEPLOYED_AT",
   "SESSION_SECRET",
   "CREDENTIAL_ENCRYPTION_KEY",
@@ -60,6 +61,8 @@ const SECRET_PUBLIC_KEYS = [
   "NEXT_PUBLIC_GOOGLE_CLIENT_SECRET",
   "NEXT_PUBLIC_AI_API_KEY",
   "NEXT_PUBLIC_X_CLIENT_SECRET",
+  "NEXT_PUBLIC_LINKEDIN_CLIENT_SECRET",
+  "NEXT_PUBLIC_META_APP_SECRET",
 ];
 
 export class ConfigError extends Error {
@@ -108,6 +111,10 @@ export function loadOperatorConfig(env: Record<string, string | undefined> = pro
   }
   if (present(env.APP_BASE_URL) && !isHttpUrl(env.APP_BASE_URL)) {
     invalid.push("APP_BASE_URL");
+  }
+  if (nodeEnv === "production" && isHttpUrl(env.APP_BASE_URL)) {
+    const publicUrl = new URL(env.APP_BASE_URL!);
+    if (publicUrl.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(publicUrl.hostname)) invalid.push("APP_BASE_URL");
   }
   if (present(env.API_BASE_URL) && !isHttpUrl(env.API_BASE_URL)) {
     invalid.push("API_BASE_URL");
@@ -160,8 +167,8 @@ export function loadOperatorConfig(env: Record<string, string | undefined> = pro
   return {
     nodeEnv,
     databaseUrl: env.DATABASE_URL ?? "",
-    appBaseUrl: env.APP_BASE_URL ?? "",
-    apiBaseUrl: env.API_BASE_URL ?? "",
+    appBaseUrl: new URL(env.APP_BASE_URL ?? "").origin,
+    apiBaseUrl: new URL(env.API_BASE_URL ?? "").origin,
     installationDeployedAt: deployedAt,
     sessionSecret: env.SESSION_SECRET ?? "",
     credentialEncryptionKey: env.CREDENTIAL_ENCRYPTION_KEY ?? "",
@@ -205,7 +212,7 @@ function parseInstant(value: string | undefined): string | undefined {
     return undefined;
   }
   const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 19) !== value.slice(0, 19)) {
     return undefined;
   }
   return parsed.toISOString();
@@ -217,7 +224,7 @@ function isHttpUrl(value: string | undefined): boolean {
   }
   try {
     const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:";
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash;
   } catch {
     return false;
   }

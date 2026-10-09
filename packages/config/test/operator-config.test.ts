@@ -117,3 +117,29 @@ test("workspace setting fields are not operator environment keys", () => {
   const config = loadOperatorConfig(env);
   assert.equal(JSON.stringify(config).includes("15m"), false);
 });
+
+
+test("browser base URLs normalize trailing slashes and reject credentials and path components", () => {
+  const env = validEnv();
+  env.APP_BASE_URL = "https://irl.example/";
+  assert.equal(loadOperatorConfig(env).appBaseUrl, "https://irl.example");
+  for (const url of ["https://user:secret@irl.example", "https://irl.example/path", "https://irl.example?token=secret", "https://irl.example/#token"]) {
+    assert.throws(() => loadOperatorConfig({ ...env, APP_BASE_URL: url }), ConfigError);
+  }
+});
+test("all configured provider secrets are rejected in public Next environment variables", () => {
+  for (const key of ["NEXT_PUBLIC_LINKEDIN_CLIENT_SECRET", "NEXT_PUBLIC_META_APP_SECRET"]) {
+    assert.throws(() => loadOperatorConfig({ ...validEnv(), [key]: "a-secret" }), (error: unknown) => error instanceof ConfigError && error.keys.includes(key));
+  }
+});
+
+test("deployment cutoff rejects calendar dates that JavaScript would silently roll forward", () => {
+  assert.throws(() => loadOperatorConfig({ ...validEnv(), INSTALLATION_DEPLOYED_AT: "2026-02-30T00:00:00.000Z" }), (error: unknown) => error instanceof ConfigError && error.keys.includes("INSTALLATION_DEPLOYED_AT"));
+});
+
+test("production company origins require HTTPS while loopback development remains usable", () => {
+  const env = { ...validEnv(), NODE_ENV: "production", APP_BASE_URL: "http://company.example" };
+  assert.throws(() => loadOperatorConfig(env), (error: unknown) => error instanceof ConfigError && error.keys.includes("APP_BASE_URL"));
+  assert.doesNotThrow(() => loadOperatorConfig({ ...env, APP_BASE_URL: "https://company.example" }));
+  assert.doesNotThrow(() => loadOperatorConfig({ ...env, APP_BASE_URL: "http://localhost:3000" }));
+});

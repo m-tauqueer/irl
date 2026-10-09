@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
@@ -34,7 +35,7 @@ async function recreate(name) {
 function migrate(name) {
   execFileSync(
     "pnpm",
-    ["--dir", "/home/tauqueer/Desktop/Work/irl", "--filter", "@ca/database", "exec", "prisma", "migrate", "deploy"],
+    ["--dir", fileURLToPath(new URL("../../../", import.meta.url)), "--filter", "@ca/database", "exec", "prisma", "migrate", "deploy"],
     {
       env: { ...process.env, DATABASE_URL: databaseUrl(name) },
       stdio: "pipe",
