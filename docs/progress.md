@@ -2,7 +2,7 @@
 
 Updated: 2026-10-07. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
 
-Current phase: P02 fixture and browser acceptance is complete. The 2026-10-07 local suite and two-user Firefox journey passed. Live Google sign-in remains blocked on a placeholder client id and does not block P03. No P03 implementation has started. Evidence: `docs/evidence/p02-logic-review.md`.
+Current phase: P03 fixture implementation is complete. Account ownership, credential lifecycle, and collector contracts passed on PostgreSQL. Live provider exchange and live X remain operator gates. The accounts page still needs an owner browser check. Evidence: `docs/evidence/p03-s02.md` and `docs/evidence/p03-s03.md`.
 
 ## Workspace check
 
@@ -32,6 +32,9 @@ Current phase: P02 fixture and browser acceptance is complete. The 2026-10-07 lo
 | P02.S02.T01–T04 | DONE | Workspace, invite, accept, removal, transfer, and last-owner behavior passed in PostgreSQL and in the browser. Evidence: `docs/evidence/p02-logic-review.md`. |
 | P02.S03.T01–T04 | DONE | Scope checks, role controls, and the two-tab journey passed. Evidence: `docs/evidence/p02-logic-review.md`. |
 | P00.S02.T01 | DONE | Zero-cash protocol written. No call dispatched. Evidence: `docs/evidence/x-access-protocol.md`. |
+| P03.S01.T01–T04 | DONE | Verified ownership, manual stubs, OAuth state, callback binding, and stub upgrade passed on PostgreSQL. Evidence: `docs/evidence/p03-s01.md`. |
+| P03.S02.T01–T04 | DONE | Encrypted credentials, leased refresh, disconnect fences, and secret-free health passed. Evidence: `docs/evidence/p03-s02.md`. |
+| P03.S03.T01–T04 | DONE | Collector capabilities, observations, checkpoints, and failure classes passed. Evidence: `docs/evidence/p03-s03.md`. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
 
 ## Runtime pins prepared for P01
@@ -46,6 +49,4 @@ Historical runtime selection, checked against npm on 2026-10-07. Packages are no
 
 ## Next
 
-Complete P02 revalidation using the commands and owner journeys in `docs/evidence/p02-logic-review.md`. Real Google login remains separate evidence. P00.S02.T02 still requires authorized X credentials and allowed usage evidence. Keep P03 unstarted.
-
-Review interruption: final session-rotation and queue refinements still require the bounded verification pass in `docs/evidence/p02-logic-review.md`. Earlier passing results are not a complete final-tree test claim.
+P03 fixture work is complete. The owner still needs to click through the accounts page. Real Google login and live X remain separate operator gates. Do not start P04 until that browser check is answered.

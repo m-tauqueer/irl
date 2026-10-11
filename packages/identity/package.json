@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@ca/contracts": "workspace:*",
+    "@ca/domain": "workspace:*",
     "@ca/database": "workspace:*",
     "jose": "6.1.0",
     "pg": "8.16.3"

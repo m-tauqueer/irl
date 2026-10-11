@@ -40,7 +40,7 @@ test("readiness requires every migration used by the current API", async () => {
   const client = new pg.Client({ connectionString: databaseUrl("irl_not_ready") });
   try {
     await client.connect();
-    await client.query("UPDATE _prisma_migrations SET finished_at = NULL WHERE migration_name = '20261007160000_phase2_logic_guards'");
+    await client.query("UPDATE _prisma_migrations SET finished_at = NULL WHERE migration_name = '20261008110000_credential_grantor'");
     assert.equal(await databaseReady(databaseUrl("irl_not_ready")), false);
   } finally { await client.end(); }
 });

@@ -1,4 +1,30 @@
 export {
+  claimRefreshLease,
+  commitRefresh,
+  listAccountHealth,
+  storeOfficialCredential,
+  type AccountHealth,
+  type RefreshLease,
+  type StoredCredential,
+} from "./credentials.js";
+export {
+  appendSnapshotCorrection,
+  commitDiscoveryPage,
+  recordCollectionFailure,
+  rejectInvalidAttribution,
+} from "./ingestion.js";
+export {
+  beginOAuthAttempt,
+  completeOAuthAttempt,
+  createManualStub,
+  disconnectVerifiedAccount,
+  renameAccountDisplay,
+  safeReturnPath,
+  upgradeManualAccount,
+  type OAuthStart,
+  type VerifiedSocialIdentity,
+} from "./accounts.js";
+export {
   acceptInvite,
   accessCode,
   admitMeteredAction,

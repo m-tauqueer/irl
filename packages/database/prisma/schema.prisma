@@ -155,6 +155,7 @@ model User {
   invitesSent    Invite[]   @relation("InvitesSent")
   invitesAccepted Invite[]  @relation("InvitesAccepted")
   auditEvents    AuditEvent[]
+  grantedCredentials Credential[] @relation("CredentialGrantor")
 
   @@unique([googleIssuer, googleSubject])
   @@map("users")
@@ -326,7 +327,9 @@ model Credential {
   refreshLeaseEpoch      Int?      @map("refresh_lease_epoch")
   refreshLeaseUntil      DateTime? @map("refresh_lease_until") @db.Timestamptz(3)
   revokedAt              DateTime? @map("revoked_at") @db.Timestamptz(3)
+  grantedByUserId        String?   @map("granted_by_user_id") @db.Uuid
   binding                CollectorBinding @relation(fields: [bindingId, accountId, scopeId], references: [id, accountId, scopeId])
+  grantedBy              User?     @relation("CredentialGrantor", fields: [grantedByUserId], references: [id], onDelete: SetNull)
   refreshAttempts        CredentialRefreshAttempt[]
 
   @@map("credentials")
@@ -358,6 +361,8 @@ model OAuthAttempt {
   provider               String
   intendedAccountId      String?   @map("intended_account_id") @db.Uuid
   pkceVerifierCiphertext Bytes?    @map("pkce_verifier_ciphertext")
+  nonceHash              String    @map("nonce_hash")
+  returnPath             String    @map("return_path")
   expiresAt              DateTime  @map("expires_at") @db.Timestamptz(3)
   consumedAt             DateTime? @map("consumed_at") @db.Timestamptz(3)
 

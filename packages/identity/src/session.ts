@@ -54,7 +54,7 @@ export async function readSession(
        AND sessions.authentication_domain = users.hosted_domain
        AND ($3::text[] IS NULL OR sessions.authentication_domain = ANY($3::text[]))
      RETURNING sessions.id, sessions.user_id, sessions.authentication_domain`,
-    [sha256(token), now, allowedHostedDomains?.map((domain) => domain.toLowerCase()) ?? null],
+    [sha256(token), now, allowedHostedDomains?.includes("*") ? null : allowedHostedDomains?.map((domain) => domain.toLowerCase()) ?? null],
   );
   const row = result.rows[0];
   return row ? { id: row.id, userId: row.user_id, authenticationDomain: row.authentication_domain } : undefined;

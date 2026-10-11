@@ -220,73 +220,85 @@ Status: DONE for fixture and browser acceptance. On 2026-10-07 the full local su
 
 ## P03 — Account ownership, OAuth and collector contracts
 
-Status: UNIMPLEMENTED. Goal: secure reusable collection seams, not a publishing integration. Relevant requirements: FR-008–015/017/019–021/022A, NFR-001/003/006/009.
+Status: DONE for fixture implementation on 2026-10-08. Live provider exchange and live X remain operator gates. Browser confirmation of the accounts page is an owner check. Goal: secure reusable collection seams, not a publishing integration. Relevant requirements: FR-008–015/017/019–021/022A, NFR-001/003/006/009.
 
 ### P03.S01 — Account model and authorization transaction
 
-**P03.S01.T01 — Implement verified profile claims and manual stubs [NOT_STARTED]**
+**P03.S01.T01 — Implement verified profile claims and manual stubs [DONE]**
 - Dependencies: P02.S03.T01, P00.S03.T01.
 - Accept: verified identity tuple uniquely maps to an immutable owning ScopeAccount; manual stubs have local UUID/null identity; multiple provider accounts per scope work.
 - Validate: concurrent cross-scope claims, handle rename, page/profile namespaces and manual handle squatting. Artifacts: account domain/repository and transactional ownership tests.
+- Result (2026-10-07): manual stubs keep a null profile, the same handle can be entered twice, and one verified tuple has one owner across concurrent scopes. Disconnect keeps that owner. Evidence: `docs/evidence/p03-s01.md`.
 
-**P03.S01.T02 — Implement OAuth initiation and one-use state [NOT_STARTED]**
+**P03.S01.T02 — Implement OAuth initiation and one-use state [DONE]**
 - Dependencies: P03.S01.T01, P02.S03.T03.
 - Accept: authorized initiation freezes user/scope/provider/reconnect target, expiry, nonce and PKCE material; safe return destinations only.
 - Validate: member initiation denial, altered state, scope change, expired/reused state and malicious return URL. Artifacts: OAuth transaction endpoints/storage and unit/integration checks.
+- Result (2026-10-07): start stores a hashed state, hashed nonce, encrypted PKCE verifier, actor, session, scope, and return path. Members and external return URLs are denied. Evidence: `docs/evidence/p03-s01.md`.
 
-**P03.S01.T03 — Implement callback reauthorization and identity binding [NOT_STARTED]**
+**P03.S01.T03 — Implement callback reauthorization and identity binding [DONE]**
 - Dependencies: P03.S01.T02.
 - Accept: callback binds initiating user, consumes transaction, rechecks scope role and verified external identity before claiming/storing; revoked access or mismatch is denied.
 - Validate: actor/session swap, removed admin, simultaneous callbacks and reconnect to another profile. Artifacts: callback orchestration and provider-neutral contract tests.
+- Result (2026-10-07): the orchestration consumes one attempt, rechecks the actor and role, and refuses a different profile on a frozen account. The HTTP callback returns CAPABILITY_UNAVAILABLE because no provider exchange is registered. Evidence: `docs/evidence/p03-s01.md`.
 
-**P03.S01.T04 — Implement reviewed stub-to-official upgrade [NOT_STARTED]**
+**P03.S01.T04 — Implement reviewed stub-to-official upgrade [DONE]**
 - Dependencies: P03.S01.T03.
 - Accept: transaction verifies profile claim/post authorship and preserves manual lineage; same-scope duplicates require explicit review; foreign ownership returns generic conflict.
 - Validate: invalid declared author, competing verified claim, same-scope duplicate, rollback and accepted matching-post import. Artifacts: upgrade/reconciliation workflow and auditable identity evidence.
+- Result (2026-10-07): a failed upgrade leaves the stub unverified. A matching post keeps its manual source. A same-scope duplicate is not merged. Evidence: `docs/evidence/p03-s01.md`.
 
 ### P03.S02 — Credential refresh and connector lifecycle
 
-**P03.S02.T01 — Implement encrypted credential bindings [NOT_STARTED]**
+**P03.S02.T01 — Implement encrypted credential bindings [DONE]**
 - Dependencies: P03.S01.T03, P01.S01.T02.
 - Accept: versioned bindings encrypt secrets, require production key, restrict decryption to trusted collectors and store granting actor independently of scope ownership.
 - Validate: wrong/tampered key, secret redaction, version read and user deletion without team-credential cascade. Artifacts: credential vault/binding module and crypto tests.
+- Result (2026-10-08): secrets are ciphertext. A wrong or tampered key fails closed. Deleting the granting user keeps the credential. Evidence: `docs/evidence/p03-s02.md`.
 
-**P03.S02.T02 — Implement concurrency-safe token refresh [NOT_STARTED]**
+**P03.S02.T02 — Implement concurrency-safe token refresh [DONE]**
 - Dependencies: P03.S02.T01, P01.S02.T03.
 - Accept: lease-owner/epoch, credential-version and account-generation checks prevent stale overwrite; uncertain refresh outcomes use documented provider recovery or reconnection instead of blindly replaying a possibly rotated one-use token.
 - Validate: two workers, reconnect during refresh, expired lease holder, timeout after token rotation, captured-response persistence retry and provider rejection. Artifacts: refresh domain, race tests and status mapping.
+- Result (2026-10-08): one lease holder wins. An expired holder cannot overwrite. Uncertain and rejected refreshes keep the previous token and require reauthorization. A captured token can be persisted once without another provider call. Evidence: `docs/evidence/p03-s02.md`.
 
-**P03.S02.T03 — Implement reconnect, disconnect and generation fences [NOT_STARTED]**
+**P03.S02.T03 — Implement reconnect, disconnect and generation fences [DONE]**
 - Dependencies: P03.S02.T02, P02.S02.T04.
 - Accept: admin-only lifecycle increments relevant generations, stops new work and prevents late responses resurrecting disconnected/deleted bindings; historical data follows retention policy.
 - Validate: in-flight request followed by disconnect/delete/reconnect, old callback and departed admin. Artifacts: lifecycle domain/API and fence integration suite.
+- Result (2026-10-08): disconnect revokes credentials, supersedes bindings, and keeps posts. A late refresh cannot revive the connection. A removed admin cannot store a credential. Evidence: `docs/evidence/p03-s02.md`.
 
-**P03.S02.T04 — Expose safe account health and capability responses [NOT_STARTED]**
+**P03.S02.T04 — Expose safe account health and capability responses [DONE]**
 - Dependencies: P03.S02.T03.
 - Accept: members receive profile/collection/permission health without secrets; Personal and workspace controls expose correct allowed actions and manual/automatic status.
 - Validate: serialization/role tests and no credentials in response/log snapshots. Artifacts: account DTOs/endpoints and minimal management views.
+- Result (2026-10-08): account health lists mode, connection, and credential state without ciphertext or tokens. Members do not receive connector actions. The accounts page is at `/scopes/[scopeId]/accounts`. Evidence: `docs/evidence/p03-s02.md`.
 
 ### P03.S03 — Provider-neutral ingestion contracts
 
-**P03.S03.T01 — Define collector registry and capability versions [NOT_STARTED]**
+**P03.S03.T01 — Define collector registry and capability versions [DONE]**
 - Dependencies: P03.S02.T02, P00.S01.T02.
 - Accept: separate authorization, discovery, post/account metrics and optional reply methods; declare source semantics, permissions, batching/limits and policy versions.
 - Validate: fixture collectors lacking impressions or discovery never appear fully capable; no publishing dependency. Artifacts: provider interfaces/registry and capability fixtures.
+- Result (2026-10-08): fixture collectors without impressions or discovery are not fully capable. The registry has no publishing method. Evidence: `docs/evidence/p03-s03.md`.
 
-**P03.S03.T02 — Implement normalized observations and provenance [NOT_STARTED]**
+**P03.S03.T02 — Implement normalized observations and provenance [DONE]**
 - Dependencies: P03.S03.T01, P01.S01.T03.
 - Accept: typed nullable counters/extras/availability retain metric semantics, actual observation time, run/source/binding generation and precision; reject invalid attribution.
 - Validate: missing vs zero, approximate counts, partial responses, correction and timestamp cases. Artifacts: ingestion mappers/contracts and validation suite.
+- Result (2026-10-08): exact zero stays zero, missing stays null, and `1.2K` stays a display. A correction appends a snapshot and leaves the original counter. A manual writer cannot claim official provenance. Evidence: `docs/evidence/p03-s03.md`.
 
-**P03.S03.T03 — Implement idempotent persistence and discovery checkpoints [NOT_STARTED]**
+**P03.S03.T03 — Implement idempotent persistence and discovery checkpoints [DONE]**
 - Dependencies: P03.S03.T02, P01.S02.T03.
 - Accept: canonical posts/observations and checkpoints commit consistently; retry cannot duplicate effective observations or skip uncommitted discovery pages.
 - Validate: fail between page fetch/write/checkpoint, replay batches, duplicate source keys and out-of-order provider results. Artifacts: ingestion transactions and PostgreSQL replay tests.
+- Result (2026-10-08): a failure before the checkpoint rolls the page back. A repeated observation key does not create a second snapshot. A cursor that skips ahead is rejected. Evidence: `docs/evidence/p03-s03.md`.
 
-**P03.S03.T04 — Classify provider failures and bounded retries [NOT_STARTED]**
+**P03.S03.T04 — Classify provider failures and bounded retries [DONE]**
 - Dependencies: P03.S03.T03, P03.S02.T03.
 - Accept: distinguish throttle/transient/permission/deletion/unsupported responses; obey retry-after, timeouts and lifecycle fences; failed collection never stores zeros.
 - Validate: contract fixtures for 429/5xx/permission denial/partial data and restart recovery. Artifacts: collector error policy and sanitized run-status evidence.
+- Result (2026-10-08): 429 keeps retry-after and writes no snapshot. 404 marks the post deleted. 403 requires reauthorization. A disconnected account rejects a late failure. Evidence: `docs/evidence/p03-s03.md`.
 
 ## P04 — X collection, snapshots, budgets and first growth chart
 

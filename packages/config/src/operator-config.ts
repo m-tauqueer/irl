@@ -246,6 +246,9 @@ function parseDomains(value: string | undefined): string[] | undefined {
     return undefined;
   }
   const domains = value.split(",").map((domain) => domain.trim().toLowerCase());
+  if (domains.length === 1 && domains[0] === "*") {
+    return domains;
+  }
   if (domains.length === 0 || domains.some((domain) => !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain))) {
     return undefined;
   }

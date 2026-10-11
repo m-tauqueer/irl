@@ -46,7 +46,7 @@ export class AuthController {
       state,
       nonce,
       codeChallenge: challenge,
-      hostedDomainHint: config.googleAllowedHostedDomains[0],
+      ...(config.googleAllowedHostedDomains.includes("*") ? {} : { hostedDomainHint: config.googleAllowedHostedDomains[0] }),
     });
     response.setHeader("Set-Cookie", `${LOGIN_STATE_COOKIE}=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${new URL(config.appBaseUrl).protocol === "https:" ? "; Secure" : ""}`);
     response.redirect(url);

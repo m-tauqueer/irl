@@ -18,6 +18,7 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 - [0010 — Project name and implementation cadence](0010-project-name-and-cadence.md): owner-confirmed. The project name is irl. Work proceeds one phase at a time.
 
 - [0011 — Phase 2 authentication transport and admission boundaries](0011-phase2-review-boundaries.md): technical corrections from the owner-requested logic review; current revalidation gates remain explicit.
+- [0012 — Open Google sign-in during local development](0012-open-development-sign-in.md): temporary. Any verified Google account may sign in while the allowlist is `*`.
 
 ## Change protocol
 

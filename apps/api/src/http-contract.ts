@@ -20,7 +20,7 @@ export function textField(value: unknown, max = 254): string {
   if (typeof value !== "string" || !value.trim() || value.length > max) throw new ContractError("VALIDATION_ERROR");
   return value.trim();
 }
-export async function authenticatedUser(pool: pg.Pool, request: ApiRequest, mutate = false): Promise<string> {
+export async function authenticatedSession(pool: pg.Pool, request: ApiRequest, mutate = false): Promise<{ userId: string; sessionId: string }> {
   const config = loadOperatorConfig();
   if (mutate) {
     try { assertSameOrigin(request.header("origin"), config.appBaseUrl); }
@@ -32,14 +32,17 @@ export async function authenticatedUser(pool: pg.Pool, request: ApiRequest, muta
   try {
     const session = await readSession(client, token, new Date(), config.googleAllowedHostedDomains);
     if (!session) throw new ContractError("UNAUTHENTICATED");
-    return session.userId;
+    return { userId: session.userId, sessionId: session.id };
   } finally { client.release(); }
+}
+export async function authenticatedUser(pool: pg.Pool, request: ApiRequest, mutate = false): Promise<string> {
+  return (await authenticatedSession(pool, request, mutate)).userId;
 }
 export const CONTRACT_STATUS = {
   UNAUTHENTICATED: 401, FORBIDDEN_SCOPE: 403, INSUFFICIENT_ROLE: 403,
   INVITE_INVALID: 404, NOT_FOUND: 404, VALIDATION_ERROR: 400,
-  CONFLICT: 409, BUDGET_EXHAUSTED: 429, COOLDOWN_ACTIVE: 429,
-  CAPABILITY_UNAVAILABLE: 409,
+  CONFLICT: 409, ACCOUNT_OWNERSHIP_CONFLICT: 409, BUDGET_EXHAUSTED: 429, COOLDOWN_ACTIVE: 429,
+  CAPABILITY_UNAVAILABLE: 409, SERVICE_UNAVAILABLE: 503,
 } as const;
 @Catch()
 export class HttpContractFilter implements ExceptionFilter {

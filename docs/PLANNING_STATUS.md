@@ -32,7 +32,7 @@ Social-account OAuth, collectors, snapshots, analytics dashboards and AI adapter
 
 ## Next execution
 
-P02 fixture and browser acceptance is complete. Live Google remains an operator input and does not block P03. Preserve the blocked live X gate while working on independent authorized foundation checks. See [the review report](evidence/p02-logic-review.md).
+P03 fixture implementation is complete: account ownership, credential lifecycle, and collector contracts. The accounts page still needs an owner click-through. Live Google and live X remain operator gates. Do not start P04 until that check is answered. See [P03.S02](evidence/p03-s02.md) and [P03.S03](evidence/p03-s03.md).
 
 ## Deferred owner inputs
 

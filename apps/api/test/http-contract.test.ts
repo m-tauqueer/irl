@@ -23,7 +23,7 @@ test("cookie parsing uses exact names and retains token values", () => {
   assert.equal(readCookie("not_irl_session=token", "irl_session"), undefined);
 });
 test("API errors distinguish authentication, validation, authorization and conflicts without leaking exceptions", () => {
-  for (const [code, expected] of [["UNAUTHENTICATED", 401], ["VALIDATION_ERROR", 400], ["INSUFFICIENT_ROLE", 403], ["INVITE_INVALID", 404], ["CONFLICT", 409], ["BUDGET_EXHAUSTED", 429]] as const) {
+  for (const [code, expected] of [["UNAUTHENTICATED", 401], ["VALIDATION_ERROR", 400], ["INSUFFICIENT_ROLE", 403], ["INVITE_INVALID", 404], ["CONFLICT", 409], ["ACCOUNT_OWNERSHIP_CONFLICT", 409], ["BUDGET_EXHAUSTED", 429]] as const) {
     let status = 0, body: unknown;
     const response = { status(value: number) { status = value; return { json(value: unknown) { body = value; } }; } };
     const host = { switchToHttp: () => ({ getResponse: () => response }) } as unknown as ArgumentsHost;

@@ -95,6 +95,17 @@ test("google tokens require a signature, audience, expiry, nonce, and hosted dom
 
   const tampered = `${token.slice(0, -4)}aaaa`;
   await assert.rejects(() => verifyGoogleIdToken({ idToken: tampered, audience, allowedHostedDomains: [domain], expectedNonceHash: createHash("sha256").update("nonce-1").digest("hex"), keys }));
+
+  const personal = await signToken({ privateKey, subject: "sub-open", email: "person@gmail.com" });
+  const opened = await verifyGoogleIdToken({
+    idToken: personal,
+    audience,
+    allowedHostedDomains: ["*"],
+    expectedNonceHash: createHash("sha256").update("nonce-1").digest("hex"),
+    keys,
+  });
+  assert.equal(opened.hostedDomain, "gmail.com");
+  assert.equal(opened.email, "person@gmail.com");
 });
 
 test("first login creates one personal scope and no membership, including concurrent repeats", async () => {

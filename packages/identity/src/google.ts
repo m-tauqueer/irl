@@ -21,16 +21,18 @@ export async function verifyGoogleIdToken(input: {
   expectedNonceHash: string;
   keys?: JWTVerifyGetKey;
 }): Promise<VerifiedGoogleIdentity> {
+  const open = allowsAnyHostedDomain(input.allowedHostedDomains);
   const { payload } = await jwtVerify(input.idToken, input.keys ?? remoteKeys, {
     issuer: [...GOOGLE_ISSUERS],
     audience: input.audience,
     algorithms: ["RS256"],
-    requiredClaims: ["iss", "aud", "sub", "iat", "exp", "nonce", "email", "email_verified", "hd"],
+    requiredClaims: open
+      ? ["iss", "aud", "sub", "iat", "exp", "nonce", "email", "email_verified"]
+      : ["iss", "aud", "sub", "iat", "exp", "nonce", "email", "email_verified", "hd"],
   });
   if (payload.azp !== undefined && payload.azp !== input.audience) throw new Error("authorized party does not match");
-  const hostedDomain = readHostedDomain(payload);
-  const allowed = new Set(input.allowedHostedDomains.map((domain) => domain.toLowerCase()));
-  if (!allowed.has(hostedDomain)) {
+  const hostedDomain = open ? readOpenDomain(payload) : readHostedDomain(payload);
+  if (!open && !new Set(input.allowedHostedDomains.map((domain) => domain.toLowerCase())).has(hostedDomain)) {
     throw new Error("hosted domain is not allowed");
   }
   if (payload.email_verified !== true) {
@@ -52,6 +54,18 @@ export async function verifyGoogleIdToken(input: {
     hostedDomain,
     nonce,
   };
+}
+
+export function allowsAnyHostedDomain(domains: string[]): boolean {
+  return domains.map((domain) => domain.toLowerCase()).includes("*");
+}
+
+function readOpenDomain(payload: JWTPayload): string {
+  if (typeof payload.hd === "string" && payload.hd.trim() !== "") return payload.hd.toLowerCase();
+  const email = payload.email;
+  const domain = typeof email === "string" ? email.split("@")[1]?.toLowerCase() : undefined;
+  if (!domain || !domain.includes(".")) throw new Error("identity claims are incomplete");
+  return domain;
 }
 
 function readHostedDomain(payload: JWTPayload): string {

@@ -4,4 +4,6 @@ export const REQUIRED_MIGRATIONS = [
   BASELINE_MIGRATION,
   "20261007143000_login_attempts",
   "20261007160000_phase2_logic_guards",
+  "20261007200000_oauth_attempt_binding",
+  "20261008110000_credential_grantor",
 ] as const;

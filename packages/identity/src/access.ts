@@ -38,7 +38,7 @@ export async function createWorkspace(pool: pg.Pool, input: { ownerUserId: strin
 
 export async function authorize(client: pg.PoolClient, userId: string, scopeId: string, action: ScopeAction, allowedHostedDomains?: string[]): Promise<ActorAccess> {
   const user = await activeUser(client, userId);
-  if (allowedHostedDomains && !allowedHostedDomains.includes(user.hosted_domain)) throw new ContractError("UNAUTHENTICATED");
+  if (allowedHostedDomains && !allowedHostedDomains.includes("*") && !allowedHostedDomains.includes(user.hosted_domain)) throw new ContractError("UNAUTHENTICATED");
   // Shared locks last through a caller's transaction, fencing deactivation,
   // membership removal and scope deletion until its authorized commit finishes.
   const scope = await client.query<{ kind: string; personal_owner_user_id: string | null; lifecycle: string }>(

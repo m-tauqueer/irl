@@ -33,6 +33,11 @@ function validEnv(): Record<string, string> {
   };
 }
 
+test("a star allowlist accepts any hosted domain", () => {
+  const config = loadOperatorConfig({ ...validEnv(), GOOGLE_ALLOWED_HOSTED_DOMAINS: "*" });
+  assert.deepEqual(config.googleAllowedHostedDomains, ["*"]);
+});
+
 test("valid operator configuration loads and leaves paid collection off", () => {
   const config = loadOperatorConfig(validEnv());
   assert.equal(config.aiEnabled, false);
