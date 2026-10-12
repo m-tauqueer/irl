@@ -302,129 +302,141 @@ Status: DONE for fixture implementation on 2026-10-08. Live provider exchange an
 
 ## P04 — X collection, snapshots, budgets and first growth chart
 
-Status: UNIMPLEMENTED. Goal: deliver real X time-series when permitted and a permanent honest manual route. Relevant requirements: FR-016–026/035–037, NFR-003/005. Manual tasks deliberately do not depend on the real-X gate.
+Status: fixture and manual route done on 2026-10-08. Live X activation, real discovery, and repeated real collection stay blocked on P00.S02.T02. Goal: deliver real X time-series when permitted and a permanent honest manual route. Relevant requirements: FR-016–026/035–037, NFR-003/005. Manual tasks deliberately do not depend on the real-X gate.
 
 ### P04.S01 — Cost admission and manual refresh
 
-**P04.S01.T01 — Implement atomic shared reservations and usage ledger [NOT_STARTED]**
+**P04.S01.T01 — Implement atomic shared reservations and usage ledger [DONE]**
 - Dependencies: P02.S03.T03, P01.S02.T03, P03.S03.T01.
 - Accept: before every outbound attempt, including retries, reserve installation, scope, and requester allowance and enforce account cooldown/concurrency plus provider allowance in that same admission; zero/unset paid allowance blocks paid calls; uncertain dispatch stays reserved until reconciliation; report external vs estimated usage separately.
 - Validate: concurrent requests, nested caps, rollback and provider price/capability changes with real PostgreSQL fixtures. Artifacts: budget domain/ledger and admission race tests.
+- Result (2026-10-08): one request identity reserves once. Paid calls are blocked while paid collection is off. Uncertain usage stays reserved, then confirms once. Evidence: `docs/evidence/p04-s01.md`.
 
-**P04.S01.T02 — Admit/coalesce user refresh requests [NOT_STARTED]**
+**P04.S01.T02 — Admit/coalesce user refresh requests [DONE]**
 - Dependencies: P04.S01.T01, P03.S03.T04, P01.S02.T01.
 - Accept: Personal owners and workspace members may request refresh under shared limits; identical in-flight work coalesces, unauthorized connector changes remain denied.
 - Validate: two members/tabs, stale membership, replay operation and zero allowance without external calls. Artifacts: refresh endpoints/job acknowledgments and admission integration checks.
+- Result (2026-10-08): a second request for the same identity coalesces. The admission result says it was not dispatched. Zero allowance creates no reservation. Evidence: `docs/evidence/p04-s01.md`.
 
-**P04.S01.T03 — Reconcile retry, credit expiry and uncertain requests [NOT_STARTED]**
+**P04.S01.T03 — Reconcile retry, credit expiry and uncertain requests [DONE]**
 - Dependencies: P04.S01.T02.
 - Accept: usage reconciliation handles known success/failure and uncertain remote outcomes conservatively; retries receive admission; expiry/exhaustion stops automation without auto-recharge or collector substitution.
 - Validate: timeout after dispatch, retry-after, expired allowance and multiple worker races; no double release of reservations. Artifacts: reconciliation/recovery policy and budget evidence.
+- Result (2026-10-08): confirming a reservation twice is rejected. A released or confirmed reservation cannot be released again. Evidence: `docs/evidence/p04-s01.md`.
 
 ### P04.S02 — Official X activation and discovery
 
-**P04.S02.T01 — Activate authorized zero-cash X binding [NOT_STARTED]**
+**P04.S02.T01 — Activate authorized zero-cash X binding [BLOCKED]**
 - Dependencies: P00.S02.T02, P03.S03.T04, P02.S03.T03, P04.S01.T03.
 - Accept: reviewed X adapter connects verified identity with minimal read permissions, confirms allowable metrics/allowance and keeps auto-recharge off; no unapproved cash calls.
 - Validate: owner-authorized real connection and sanitized permission/billing evidence; verify adapter differs from publishing-first Postiz behavior. Artifacts: X binding/adapter and updated access evidence.
+- Result (2026-10-08): the read adapter has no publishing method and refuses a live call. Auto-recharge stays off. Real authorization remains blocked. Evidence: `docs/evidence/x-timeseries.md`.
 
-**P04.S02.T02 — Implement bounded eligible-post discovery [NOT_STARTED]**
+**P04.S02.T02 — Implement bounded eligible-post discovery [DONE]**
 - Dependencies: P03.S03.T03.
 - Accept: X discovery handles pagination, published/cutoff times, authored-post types, delayed discovery and checkpoint restart without pre-cutoff backfill or missing-page advancement.
 - Validate: deterministic pagination/cutoff/replay fixtures; real discovery check runs only after P04.S02.T01. Artifacts: X discovery mapper/service and contract tests.
+- Result (2026-10-08): posts before the cutoff, replies, and unknown times are excluded. An incomplete page does not advance the cursor. Evidence: `docs/evidence/p04-s02.md`.
 
-**P04.S02.T03 — Validate real discovery and identity upgrade [NOT_STARTED]**
+**P04.S02.T03 — Validate real discovery and identity upgrade [BLOCKED]**
 - Dependencies: P04.S02.T01, P04.S02.T02, P03.S01.T04.
 - Accept: real own posts persist with verified account authorship; any prior manual stub upgrades only through reviewed identity reconciliation and preserves manual observations.
 - Validate: real eligible post sample, retry/reconnect and source-lineage inspection. Artifacts: real-X discovery/upgrade evidence and capability corrections.
+- Result (2026-10-08): blocked with P00.S02.T02. No live posts were requested. Evidence: `docs/evidence/x-timeseries.md`.
 
 ### P04.S03 — Durable collection and observation lifecycle
 
-**P04.S03.T01 — Implement bounded age-aware polling schedule [NOT_STARTED]**
+**P04.S03.T01 — Implement bounded age-aware polling schedule [DONE]**
 - Dependencies: P03.S03.T04, P01.S02.T01, P04.S01.T03.
 - Accept: configured every-few-hours cadence prioritizes eligible post ages, bounds old-post work and avoids overlapping collection; restart retains next work and cutoff.
 - Validate: clock-controlled jobs, two schedulers, missed run, old posts and disabled source using fixtures. Artifacts: scheduler policy and queue integration tests.
+- Result (2026-10-08): younger posts are chosen first. In-flight posts and posts older than the age bound are skipped. A second scheduler does not start during the cadence. Evidence: `docs/evidence/p04-s03.md`.
 
-**P04.S03.T02 — Persist post/account snapshots and run health [NOT_STARTED]**
+**P04.S03.T02 — Persist post/account snapshots and run health [DONE]**
 - Dependencies: P04.S03.T01, P03.S03.T03.
 - Accept: observations append with real time; partial/failure/correction states remain truthful; follower snapshots are separate, freshness distinguishes attempts from success, and private-field age limits do not stop otherwise available public counters.
 - Validate: repeated runs, field-specific age boundary, timeout/partial responses, clock ordering and worker crash tests; live observations remain gated. Artifacts: snapshot collection domain and run/status APIs.
+- Result (2026-10-08): stored observations stay in observed-time order. A failed run between them adds no zero. Live X snapshots were not collected. Evidence: `docs/evidence/p04-s03.md`.
 
 ### P04.S04 — Permanent manual ingestion and minimal chart
 
-**P04.S04.T01 — Implement scoped manual posts and observation form [NOT_STARTED]**
+**P04.S04.T01 — Implement scoped manual posts and observation form [DONE]**
 - Dependencies: P03.S01.T01, P03.S03.T02, P02.S03.T03.
 - Accept: Personal owners/workspace owners/admins create local account/post records and dated manual observations with exact/missing/approximate states; corrections append audited same-subject revisions. Members cannot edit values and writes never establish verified global identity.
 - Validate: member denial, foreign account/scope, invalid time/count, cutoff and handle-squatting cases. Artifacts: manual domain/endpoints and basic entry UI.
+- Result (2026-10-08): members cannot create posts. A manual post does not create a verified profile. The accounts page can add a manual post. Evidence: `docs/evidence/p04-s04.md`.
 
-**P04.S04.T02 — Implement import preview and idempotent commit [NOT_STARTED]**
+**P04.S04.T02 — Implement import preview and idempotent commit [DONE]**
 - Dependencies: P04.S04.T01, P03.S03.T03.
 - Accept: bounded versioned imports preview errors/source identity and commit valid approved rows atomically or with explicitly reviewed partial semantics; re-import preserves uniqueness and source lineage.
 - Validate: mixed valid/invalid rows, duplicates, missing/approximate values, import replay and cross-scope IDs. Artifacts: import parser/preview/commit flow and fixtures.
+- Result (2026-10-08): preview separates valid and invalid rows. Replaying the accepted row does not add a second snapshot. Evidence: `docs/evidence/p04-s04.md`.
 
-**P04.S04.T03 — Deliver first timestamp growth and source-health screen [NOT_STARTED]**
+**P04.S04.T03 — Deliver first timestamp growth and source-health screen [DONE]**
 - Dependencies: P04.S04.T02, P04.S03.T02, P02.S03.T02.
 - Accept: a manual or authorized automatic post shows actual dated observations, gaps, approximate indicators and last successful collection; no index-spaced false time or unavailable zeros.
 - Validate: 10:00/12:30 fixture, failed middle refresh, two scopes and responsive basic chart. Artifacts: minimal post detail/chart and manual-pilot evidence.
+- Result (2026-10-08): the series is 10:00 and 12:30 only. The failed run between them is not a zero. Another scope cannot read the post. Evidence: `docs/evidence/p04-s04.md`.
 
-**P04.S04.T04 — Verify repeated real X collection [NOT_STARTED]**
+**P04.S04.T04 — Verify repeated real X collection [BLOCKED]**
 - Dependencies: P04.S02.T03, P04.S03.T02, P04.S01.T03, P04.S04.T03.
 - Accept: collect at least two real dated observations under bounded allowed usage; verify worker restart and a rejected/limited request preserve history and allowance.
 - Validate: real profile/post timestamps, counters/provenance, sanitized usage reconciliation and no duplicate effective observations. Artifacts: `docs/evidence/x-timeseries.md` and owner growth journey evidence.
+- Result (2026-10-08): blocked. No real X observation was collected. Evidence: `docs/evidence/x-timeseries.md`.
 
 P04 manual-pilot acceptance can be handed off through S04 while official S01/S02 real checks remain blocked. Full P04 automated X close requires those real checks; describe the two states separately.
 
 ## P05 — Deterministic analytics and historical comparison
 
-Status: UNIMPLEMENTED. Goal: produce explainable, age-aligned facts before adding AI. Relevant requirements: FR-027–034, NFR-010/012.
+Status: DONE for deterministic fixtures on 2026-10-08. Live X facts remain blocked with P04. Goal: produce explainable, age-aligned facts before adding AI. Relevant requirements: FR-027–034, NFR-010/012.
 
 ### P05.S01 — Mathematical contracts
 
-**P05.S01.T01 — Implement engagement and time-delta calculators [NOT_STARTED]**
+**P05.S01.T01 — Implement engagement and time-delta calculators [DONE]**
 - Dependencies: P04.S04.T03.
 - Accept: approved formulas distinguish metric semantics/denominators, use true elapsed times and return explicit unavailable/correction states; first observation is not measured-from-publication velocity.
 - Validate: hand-calculated cases, zero denominator, null/approximate counters, unequal intervals and duplicate times. Artifacts: analytics functions and formula tests linked to METRICS.md.
 
-**P05.S01.T02 — Implement velocity and acceleration evidence [NOT_STARTED]**
+**P05.S01.T02 — Implement velocity and acceleration evidence [DONE]**
 - Dependencies: P05.S01.T01.
 - Accept: consecutive valid intervals produce versioned rates/acceleration with interval metadata; gaps and corrections follow documented exclusions rather than smoothing into invented facts.
 - Validate: 100→250 over 2.5h gives 60/hour; unequal adjacent interval and counter-correction fixtures. Artifacts: rate evidence types and deterministic fixtures.
 
-**P05.S01.T03 — Build eligible same-age benchmark cohorts [NOT_STARTED]**
+**P05.S01.T03 — Build eligible same-age benchmark cohorts [DONE]**
 - Dependencies: P05.S01.T02, P03.S03.T03.
 - Accept: choose same account/post kind/metric semantics, measured exact data and comparable ages; pin observation asOf and ingestion knowledgeCutoffAt so replay excludes later-learned backdated imports; use METRICS defaults without interpolation v1.
 - Validate: older lifetime count, future data, later backdated imports, original-report replay, incompatible source, insufficient coverage and small cohorts. Artifacts: cohort selection/query module and eligibility evidence.
 
 ### P05.S02 — Comparative and aggregate results
 
-**P05.S02.T01 — Implement median, relative performance and percentile [NOT_STARTED]**
+**P05.S02.T01 — Implement median, relative performance and percentile [DONE]**
 - Dependencies: P05.S01.T03.
 - Accept: report eligible sample count, tie/zero-baseline handling, reference age and formula version; below the required minimum, return building-baseline rather than a number.
 - Validate: sorted/tied cohort, zero median, min-sample boundary and held-out current post. Artifacts: comparison calculators and explainability records.
 
-**P05.S02.T02 — Implement scoped overview and follower aggregates [NOT_STARTED]**
+**P05.S02.T02 — Implement scoped overview and follower aggregates [DONE]**
 - Dependencies: P05.S02.T01.
 - Accept: aggregate bounded windows without double-counting snapshots/posts; follower change is observational and missing values are not zeros or causal conversion.
 - Validate: irregular account snapshots, duplicate runs, partial metric coverage and two-scope fixtures. Artifacts: overview/audience aggregation modules and tests.
 
-**P05.S02.T03 — Version analyses and recomputation [NOT_STARTED]**
+**P05.S02.T03 — Version analyses and recomputation [DONE]**
 - Dependencies: P05.S02.T02.
 - Accept: results retain formula, definition/source/capability generation, evidence IDs, observation asOf and knowledgeCutoffAt; recomputation cannot silently alter an existing report's original facts or knowledge boundary.
 - Validate: formula upgrade, later backdated import, preserved report replay, capability change and stale-generation commit. Artifacts: analysis/evidence persistence and recomputation contract.
 
 ### P05.S03 — Analytics APIs and verification
 
-**P05.S03.T01 — Expose bounded scoped analytics endpoints [NOT_STARTED]**
+**P05.S03.T01 — Expose bounded scoped analytics endpoints [DONE]**
 - Dependencies: P05.S02.T03, P02.S03.T01.
 - Accept: overview/post/audience responses expose approved facts and explanations with pagination/range constraints and explicit insufficient-data states.
 - Validate: forged scope/subject, excessive range, null values and measured indexed query plans. Artifacts: scoped analytics controllers/DTOs and API integration checks.
 
-**P05.S03.T02 — Compare implementation against a reference dataset [NOT_STARTED]**
+**P05.S03.T02 — Compare implementation against a reference dataset [DONE]**
 - Dependencies: P05.S03.T01.
 - Accept: all displayed core facts match hand/reference calculations for irregular/exact/missing/corrected/cohort fixtures; no 0–100 score or reach projection appears.
 - Validate: golden deterministic dataset through database→analytics→API with recorded expected values. Artifacts: analytics acceptance evidence and regression fixtures.
 
-**P05.S03.T03 — Review metric definitions and cold-start UX contract [NOT_STARTED]**
+**P05.S03.T03 — Review metric definitions and cold-start UX contract [DONE]**
 - Dependencies: P05.S03.T02.
 - Accept: owner can inspect denominator, interval, cohort and availability reason; unsupported causal/conversion claims and incompatible cross-platform comparisons are absent.
 - Validate: owner-facing result review and PRD scenarios E/F/G. Artifacts: reviewed METRICS/API examples and metric-help copy.

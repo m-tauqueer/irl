@@ -2,7 +2,7 @@
 
 Updated: 2026-10-07. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
 
-Current phase: P03 fixture implementation is complete. Account ownership, credential lifecycle, and collector contracts passed on PostgreSQL. Live provider exchange and live X remain operator gates. The accounts page still needs an owner browser check. Evidence: `docs/evidence/p03-s02.md` and `docs/evidence/p03-s03.md`.
+Current phase: P05 deterministic analytics is complete on fixtures. Live X facts remain blocked. Evidence: `docs/evidence/p05.md`.
 
 ## Workspace check
 
@@ -35,6 +35,14 @@ Current phase: P03 fixture implementation is complete. Account ownership, creden
 | P03.S01.T01–T04 | DONE | Verified ownership, manual stubs, OAuth state, callback binding, and stub upgrade passed on PostgreSQL. Evidence: `docs/evidence/p03-s01.md`. |
 | P03.S02.T01–T04 | DONE | Encrypted credentials, leased refresh, disconnect fences, and secret-free health passed. Evidence: `docs/evidence/p03-s02.md`. |
 | P03.S03.T01–T04 | DONE | Collector capabilities, observations, checkpoints, and failure classes passed. Evidence: `docs/evidence/p03-s03.md`. |
+| P04.S01.T01–T03 | DONE | Admission, coalescing, and one-time reconciliation passed without a provider call. Evidence: `docs/evidence/p04-s01.md`. |
+| P04.S02.T02 | DONE | Fixture discovery honors the cutoff and does not advance an incomplete page. Evidence: `docs/evidence/p04-s02.md`. |
+| P04.S02.T01 | BLOCKED | No live X connection. Evidence: `docs/evidence/x-timeseries.md`. |
+| P04.S02.T03 | BLOCKED | No real X posts were discovered. Evidence: `docs/evidence/x-timeseries.md`. |
+| P04.S03.T01–T02 | DONE | Age-aware polling and ordered snapshots passed on fixtures. Evidence: `docs/evidence/p04-s03.md`. |
+| P04.S04.T01–T03 | DONE | Manual posts, import replay, and the 10:00/12:30 series passed. Evidence: `docs/evidence/p04-s04.md`. |
+| P04.S04.T04 | BLOCKED | No repeated real X collection. Evidence: `docs/evidence/x-timeseries.md`. |
+| P05.S01–S03 | DONE | Hand-calculated velocity, cohorts, and saved-report replay passed. Evidence: `docs/evidence/p05.md`. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
 
 ## Runtime pins prepared for P01
@@ -49,4 +57,4 @@ Historical runtime selection, checked against npm on 2026-10-07. Packages are no
 
 ## Next
 
-P03 fixture work is complete. The owner still needs to click through the accounts page. Real Google login and live X remain separate operator gates. Do not start P04 until that browser check is answered.
+P05 fixture analytics is complete. Live X tasks stay blocked. The owner still needs to click one post chart and confirm it shows no score or projected reach. Do not start P06 until that check is answered.

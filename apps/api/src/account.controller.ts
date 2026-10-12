@@ -1,7 +1,7 @@
 import { Controller, Get, Param, Post, Req } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { beginOAuthAttempt, createManualStub, disconnectVerifiedAccount, listAccountHealth } from "@ca/identity";
+import { admitCollectionAttempt, addManualObservation, beginOAuthAttempt, createManualPost, createManualStub, disconnectVerifiedAccount, listAccountHealth, postSeries } from "@ca/identity";
 import { ApiDatabase } from "./database.service.js";
 import { authenticatedSession, authenticatedUser, textField, uuid, type ApiRequest } from "./http-contract.js";
 
@@ -57,6 +57,74 @@ export class AccountController {
       encryptionKey: config.credentialEncryptionKey,
     });
     return { state: started.state, nonce: started.nonce, codeChallenge: started.codeChallenge, expiresAt: started.expiresAt, returnPath: started.returnPath };
+  }
+
+  @Post("scopes/:scopeId/accounts/:accountId/refresh")
+  async refresh(@Param("scopeId") id: string, @Param("accountId") accountId: string, @Req() request: ApiRequest) {
+    const pool = this.database.getPool();
+    const actorUserId = await authenticatedUser(pool, request, true);
+    const config = loadOperatorConfig();
+    const admission = await admitCollectionAttempt(pool, {
+      actorUserId,
+      scopeId: uuid(id),
+      accountId: uuid(accountId),
+      requestIdentity: textField(request.body?.requestIdentity, 128),
+      estimatedUsage: 1n,
+      paid: true,
+      paidCollectionEnabled: config.paidCollectionEnabled,
+    });
+    return admission;
+  }
+
+  @Post("scopes/:scopeId/accounts/:accountId/posts")
+  async createPost(@Param("scopeId") id: string, @Param("accountId") accountId: string, @Req() request: ApiRequest) {
+    const pool = this.database.getPool();
+    const actorUserId = await authenticatedUser(pool, request, true);
+    const scopeId = uuid(id);
+    const created = await createManualPost(pool, {
+      actorUserId,
+      scopeId,
+      accountId: uuid(accountId),
+      dedupKey: textField(request.body?.dedupKey, 120),
+      publishedAt: optionalText(request.body?.publishedAt, 40) ?? null,
+    });
+    return { ...created, scopeId };
+  }
+
+  @Post("scopes/:scopeId/posts/:postId/observations")
+  async observePost(@Param("scopeId") id: string, @Param("postId") postId: string, @Req() request: ApiRequest) {
+    const scopeId = uuid(id);
+    const post = uuid(postId);
+    const pool = this.database.getPool();
+    const found = await pool.query<{ account_id: string }>("SELECT account_id FROM posts WHERE id = $1 AND scope_id = $2", [post, scopeId]);
+    const accountId = found.rows[0]?.account_id;
+    if (!accountId) throw new ContractError("NOT_FOUND");
+    return this.observe(scopeId, accountId, post, request);
+  }
+
+  @Post("scopes/:scopeId/accounts/:accountId/posts/:postId/observations")
+  async observe(@Param("scopeId") id: string, @Param("accountId") accountId: string, @Param("postId") postId: string, @Req() request: ApiRequest) {
+    const pool = this.database.getPool();
+    const actorUserId = await authenticatedUser(pool, request, true);
+    const likes = textField(request.body?.likes, 32);
+    const approximate = likes.includes(".") || /[A-Za-z]/.test(likes);
+    return addManualObservation(pool, {
+      actorUserId,
+      scopeId: uuid(id),
+      accountId: uuid(accountId),
+      postId: uuid(postId),
+      observedAt: textField(request.body?.observedAt, 40),
+      collectedAt: textField(request.body?.observedAt, 40),
+      observationKey: textField(request.body?.observationKey, 120),
+      metrics: [{ name: "likes", availability: "PRESENT", quality: approximate ? "APPROXIMATE" : "EXACT", value: approximate ? undefined : likes, display: approximate ? likes : undefined }],
+    });
+  }
+
+  @Get("scopes/:scopeId/posts/:postId/series")
+  async series(@Param("scopeId") id: string, @Param("postId") postId: string, @Req() request: ApiRequest) {
+    const pool = this.database.getPool();
+    const actorUserId = await authenticatedUser(pool, request);
+    return postSeries(pool, { actorUserId, scopeId: uuid(id), postId: uuid(postId) });
   }
 
   @Get("oauth/callback")

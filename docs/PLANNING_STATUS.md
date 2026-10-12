@@ -32,7 +32,7 @@ Social-account OAuth, collectors, snapshots, analytics dashboards and AI adapter
 
 ## Next execution
 
-P03 fixture implementation is complete: account ownership, credential lifecycle, and collector contracts. The accounts page still needs an owner click-through. Live Google and live X remain operator gates. Do not start P04 until that check is answered. See [P03.S02](evidence/p03-s02.md) and [P03.S03](evidence/p03-s03.md).
+P05 deterministic analytics is complete on fixtures. Live X remains blocked. One post-page check is still for the owner. Do not start P06 until that check is answered. See [P05](evidence/p05.md).
 
 ## Deferred owner inputs
 

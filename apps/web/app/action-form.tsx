@@ -18,10 +18,11 @@ export function ActionForm({ endpoint, label, children, redirectTo }: { endpoint
     setPending(true); setMessage(""); setInviteUrl("");
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      const result = response.status === 204 ? {} : await response.json() as { code?: string; inviteUrl?: string; scopeId?: string };
+      const result = response.status === 204 ? {} : await response.json() as { code?: string; inviteUrl?: string; scopeId?: string; postId?: string };
       if (!response.ok) { setMessage(MESSAGES[result.code ?? ""] ?? "The action could not be completed. Try again."); return; }
       if (result.inviteUrl) setInviteUrl(result.inviteUrl);
       else if (redirectTo) router.push(redirectTo);
+      else if (result.postId && result.scopeId) router.push(`/scopes/${result.scopeId}/posts/${result.postId}`);
       else if (result.scopeId) router.push(`/scopes/${result.scopeId}`);
       else setMessage("Saved.");
       router.refresh();

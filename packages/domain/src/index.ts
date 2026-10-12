@@ -2,6 +2,27 @@ import { parseScopeId, type ScopeKind, type WorkspaceRole } from "@ca/contracts"
 export { FIXTURE_COLLECTORS, collectorById, isFullyCapable, missingCapabilities, registerCollector, type CollectorDefinition } from "./collectors.js";
 export { assertObservationTime, assertSourceAttribution, metricColumns, normalizeMetric, type MetricDraft, type NormalizedMetric } from "./observations.js";
 export { classifyProviderFailure, type ClassifiedFailure, type ProviderFailureKind } from "./failures.js";
+export { X_READ_ADAPTER, discoverEligiblePage, planPoll, type DiscoveredPost } from "./discovery.js";
+export {
+  ANALYTICS_ALGORITHM,
+  ANALYTICS_SCHEMA,
+  acceleration,
+  ageToleranceMs,
+  compareWithCohort,
+  coreEngagement,
+  engagementRate,
+  followerChange,
+  netVelocity,
+  portfolioSum,
+  postFacts,
+  roundFact,
+  selectCohort,
+  visiblePoints,
+  type CohortCandidate,
+  type CountPoint,
+  type FactStatus,
+  type RateFact,
+} from "./analytics.js";
 
 export interface ScopeRef {
   scopeId: string;

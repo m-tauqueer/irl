@@ -28,6 +28,7 @@ export default async function AccountsPage({ params }: { params: Promise<{ scope
     <ul>{accounts.map((account) => <li key={account.accountId}>
       {account.displayHandle ?? account.displayName ?? account.platform} ({account.collectionMode}, {account.connectionStatus}, credential {account.credentialHealth})
       {canManage && account.identityStatus === "VERIFIED" && <ActionForm endpoint={`/api/v1/scopes/${scopeId}/accounts/${account.accountId}/disconnect`} label="Disconnect" />}
+      {canManage && account.collectionMode === "manual" && <ActionForm endpoint={`/api/v1/scopes/${scopeId}/accounts/${account.accountId}/posts`} label="Add post"><label>Local key<input name="dedupKey" required /></label><label>Published at<input name="publishedAt" required placeholder="2026-10-07T09:00:00.000Z" /></label></ActionForm>}
     </li>)}</ul>
     {canManage && <ActionForm endpoint={`/api/v1/scopes/${scopeId}/accounts`} label="Add manual account">
       <label>Platform<input name="platform" required defaultValue="x" /></label>
