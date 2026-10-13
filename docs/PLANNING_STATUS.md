@@ -32,7 +32,7 @@ Social-account OAuth, collectors, snapshots, analytics dashboards and AI adapter
 
 ## Next execution
 
-P05 deterministic analytics is complete on fixtures. Live X remains blocked. One post-page check is still for the owner. Do not start P06 until that check is answered. See [P05](evidence/p05.md).
+P06 is in progress. The dashboard follows the Fern shell and the Desktop component library by reimplementing those patterns in irl. See [decision 0013](decisions/0013-phase6-visual-reference.md). Live X remains blocked.
 
 ## Deferred owner inputs
 

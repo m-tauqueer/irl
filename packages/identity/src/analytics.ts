@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
-import { ANALYTICS_ALGORITHM, ANALYTICS_SCHEMA, followerChange, portfolioSum, postFacts, type CountPoint } from "@ca/domain";
+import { ANALYTICS_ALGORITHM, ANALYTICS_SCHEMA, coreEngagement, followerChange, portfolioSum, postFacts, type CountPoint } from "@ca/domain";
 import { withTransaction } from "@ca/database";
 import { authorize } from "./access.js";
 
@@ -13,23 +13,23 @@ export function assertAnalyticsRange(from: Date, to: Date): void {
   }
 }
 
-async function likesSeries(client: pg.PoolClient, scopeId: string, postId: string): Promise<CountPoint[]> {
-  const post = await client.query("SELECT 1 FROM posts WHERE id = $1 AND scope_id = $2", [postId, scopeId]);
-  if (post.rowCount !== 1) throw new ContractError("NOT_FOUND");
-  const rows = await client.query<{ id: string; observed_at: Date; collected_at: Date; likes: string | null; quality: string; supersedes_snapshot_id: string | null; trust: "API_VERIFIED" | "SELF_REPORTED" }>(
-    `SELECT id, observed_at, collected_at, likes::text, quality, supersedes_snapshot_id, trust
+function numberOrNull(value: string | null): number | null {
+  return value === null ? null : Number(value);
+}
+
+async function postRows(client: pg.PoolClient, scopeId: string, postId: string) {
+  const post = await client.query<{ platform: string }>(
+    `SELECT scope_accounts.platform FROM posts JOIN scope_accounts ON scope_accounts.id = posts.account_id AND scope_accounts.scope_id = posts.scope_id
+     WHERE posts.id = $1 AND posts.scope_id = $2`,
+    [postId, scopeId],
+  );
+  if (!post.rows[0]) throw new ContractError("NOT_FOUND");
+  const rows = await client.query<{ id: string; observed_at: Date; collected_at: Date; likes: string | null; replies: string | null; reposts: string | null; impressions: string | null; quality: string; supersedes_snapshot_id: string | null; trust: "API_VERIFIED" | "SELF_REPORTED" }>(
+    `SELECT id, observed_at, collected_at, likes::text, replies::text, reposts::text, impressions::text, quality, supersedes_snapshot_id, trust
      FROM post_snapshots WHERE post_id = $1 AND scope_id = $2`,
     [postId, scopeId],
   );
-  return rows.rows.map((row) => ({
-    id: row.id,
-    observedAt: row.observed_at,
-    collectedAt: row.collected_at,
-    value: row.likes === null ? null : Number(row.likes),
-    exact: row.quality === "EXACT" && row.likes !== null,
-    trust: row.trust,
-    supersedesId: row.supersedes_snapshot_id,
-  }));
+  return { platform: post.rows[0].platform, rows: rows.rows };
 }
 
 export async function loadPostAnalytics(
@@ -38,8 +38,21 @@ export async function loadPostAnalytics(
 ) {
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "read");
-    const points = await likesSeries(client, input.scopeId, input.postId);
-    const facts = postFacts({ points, asOf: input.asOf, knowledgeCutoffAt: input.knowledgeCutoffAt, engagement: [null], impressions: null });
+    const loaded = await postRows(client, input.scopeId, input.postId);
+    const points: CountPoint[] = loaded.rows.map((row) => ({
+      id: row.id,
+      observedAt: row.observed_at,
+      collectedAt: row.collected_at,
+      value: numberOrNull(row.likes),
+      exact: row.quality === "EXACT" && row.likes !== null,
+      trust: row.trust,
+      supersedesId: row.supersedes_snapshot_id,
+    }));
+    const latest = [...loaded.rows].filter((row) => row.observed_at <= input.asOf && row.collected_at <= input.knowledgeCutoffAt).sort((left, right) => left.observed_at.getTime() - right.observed_at.getTime()).at(-1);
+    const engagement = loaded.platform === "x" ? [numberOrNull(latest?.likes ?? null), numberOrNull(latest?.replies ?? null), numberOrNull(latest?.reposts ?? null)] : [null];
+    const impressions = numberOrNull(latest?.impressions ?? null);
+    const core = coreEngagement(engagement);
+    const facts = postFacts({ points, asOf: input.asOf, knowledgeCutoffAt: input.knowledgeCutoffAt, engagement, impressions });
     return {
       schemaVersion: ANALYTICS_SCHEMA,
       algorithmVersion: ANALYTICS_ALGORITHM,
@@ -47,7 +60,9 @@ export async function loadPostAnalytics(
       postId: input.postId,
       asOf: input.asOf.toISOString(),
       knowledgeCutoffAt: input.knowledgeCutoffAt.toISOString(),
-      metric: "manual.likes.cumulative",
+      metric: loaded.platform === "x" ? "x.likes.cumulative" : "manual.likes.cumulative",
+      coreEngagement: core.value,
+      coreEngagementStatus: core.status,
       value: facts.value === null ? null : String(facts.value),
       velocityPerHour: facts.velocity.value,
       velocityStatus: facts.velocity.status,

@@ -42,6 +42,6 @@ Track inherited dependencies and their notices. Validate public self-hosted inte
 
 ## UI references
 
-Engram and the Desktop component showcase are design/security references. See [REFERENCES](REFERENCES.md) for exact inspected paths. No source or font asset from those projects has been imported.
+Engram and the Desktop component showcase are design/security references. See [REFERENCES](REFERENCES.md) for exact inspected paths. No source file, font, or logo from those projects is imported. Decision 0013 records the owner request to follow that visual system by reimplementing shell, card, button, and input patterns in irl.
 
 The inspected Desktop showcase had no established LICENSE/NOTICE grant. Reference its visual patterns without assuming copying/redistribution rights. Use explicitly licensed replacement assets where necessary.

@@ -388,7 +388,7 @@ P04 manual-pilot acceptance can be handed off through S04 while official S01/S02
 
 ## P05 — Deterministic analytics and historical comparison
 
-Status: DONE for deterministic fixtures on 2026-10-08. Live X facts remain blocked with P04. Goal: produce explainable, age-aligned facts before adding AI. Relevant requirements: FR-027–034, NFR-010/012.
+Status: fixture logic accepted on 2026-10-08 after a formula review. Phases after P05 stay `NOT_STARTED`. Live X facts remain blocked. Indexed query plans were not measured. Goal: produce explainable, age-aligned facts before adding AI. Relevant requirements: FR-027–034, NFR-010/012.
 
 ### P05.S01 — Mathematical contracts
 
@@ -443,7 +443,7 @@ Status: DONE for deterministic fixtures on 2026-10-08. Live X facts remain block
 
 ## P06 — Polished analytics-first application
 
-Status: UNIMPLEMENTED. Goal: turn verified data/permission contracts into a coherent usable product. Relevant requirements: FR-006/014/026/035–040, NFR-008. Engram/library references inform design without carrying their product, auth or asset assumptions.
+Status: IN PROGRESS. Visual source is decision 0013: Fern shell structure and component-library controls, reimplemented in irl. Do not copy Fern branding, proprietary fonts, or index-spaced charts. Goal: turn verified data/permission contracts into a coherent usable product. Relevant requirements: FR-006/014/026/035–040, NFR-008.
 
 ### P06.S01 — Design foundations and navigation
 

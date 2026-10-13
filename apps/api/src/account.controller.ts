@@ -1,7 +1,7 @@
 import { Controller, Get, Param, Post, Req } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { admitCollectionAttempt, addManualObservation, beginOAuthAttempt, createManualPost, createManualStub, disconnectVerifiedAccount, listAccountHealth, postSeries } from "@ca/identity";
+import { admitCollectionAttempt, addManualObservation, beginOAuthAttempt, createManualPost, createManualStub, disconnectVerifiedAccount, listAccountHealth, listScopePosts, postSeries } from "@ca/identity";
 import { ApiDatabase } from "./database.service.js";
 import { authenticatedSession, authenticatedUser, textField, uuid, type ApiRequest } from "./http-contract.js";
 
@@ -118,6 +118,12 @@ export class AccountController {
       observationKey: textField(request.body?.observationKey, 120),
       metrics: [{ name: "likes", availability: "PRESENT", quality: approximate ? "APPROXIMATE" : "EXACT", value: approximate ? undefined : likes, display: approximate ? likes : undefined }],
     });
+  }
+
+  @Get("scopes/:scopeId/posts")
+  async posts(@Param("scopeId") id: string, @Req() request: ApiRequest) {
+    const pool = this.database.getPool();
+    return listScopePosts(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id) });
   }
 
   @Get("scopes/:scopeId/posts/:postId/series")

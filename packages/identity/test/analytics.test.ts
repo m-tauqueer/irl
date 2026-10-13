@@ -4,7 +4,8 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
-import { createWorkspace, loadPostAnalytics, readAnalysisReport, saveAnalysisReport } from "../src/index.js";
+import { ContractError } from "@ca/contracts";
+import { assertAnalyticsRange, createWorkspace, listScopePosts, loadPostAnalytics, readAnalysisReport, saveAnalysisReport } from "../src/index.js";
 
 const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://irl:irl_local_test@127.0.0.1:5433/postgres";
 const databaseName = "irl_analytics";
@@ -23,6 +24,7 @@ test("saved analytics keep the original cutoff after a later observation arrives
   const owner = randomUUID();
   await pool.query("INSERT INTO users (id, google_issuer, google_subject, email, hosted_domain) VALUES ($1, 'https://accounts.google.com', 'analytics', 'analytics@example.com', 'example.com')", [owner]);
   const scopeId = (await createWorkspace(pool, { ownerUserId: owner, name: "Facts" })).scopeId;
+  const otherScope = (await createWorkspace(pool, { ownerUserId: owner, name: "Other" })).scopeId;
   const accountId = randomUUID();
   const postId = randomUUID();
   const bindingId = randomUUID();
@@ -54,5 +56,10 @@ test("saved analytics keep the original cutoff after a later observation arrives
   assert.equal(replay.knowledgeCutoffAt, asOf.toISOString());
   const later = await loadPostAnalytics(pool, { actorUserId: owner, scopeId, postId, asOf: new Date("2026-10-07T16:00:00.000Z"), knowledgeCutoffAt: new Date("2026-10-07T16:00:00.000Z") });
   assert.notEqual(later.velocityPerHour, 60);
+  const listed = await listScopePosts(pool, { actorUserId: owner, scopeId });
+  assert.deepEqual(listed.map((post) => post.postId), [postId]);
+  assert.deepEqual(await listScopePosts(pool, { actorUserId: owner, scopeId: otherScope }), []);
+  await assert.rejects(() => loadPostAnalytics(pool, { actorUserId: owner, scopeId: otherScope, postId, asOf, knowledgeCutoffAt: asOf }), (error: unknown) => error instanceof ContractError && error.code === "NOT_FOUND");
+  assert.throws(() => assertAnalyticsRange(new Date("2020-01-01T00:00:00.000Z"), new Date("2026-01-01T00:00:00.000Z")), (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR");
   await pool.end();
 });

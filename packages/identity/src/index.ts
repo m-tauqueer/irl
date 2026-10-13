@@ -1,6 +1,6 @@
 export { admitCollectionAttempt, reconcileReservation, type Admission } from "./budgets.js";
 export { audienceChange, loadPostAnalytics, overviewTotals, readAnalysisReport, saveAnalysisReport, assertAnalyticsRange } from "./analytics.js";
-export { addManualObservation, commitImport, createManualPost, postSeries, previewImport, type ImportRow } from "./manual.js";
+export { addManualObservation, commitImport, createManualPost, listScopePosts, postSeries, previewImport, type ImportRow } from "./manual.js";
 export {
   claimRefreshLease,
   commitRefresh,

@@ -17,6 +17,7 @@ export {
   postFacts,
   roundFact,
   selectCohort,
+  selectVelocityCohort,
   visiblePoints,
   type CohortCandidate,
   type CountPoint,

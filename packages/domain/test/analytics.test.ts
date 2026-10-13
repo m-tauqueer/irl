@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { acceleration, compareWithCohort, coreEngagement, engagementRate, followerChange, netVelocity, portfolioSum, selectCohort, visiblePoints, type CohortCandidate, type CountPoint } from "../src/index.js";
+import { acceleration, compareWithCohort, coreEngagement, engagementRate, followerChange, netVelocity, portfolioSum, selectCohort, selectVelocityCohort, visiblePoints, type CohortCandidate, type CountPoint } from "../src/index.js";
 
 function point(id: string, iso: string, value: number | null, collected = iso, extra: Partial<CountPoint> = {}): CountPoint {
   return { id, observedAt: new Date(iso), collectedAt: new Date(collected), value, exact: extra.exact ?? value !== null, trust: extra.trust ?? "API_VERIFIED", supersedesId: extra.supersedesId ?? null };
@@ -16,6 +16,8 @@ test("engagement, velocity, and acceleration match the metric examples", () => {
   assert.equal(hour.value, 60);
   assert.equal(hour.elapsedHours, 2.5);
   assert.equal(netVelocity([point("only", "2026-10-07T10:00:00.000Z", 1200)]).status, "UNAVAILABLE");
+  assert.equal(netVelocity([point("exact", "2026-10-07T10:00:00.000Z", 10), point("approx", "2026-10-07T11:00:00.000Z", 99, "2026-10-07T11:00:00.000Z", { exact: false }), point("later", "2026-10-07T12:00:00.000Z", 20)]).value, 5);
+  assert.equal(visiblePoints([point("future", "2026-10-08T00:00:00.000Z", 9)], new Date("2026-10-07T12:00:00.000Z"), new Date("2026-10-08T00:00:00.000Z")).length, 0);
   assert.equal(netVelocity([point("same-a", "2026-10-07T10:00:00.000Z", 1), point("same-b", "2026-10-07T10:00:00.000Z", 5)]).status, "UNAVAILABLE");
   assert.equal(netVelocity([point("drop-a", "2026-10-07T10:00:00.000Z", 10), point("drop-b", "2026-10-07T11:00:00.000Z", 4)]).status, "COUNTER_DECREASE");
   const ages = [
@@ -56,6 +58,24 @@ test("cohorts stay inside one account and percentiles use the documented rank", 
   assert.equal(compareWithCohort(5, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).status, "BASELINE_ZERO");
   assert.equal(compareWithCohort(5, [1, 2, 3]).status, "BASELINE_INSUFFICIENT");
   assert.equal(cohort.candidateCount, 10);
+  const manual = selectCohort(current, [{ ...references[0]!, id: "manual", trust: "SELF_REPORTED" }], asOf, asOf);
+  assert.equal(manual.sample.length, 0);
+  const currentVelocity: CohortCandidate = {
+    ...current,
+    publishedAt: new Date("2026-10-07T00:00:00.000Z"),
+    points: [point("c1", "2026-10-07T01:00:00.000Z", 0), point("c2", "2026-10-07T03:00:00.000Z", 20)],
+  };
+  const matched = references.slice(0, 10).map((post, index) => ({
+    ...post,
+    points: [
+      point(`a-${index}`, new Date(post.publishedAt.getTime() + 60 * 60 * 1000).toISOString(), 0),
+      point(`b-${index}`, new Date(post.publishedAt.getTime() + 3 * 60 * 60 * 1000).toISOString(), 10),
+    ],
+  }));
+  const long = { ...matched[0]!, id: "long", points: [point("l1", new Date(matched[0]!.publishedAt.getTime() + 60 * 60 * 1000).toISOString(), 0), point("l2", new Date(matched[0]!.publishedAt.getTime() + 20 * 60 * 60 * 1000).toISOString(), 10)] };
+  const velocities = selectVelocityCohort(currentVelocity, [...matched, long], new Date("2026-10-07T03:00:00.000Z"), new Date("2026-10-07T03:00:00.000Z"));
+  assert.equal(velocities.sample.length, 10);
+  assert.equal(velocities.excluded >= 1, true);
 });
 
 test("followers and portfolio totals do not invent zeros or causes", () => {

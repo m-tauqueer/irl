@@ -93,26 +93,66 @@ export interface CohortCandidate {
   points: CountPoint[];
 }
 
-export function selectCohort(current: CohortCandidate, references: CohortCandidate[], asOf: Date, knowledgeCutoffAt: Date): { status: FactStatus; sample: number[]; candidateCount: number; excluded: number; referenceAgeMs: number } {
-  const ageMs = asOf.getTime() - current.publishedAt.getTime();
-  const earlier = references
+function nearestAtAge(points: CountPoint[], publishedAt: Date, ageMs: number, knowledgeCutoffAt: Date): CountPoint | undefined {
+  const target = publishedAt.getTime() + ageMs;
+  const tolerance = ageToleranceMs(ageMs);
+  return visiblePoints(points, new Date(target + tolerance), knowledgeCutoffAt)
+    .filter((point) => Math.abs(point.observedAt.getTime() - target) <= tolerance)
+    .sort((left, right) => Math.abs(left.observedAt.getTime() - target) - Math.abs(right.observedAt.getTime() - target) || left.observedAt.getTime() - right.observedAt.getTime())[0];
+}
+
+function decreased(points: CountPoint[], chosen: CountPoint, knowledgeCutoffAt: Date): boolean {
+  const prior = visiblePoints(points, chosen.observedAt, knowledgeCutoffAt).filter((point) => point.observedAt.getTime() < chosen.observedAt.getTime());
+  const previous = prior.at(-1);
+  return previous?.value != null && chosen.value != null && chosen.value < previous.value;
+}
+
+function compatibleReferences(current: CohortCandidate, references: CohortCandidate[]): CohortCandidate[] {
+  return references
     .filter((post) => post.id !== current.id && post.accountId === current.accountId && post.platform === current.platform && post.kind === current.kind && post.metric === current.metric && post.trust === current.trust && post.publishedAt < current.publishedAt)
     .sort((left, right) => right.publishedAt.getTime() - left.publishedAt.getTime())
     .slice(0, COHORT_LOOKBACK);
-  const tolerance = ageToleranceMs(ageMs);
+}
+
+export function selectCohort(current: CohortCandidate, references: CohortCandidate[], asOf: Date, knowledgeCutoffAt: Date): { status: FactStatus; sample: number[]; candidateCount: number; excluded: number; referenceAgeMs: number } {
+  const ageMs = asOf.getTime() - current.publishedAt.getTime();
+  const earlier = compatibleReferences(current, references);
   const sample: number[] = [];
   let excluded = 0;
-  for (const post of earlier.slice(0, COHORT_LIMIT)) {
-    const target = post.publishedAt.getTime() + ageMs;
-    const choices = visiblePoints(post.points, new Date(target + tolerance), knowledgeCutoffAt)
-      .filter((point) => Math.abs(point.observedAt.getTime() - target) <= tolerance);
-    choices.sort((left, right) => Math.abs(left.observedAt.getTime() - target) - Math.abs(right.observedAt.getTime() - target) || left.observedAt.getTime() - right.observedAt.getTime());
-    const chosen = choices[0];
-    if (!chosen || chosen.value === null) excluded += 1;
+  for (const post of earlier) {
+    if (sample.length >= COHORT_LIMIT) break;
+    const chosen = nearestAtAge(post.points, post.publishedAt, ageMs, knowledgeCutoffAt);
+    if (!chosen || chosen.value === null || decreased(post.points, chosen, knowledgeCutoffAt)) excluded += 1;
     else sample.push(chosen.value);
   }
-  excluded += Math.max(earlier.length - COHORT_LIMIT, 0);
   return { status: sample.length < MIN_COHORT ? "BASELINE_INSUFFICIENT" : "AVAILABLE", sample, candidateCount: earlier.length, excluded, referenceAgeMs: ageMs };
+}
+
+export function selectVelocityCohort(current: CohortCandidate, references: CohortCandidate[], asOf: Date, knowledgeCutoffAt: Date): { status: FactStatus; sample: number[]; excluded: number } {
+  const currentPoints = visiblePoints(current.points, asOf, knowledgeCutoffAt);
+  const currentRate = netVelocity(currentPoints);
+  if (currentRate.status !== "AVAILABLE" || currentRate.startId === null || currentRate.endId === null) return { status: "UNAVAILABLE", sample: [], excluded: 0 };
+  const start = currentPoints.find((point) => point.id === currentRate.startId);
+  const end = currentPoints.find((point) => point.id === currentRate.endId);
+  if (!start || !end) return { status: "UNAVAILABLE", sample: [], excluded: 0 };
+  const startAge = start.observedAt.getTime() - current.publishedAt.getTime();
+  const endAge = end.observedAt.getTime() - current.publishedAt.getTime();
+  const duration = end.observedAt.getTime() - start.observedAt.getTime();
+  const sample: number[] = [];
+  let excluded = 0;
+  for (const post of compatibleReferences(current, references)) {
+    if (sample.length >= COHORT_LIMIT) break;
+    const first = nearestAtAge(post.points, post.publishedAt, startAge, knowledgeCutoffAt);
+    const second = nearestAtAge(post.points, post.publishedAt, endAge, knowledgeCutoffAt);
+    if (!first || !second || first.value === null || second.value === null || second.observedAt <= first.observedAt) {
+      excluded += 1;
+      continue;
+    }
+    const historical = second.observedAt.getTime() - first.observedAt.getTime();
+    if (Math.abs(historical - duration) / duration > 0.2 || second.value < first.value) excluded += 1;
+    else sample.push((second.value - first.value) / (historical / HOUR_MS));
+  }
+  return { status: sample.length < MIN_COHORT ? "BASELINE_INSUFFICIENT" : "AVAILABLE", sample, excluded };
 }
 
 export function compareWithCohort(current: number, sample: number[]): { status: FactStatus; cohortSize: number; baseline: number | null; multiplier: number | null; changePercent: number | null; percentile: number | null } {

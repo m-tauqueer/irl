@@ -2,7 +2,7 @@
 
 Updated: 2026-10-07. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
 
-Current phase: P05 deterministic analytics is complete on fixtures. Live X facts remain blocked. Evidence: `docs/evidence/p05.md`.
+Current phase: P06 dashboard shell is in progress. Fixture analytics remain in P05. Live X facts remain blocked. Evidence: `docs/evidence/p05.md` and decision 0013.
 
 ## Workspace check
 
@@ -57,4 +57,4 @@ Historical runtime selection, checked against npm on 2026-10-07. Packages are no
 
 ## Next
 
-P05 fixture analytics is complete. Live X tasks stay blocked. The owner still needs to click one post chart and confirm it shows no score or projected reach. Do not start P06 until that check is answered.
+P06 shell, scope switcher, and Overview/Posts/Audience pages are in progress. The post chart uses observation time. The owner still needs to look at a post with two observations and at the Accounts page. Live X stays blocked.

@@ -122,6 +122,30 @@ export async function commitImport(
   return { inserted };
 }
 
+export async function listScopePosts(
+  pool: pg.Pool,
+  input: { actorUserId: string; scopeId: string },
+): Promise<Array<{ postId: string; accountId: string; displayHandle: string | null; publishedAt: string | null; deletionState: string }>> {
+  return withTransaction(pool, async (client) => {
+    await authorize(client, input.actorUserId, input.scopeId, "read");
+    const rows = await client.query<{ id: string; account_id: string; display_handle: string | null; published_at: Date | null; deletion_state: string }>(
+      `SELECT posts.id, posts.account_id, scope_accounts.display_handle, posts.published_at, posts.deletion_state
+       FROM posts JOIN scope_accounts ON scope_accounts.id = posts.account_id AND scope_accounts.scope_id = posts.scope_id
+       WHERE posts.scope_id = $1
+       ORDER BY posts.published_at DESC NULLS LAST, posts.discovered_at DESC
+       LIMIT 50`,
+      [input.scopeId],
+    );
+    return rows.rows.map((row) => ({
+      postId: row.id,
+      accountId: row.account_id,
+      displayHandle: row.display_handle,
+      publishedAt: row.published_at?.toISOString() ?? null,
+      deletionState: row.deletion_state,
+    }));
+  });
+}
+
 export async function postSeries(
   pool: pg.Pool,
   input: { actorUserId: string; scopeId: string; postId: string },
