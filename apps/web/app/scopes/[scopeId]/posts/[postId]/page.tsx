@@ -30,6 +30,7 @@ export default async function PostSeriesPage({ params }: { params: Promise<{ sco
   return <main>
     <h1>Post observations</h1>
     <p>Each point is a stored observation. Gaps are not filled with zeros.</p>
+    <p><a href={`/scopes/${scopeId}/analyst?postId=${postId}`}>Ask AI Analyst about this post</a></p>
     {placed.length > 0 && <svg viewBox={`0 0 ${width} ${height}`} width="100%" role="img" aria-label="Exact likes over observation time">
       {placed.length > 1 && <polyline fill="none" stroke="currentColor" strokeWidth="2" points={coordinates} />}
       {placed.map((point) => <circle key={point.label} cx={point.x} cy={point.y} r="3"><title>{point.label}</title></circle>)}

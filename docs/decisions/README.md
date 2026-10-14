@@ -20,6 +20,7 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 - [0011 — Phase 2 authentication transport and admission boundaries](0011-phase2-review-boundaries.md): technical corrections from the owner-requested logic review; current revalidation gates remain explicit.
 - [0012 — Open Google sign-in during local development](0012-open-development-sign-in.md): temporary. Any verified Google account may sign in while the allowlist is `*`.
 - [0013 — Phase 6 visual reference](0013-phase6-visual-reference.md): owner-confirmed. Fern shell and the component library are visual sources. irl reimplements them without their brand, fonts, or index-based charts.
+- [0014 — Phase 7 before a live X connection](0014-phase7-before-live-x.md): owner-confirmed. Report adapters and the analyst page proceed. Live model calls and the X connection stay off.
 
 ## Change protocol
 

@@ -6,6 +6,8 @@ const MESSAGES: Record<string, string> = {
   UNAUTHENTICATED: "Please sign in again.", FORBIDDEN_SCOPE: "This workspace is not available to you.",
   INSUFFICIENT_ROLE: "Your role does not allow this action.", INVITE_INVALID: "This invitation has expired or is no longer available.",
   CONFLICT: "Transfer ownership before the last owner leaves.", VALIDATION_ERROR: "Check the values and try again.",
+  CAPABILITY_UNAVAILABLE: "AI reports are off until an operator selects one provider. Measured analytics stay available.",
+  BUDGET_EXHAUSTED: "The report allowance is used up.",
   SERVICE_UNAVAILABLE: "The installation is not ready for that action yet. Wait for the service to finish starting, then try again.",
   NOT_FOUND: "That record is not in this scope.",
 };

@@ -1,6 +1,7 @@
-import { Controller, Get, Param, Query, Req } from "@nestjs/common";
+import { Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
+import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { audienceChange, loadPostAnalytics, overviewTotals, readAnalysisReport } from "@ca/identity";
+import { audienceChange, listScopeReports, liveReportTransport, loadPostAnalytics, overviewTotals, readAnalysisReport, refusingReportTransport, requestPostReport } from "@ca/identity";
 import { ApiDatabase } from "./database.service.js";
 import { authenticatedUser, uuid, type ApiRequest } from "./http-contract.js";
 
@@ -36,6 +37,32 @@ export class AnalyticsController {
     const start = instant(from, new Date(end.getTime() - 7 * 24 * 60 * 60 * 1000));
     const pool = this.database.getPool();
     return audienceChange(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), accountId: uuid(accountId), from: start, to: end });
+  }
+
+  @Get("scopes/:scopeId/reports")
+  async reports(@Param("scopeId") id: string, @Req() request: ApiRequest) {
+    const pool = this.database.getPool();
+    const config = loadOperatorConfig();
+    return { enabled: config.aiEnabled, reports: await listScopeReports(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id) }) };
+  }
+
+  @Post("scopes/:scopeId/reports")
+  async createReport(@Param("scopeId") id: string, @Req() request: ApiRequest) {
+    const config = loadOperatorConfig();
+    const pool = this.database.getPool();
+    const now = new Date();
+    return requestPostReport(pool, {
+      actorUserId: await authenticatedUser(pool, request, true),
+      scopeId: uuid(id),
+      postId: uuid(request.body?.postId),
+      asOf: instant(request.body?.asOf, now),
+      knowledgeCutoffAt: instant(request.body?.knowledgeCutoffAt, now),
+      aiEnabled: config.aiEnabled,
+      provider: config.aiProvider,
+      model: config.aiModel,
+      apiKey: config.aiApiKey,
+      transport: config.aiEnabled && config.aiApiKey ? liveReportTransport() : refusingReportTransport(),
+    });
   }
 
   @Get("scopes/:scopeId/reports/:reportId")

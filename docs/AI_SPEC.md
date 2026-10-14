@@ -1,6 +1,6 @@
 # AI interpretation specification
 
-Status: DRAFT specification; neither provider adapter, reports, budgets nor evaluations are implemented. Owner choices are binding; numeric defaults, model selection and operational configuration remain proposed or pending. Sources checked on 2026-10-07.
+Status: fixture adapters and the manual-evidence gate are implemented. Live Claude and OpenAI calls are not authorized. Owner choices are binding; the active model and key remain operator configuration. Sources checked on 2026-10-07; request shapes were rechecked on 2026-10-09.
 
 Read with [PRD](PRD.md), [architecture](ARCHITECTURE.md), [technical design](TRD.md), [metrics](METRICS.md), [provider capabilities](PROVIDER_CAPABILITIES.md), and [security/operations](SECURITY_AND_OPERATIONS.md).
 

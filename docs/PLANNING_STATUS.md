@@ -32,7 +32,7 @@ Social-account OAuth, collectors, snapshots, analytics dashboards and AI adapter
 
 ## Next execution
 
-P06 is in progress. The dashboard follows the Fern shell and the Desktop component library by reimplementing those patterns in irl. See [decision 0013](decisions/0013-phase6-visual-reference.md). Live X remains blocked.
+P07 fixture reports are implemented. AI stays off until one operator provider and key are set. See [decision 0014](decisions/0014-phase7-before-live-x.md). The dashboard follows [decision 0013](decisions/0013-phase6-visual-reference.md). Live X remains blocked.
 
 ## Deferred owner inputs
 

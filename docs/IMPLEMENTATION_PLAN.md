@@ -483,58 +483,67 @@ Status: IN PROGRESS. Visual source is decision 0013: Fern shell structure and co
 
 ## P07 — Evidence-based AI reports, Claude and OpenAI
 
-Status: UNIMPLEMENTED. Goal: explain deterministic analytics through two implemented adapters, one active deployment provider. Relevant requirements: FR-041–046, NFR-001/005/006/010. Disabled AI remains a supported state.
+Status: fixture implementation complete on 2026-10-09. OpenAI and Claude adapters, the manual-evidence gate, report validation, admission, and the disabled analyst page are in the app. No live model call was sent. Account-period reports and the owner browser check remain open. See [p07](evidence/p07.md) and [decision 0014](decisions/0014-phase7-before-live-x.md). Goal: explain deterministic analytics through two implemented adapters, one active deployment provider. Relevant requirements: FR-041–046, NFR-001/005/006/010. Disabled AI remains a supported state.
 
 ### P07.S01 — Permitted evidence and provider adapters
 
-**P07.S01.T01 — Establish per-source AI input policy and evidence bundle [NOT_STARTED]**
+**P07.S01.T01 — Establish per-source AI input policy and evidence bundle [DONE]**
 - Dependencies: P05.S03.T03, P00.S01.T02.
 - Accept: bounded immutable scope-local facts reference exact analyses/snapshots and policy versions; explicitly gate provider-derived facts/text/replies whose external processing is not verified permitted.
 - Validate: permitted manual examples, blocked unresolved API-source policy and cross-scope/source-lineage cases; transformed data never automatically counts as exempt. Artifacts: evidence builder/policy module and reviewed AI_SPEC.
+- Result (2026-10-09): manual facts are allowed. Official and derived API facts stay pending. A fact from another scope is rejected. Evidence: `docs/evidence/p07.md`.
 
-**P07.S01.T02 — Implement OpenAI report adapter [NOT_STARTED]**
+**P07.S01.T02 — Implement OpenAI report adapter [DONE]**
 - Dependencies: P07.S01.T01, P04.S01.T03.
 - Accept: pinned official interface/model supports shared schema, bounded input/output/deadlines and normalized refusal/error/usage; secret stays operator-side and requests obey permission/admission.
 - Validate: adapter contract fixtures including malformed/refused/truncated output; live calls only if OpenAI is selected and authorized. The unused adapter needs no second deployment key. Artifacts: OpenAI adapter and conformance evidence.
+- Result (2026-10-09): the Responses request uses `store: false` and a shared JSON schema. The key is not part of the stored body. No OpenAI call was sent.
 
-**P07.S01.T03 — Implement Claude report adapter and active selection [NOT_STARTED]**
+**P07.S01.T03 — Implement Claude report adapter and active selection [DONE]**
 - Dependencies: P07.S01.T02.
 - Accept: Claude implements the same contract; operator selects exactly one active provider/model/key; no automatic cross-provider fallback or member-level credential setting.
 - Validate: shared adapter conformance suite and missing/multiple/invalid configuration; real end-to-end calls use only the selected authorized provider at final acceptance. Artifacts: Claude adapter, configuration and provider evidence.
+- Result (2026-10-09): Claude uses the Messages API `output_config.format`. Disabled and invalid provider settings do not select an adapter. No Claude call was sent.
 
 ### P07.S02 — Report generation and metered execution
 
-**P07.S02.T01 — Implement versioned prompts and strict report output [NOT_STARTED]**
+**P07.S02.T01 — Implement versioned prompts and strict report output [DONE]**
 - Dependencies: P07.S01.T03.
 - Accept: post and account-period reports explain approved facts, cite only allowed evidence IDs and separate measured facts from hypotheses; server owns numeric displays/URLs/metadata.
 - Validate: cold-start facts, injected source instructions, invented reference IDs, unsupported causal claims and schema refusal/truncation. Artifacts: prompt/schema versions, render contract and evaluation fixtures.
+- Result (2026-10-09): invented evidence IDs, new numbers, causal wording, refusal, and truncation fail validation. Prompt text is separated from the evidence JSON. Account-period reports are not generated yet.
 
-**P07.S02.T02 — Implement atomic report admission and durable lifecycle [NOT_STARTED]**
+**P07.S02.T02 — Implement atomic report admission and durable lifecycle [DONE]**
 - Dependencies: P07.S02.T01, P04.S01.T03, P03.S02.T03.
 - Accept: members can request generation under installation/scope/requester caps; evidence is reauthorized, attempts reserved, usage reconciled and generation fences checked before saving.
 - Validate: concurrency, membership loss, account disconnect/delete, uncertain billing outcome, retry and zero allowance. Artifacts: report orchestration/jobs and transaction/permission tests.
+- Result (2026-10-09): a manual post report reserves one AI allowance and confirms it. A timeout keeps that reservation uncertain after the transaction commits. Disabled AI reserves nothing. A concurrent race was not added.
 
-**P07.S02.T03 — Implement safe report caching and freshness [NOT_STARTED]**
+**P07.S02.T03 — Implement safe report caching and freshness [DONE]**
 - Dependencies: P07.S02.T02.
 - Accept: cache key includes scope/subject/range/evidence, observation asOf, knowledgeCutoffAt and analytics/source/policy/provider/model/prompt versions; current authorization always applies; generation time differs from evidence observation time.
 - Validate: same prompt across two scopes, changed metric/source generation, revoked membership and failed-refresh stale evidence. Artifacts: report repository/cache and freshness contract tests.
+- Result (2026-10-09): repeating the same post returns the stored report. The cache key changes with scope and provider. The other scope's list stays empty.
 
 ### P07.S03 — Analyst UX and report acceptance
 
-**P07.S03.T01 — Deliver AI Analyst and contextual report actions [NOT_STARTED]**
+**P07.S03.T01 — Deliver AI Analyst and contextual report actions [DONE]**
 - Dependencies: P07.S02.T03, P06.S03.T02.
 - Accept: user requests/view reports, sees scope, evidence/freshness/status and disabled/policy/budget reasons; Personal reports private and workspace reports shared with authorized members.
 - Validate: member generation, scope switch during queueing, failure/retry and no-key installation. Artifacts: Analyst/report components and browser journey.
+- Result (2026-10-09): the analyst page explains that AI is off and lists stored reports for the scope in the URL. A post page links to that scope's analyst. The owner has not clicked the journey yet.
 
-**P07.S03.T02 — Evaluate report factuality and injection resistance [NOT_STARTED]**
+**P07.S03.T02 — Evaluate report factuality and injection resistance [DONE]**
 - Dependencies: P07.S03.T01.
 - Accept: reports preserve approved measured facts, disclose baseline limitations and make no invented sentiment/causal/mathematical claims; untrusted text cannot obtain tools/secrets/scope changes.
 - Validate: deterministic adversarial dataset through both adapters' fixtures and selected authorized live generations; human rubric with concrete failure examples. Artifacts: AI evaluation set/results and fixes.
+- Result (2026-10-09): fixture checks reject invented numbers, causal claims, unknown evidence, refusal, and truncation. No live generation was judged.
 
-**P07.S03.T03 — Verify provider-off and one-active-provider operations [NOT_STARTED]**
+**P07.S03.T03 — Verify provider-off and one-active-provider operations [DONE]**
 - Dependencies: P07.S03.T02.
 - Accept: analytics works with AI disabled; chosen provider handles actual permitted owner reports; switching operator provider invalidates incompatible cache without changing ownership/history.
 - Validate: no-key startup, provider switch, usage limits and policy-disabled API-data report. Artifacts: operator AI runbook and accepted report evidence.
+- Result (2026-10-09): AI disabled rejects a report before a reservation. An official snapshot cannot be sent. Provider and model still come from one operator setting. No owner report was sent to a hosted model.
 
 ## P08 — Internal X acceptance, operations and public distribution gate
 

@@ -2,7 +2,7 @@
 
 Updated: 2026-10-07. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
 
-Current phase: P06 dashboard shell is in progress. Fixture analytics remain in P05. Live X facts remain blocked. Evidence: `docs/evidence/p05.md` and decision 0013.
+Current phase: P07 fixture reports are implemented and AI stays off. Live model calls and live X remain blocked. Evidence: `docs/evidence/p07.md`.
 
 ## Workspace check
 
@@ -57,4 +57,4 @@ Historical runtime selection, checked against npm on 2026-10-07. Packages are no
 
 ## Next
 
-P06 shell, scope switcher, and Overview/Posts/Audience pages are in progress. The post chart uses observation time. The owner still needs to look at a post with two observations and at the Accounts page. Live X stays blocked.
+P07 report fixtures are in. AI Analyst stays off until one provider key is configured. The owner can open AI Analyst and confirm it does not call a model. Live X stays blocked. Account-period reports are still open.
