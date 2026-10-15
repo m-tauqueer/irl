@@ -2,7 +2,7 @@
 
 Updated: 2026-10-07. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
 
-Current phase: P07 fixture reports are implemented and AI stays off. Live model calls and live X remain blocked. Evidence: `docs/evidence/p07.md`.
+Current phase: P08 operations are recorded. The real X milestone and public distribution stay blocked. Evidence: `docs/evidence/p08.md`.
 
 ## Workspace check
 
@@ -57,4 +57,4 @@ Historical runtime selection, checked against npm on 2026-10-07. Packages are no
 
 ## Next
 
-P07 report fixtures are in. AI Analyst stays off until one provider key is configured. The owner can open AI Analyst and confirm it does not call a model. Live X stays blocked. Account-period reports are still open.
+P08 backup and export are in. The real X connection, a live model key, account-period reports, and full scope deletion are still open. Public distribution is a no-go.

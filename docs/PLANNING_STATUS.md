@@ -32,7 +32,7 @@ Social-account OAuth, collectors, snapshots, analytics dashboards and AI adapter
 
 ## Next execution
 
-P07 fixture reports are implemented. AI stays off until one operator provider and key are set. See [decision 0014](decisions/0014-phase7-before-live-x.md). The dashboard follows [decision 0013](decisions/0013-phase6-visual-reference.md). Live X remains blocked.
+P08 operations are recorded. Real X acceptance and public distribution stay blocked. See [p08](evidence/p08.md). AI stays off until one operator provider and key are set. Live X remains blocked.
 
 ## Deferred owner inputs
 

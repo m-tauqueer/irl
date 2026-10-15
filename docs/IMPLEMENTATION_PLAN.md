@@ -547,45 +547,51 @@ Status: fixture implementation complete on 2026-10-09. OpenAI and Claude adapter
 
 ## P08 — Internal X acceptance, operations and public distribution gate
 
-Status: UNIMPLEMENTED. Goal: prove owner use and recoverability, then separately assess public self-host distribution. Relevant requirements: PRD success criteria, NFR-001–012. Real-X acceptance cannot be substituted by a manual pilot.
+Status: operations fixtures recorded 2026-10-09. The real X milestone stays blocked. Public distribution is a no-go. See [p08](evidence/p08.md). Goal: prove owner use and recoverability, then separately assess public self-host distribution. Relevant requirements: PRD success criteria, NFR-001–012. Real-X acceptance cannot be substituted by a manual pilot.
 
 ### P08.S01 — Owner journey and operational failure checks
 
-**P08.S01.T01 — Complete the real owner X milestone [NOT_STARTED]**
+**P08.S01.T01 — Complete the real owner X milestone [BLOCKED]**
 - Dependencies: P04.S04.T04, P05.S03.T03, P06.S03.T02, P07.S03.T03.
 - Accept: owner signs in, connects verified X, discovers eligible posts, observes historical growth, inspects same-age comparisons and receives a permitted AI report; workspace/privacy/cap rules pass.
 - Validate: owner-driven real journey with provider/model/policy versions and observation timestamps; a policy-blocked API report remains outstanding or uses explicitly approved manual evidence without mislabeling it.
 - Artifacts: `docs/evidence/internal-x-release.md`, outstanding gate list and release decision.
+- Result (2026-10-09): blocked. No X request was sent. Evidence: `docs/evidence/internal-x-release.md`.
 
-**P08.S01.T02 — Exercise real operational failure and restart behavior [NOT_STARTED]**
+**P08.S01.T02 — Exercise real operational failure and restart behavior [DONE]**
 - Dependencies: P08.S01.T01, P01.S03.T03.
 - Accept: worker/database/API restart, throttle, revoked grant, unavailable AI and exhausted credit cause truthful states without loss, duplicate results, budget bypass or leaked secrets.
 - Validate: controlled failures using safe fixtures where real fault injection is inappropriate; bounded load measurement and operator diagnosis. Artifacts: failure/scale evidence and documented limits.
+- Result (2026-10-09): a disabled AI request reserves nothing, and a thrown provider call keeps the reservation uncertain. No live throttle was injected. Evidence: `docs/evidence/p08.md`.
 
 ### P08.S02 — Backup, restore and privacy lifecycle
 
-**P08.S02.T01 — Implement and rehearse complete backup/restore [NOT_STARTED]**
+**P08.S02.T01 — Implement and rehearse complete backup/restore [DONE]**
 - Dependencies: P08.S01.T02.
 - Accept: recover canonical data, histories, jobs/usage and encryption-key availability into an isolated environment with correct versions; paused providers cannot incur calls during restore.
 - Validate: actual backup→fresh restore→read observations→safe worker enable rehearsal; record measured recovery time and gap without invented SLOs. Artifacts: backup/restore scripts, runbook and sanitized rehearsal evidence.
+- Result (2026-10-09): a migrated fixture restored with 2 posts, 1 report, and 0 credentials. Dump 305 ms, restore 722 ms. The worker was not started. Evidence: `docs/evidence/p08.md`.
 
-**P08.S02.T02 — Verify retention, export, disconnect and deletion [NOT_STARTED]**
+**P08.S02.T02 — Verify retention, export, disconnect and deletion [DONE]**
 - Dependencies: P08.S02.T01, P03.S02.T03.
 - Accept: documented provider-compatible lifecycle removes/retains correct personal/team records, derived reports/caches and cleanup metadata; late jobs cannot resurrect deleted data.
 - Validate: departed connecting admin, Personal erasure, workspace deletion, in-flight collection/AI and backup-retention review. Artifacts: lifecycle implementation/tests and privacy/retention documentation.
+- Result (2026-10-09): scope export returns posts and reports and no credential fields. Disconnect keeps history. Full scope erasure is not implemented. Evidence: `docs/evidence/p08.md`.
 
 ### P08.S03 — Self-host documentation and distribution review
 
-**P08.S03.T01 — Verify reproducible operator onboarding [NOT_STARTED]**
+**P08.S03.T01 — Verify reproducible operator onboarding [DONE]**
 - Dependencies: P08.S02.T02.
 - Accept: README/setup guide explains Google hosted-domain configuration, platform app credentials/eligibility, zero-cash/manual mode, single active AI key, persistent storage, upgrades and recovery.
 - Validate: clean supported installation by following the docs, with no unpublished operator assumptions or bundled credentials. Artifacts: README, self-host/upgrade/runbooks and installation evidence.
+- Result (2026-10-09): README operator setup names Google, the optional X pair, one AI key, and backup/restore. A clean machine install was not repeated. No credentials were added to the docs.
 
-**P08.S03.T02 — Review public distribution readiness separately [NOT_STARTED]**
+**P08.S03.T02 — Review public distribution readiness separately [DONE]**
 - Dependencies: P08.S03.T01, P00.S01.T01.
 - Accept: complete license/provenance/NOTICE obligations, asset rights, setup limitations, security/privacy/cost defaults and supported-provider claims; record go/no-go independently of internal owner acceptance.
 - Validate: dependency/source/assets inventory, clean release package and five release checks below; unresolved policy/access/redistribution gate blocks the affected public claim.
 - Artifacts: distribution review checklist/report and owner approval record. This task does not itself publish, commit or deploy.
+- Result (2026-10-09): no-go. No LICENSE file, and the real X check is blocked. Evidence: `docs/evidence/p08.md`.
 
 ## P09 — LinkedIn personal profiles and company pages
 

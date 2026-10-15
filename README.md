@@ -12,6 +12,16 @@ The initial company deployment uses Google Workspace login, private personal sco
 
 The identity/workspace foundation is in `apps/` and `packages/`; current review results and acceptance gates are in [the Phase 2 review](docs/evidence/p02-logic-review.md). It is not a working analytics product and it is not a promise of free external API or inference usage. Live X collection remains blocked.
 
+## Operator setup
+
+Copy `.env.example` to `.env`. Set the database URL, `APP_BASE_URL`, a session secret of at least 32 characters, and a 32-byte `CREDENTIAL_ENCRYPTION_KEY`. Google sign-in needs a client id, secret, and the allowed hosted domains. Use `*` only for local development.
+
+Leave `X_CLIENT_ID` and `X_CLIENT_SECRET` unset until the X console shows a free-credit balance, an expiry that covers the test, and auto-recharge off. Do not buy credits or save a card for this app. `PAID_COLLECTION_ENABLED` stays `false`.
+
+`AI_ENABLED` stays `false` until one provider is chosen: `claude` or `openai`, plus `AI_MODEL` and one `AI_API_KEY`. Do not configure both providers. Analytics pages work while AI is off.
+
+Back up with `scripts/backup.sh` and restore with `scripts/restore.sh` into an empty database. Do not start the worker until paid collection and AI are still off. A database restore does not include the encryption key. Without that key, stored connector secrets cannot be read. Full scope deletion is not implemented; disconnect keeps history and revokes the connector.
+
 ## Origins
 
 The chosen approach selectively adapts audited Postiz integration code into a purpose-built analytics app. The upstream reference is [Postiz](https://github.com/gitroomhq/postiz-app), revision 22c034188092be11576190a05a82563a53efed9a, cloned separately in ../postiz-app.

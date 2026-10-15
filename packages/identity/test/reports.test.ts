@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
 import { ContractError } from "@ca/contracts";
-import { createWorkspace, listScopeReports, requestPostReport, type ReportTransport } from "../src/index.js";
+import { createWorkspace, exportScopeFacts, listScopeReports, requestPostReport, type ReportTransport } from "../src/index.js";
 
 const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://irl:irl_local_test@127.0.0.1:5433/postgres";
 const databaseName = "irl_reports";
@@ -67,5 +67,9 @@ test("reports explain manual facts, refuse official facts, and stay inside one s
   await assert.rejects(() => requestPostReport(pool, { actorUserId: owner, scopeId, postId: postTwo, asOf, knowledgeCutoffAt: asOf, aiEnabled: true, provider: "openai", model: "operator-model", transport: timedOut }), (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR");
   const held = await pool.query("SELECT state FROM budget_reservations WHERE scope_id = $1 AND allowance_type = 'generate_ai' AND state = 'UNCERTAIN'", [scopeId]);
   assert.equal(held.rowCount, 1);
+  const exported = await exportScopeFacts(pool, { actorUserId: owner, scopeId });
+  assert.equal(exported.posts.some((post) => post.postId === postId), true);
+  assert.equal(JSON.stringify(exported).includes("ciphertext"), false);
+  assert.deepEqual(await exportScopeFacts(pool, { actorUserId: owner, scopeId: otherScope }), { posts: [], reports: [] });
   await pool.end();
 });
