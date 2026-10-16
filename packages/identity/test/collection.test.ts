@@ -107,16 +107,15 @@ test("credentials stay encrypted, leased, and fenced", async () => {
     (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
   );
   await pool.query("UPDATE credentials SET refresh_lease_until = clock_timestamp() - interval '1 minute' WHERE id = $1", [replaced.credentialId]);
-  const second = await claimRefreshLease(pool, { credentialId: replaced.credentialId, scopeId, workerId: "worker-b", encryptionKey });
-  assert.equal(second.leaseEpoch, first.leaseEpoch + 1);
+  await assert.rejects(() => claimRefreshLease(pool, { credentialId: replaced.credentialId, scopeId, workerId: "worker-b", encryptionKey }), (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED");
   const stale = await commitRefresh(pool, {
-    credentialId: replaced.credentialId, scopeId, workerId: "worker-a", leaseEpoch: first.leaseEpoch, credentialVersion: first.credentialVersion,
+    credentialId: replaced.credentialId, scopeId, workerId: "worker-b", leaseEpoch: first.leaseEpoch + 1, credentialVersion: first.credentialVersion,
     accountGeneration: first.accountGeneration, outcome: "SUCCEEDED", accessToken: "stale-access", refreshToken: "stale-refresh", encryptionKey, keyId: "local-1",
   });
   assert.equal(stale.applied, false);
   const saved = await commitRefresh(pool, {
-    credentialId: replaced.credentialId, scopeId, workerId: "worker-b", leaseEpoch: second.leaseEpoch, credentialVersion: second.credentialVersion,
-    accountGeneration: second.accountGeneration, outcome: "SUCCEEDED", accessToken: "new-access", refreshToken: "new-refresh", encryptionKey, keyId: "local-1",
+    credentialId: replaced.credentialId, scopeId, workerId: "worker-a", leaseEpoch: first.leaseEpoch, credentialVersion: first.credentialVersion,
+    accountGeneration: first.accountGeneration, outcome: "PERSIST_CAPTURED", accessToken: "new-access", refreshToken: "new-refresh", encryptionKey, keyId: "local-1",
   });
   assert.equal(saved.applied, true);
   const current = await claimRefreshLease(pool, { credentialId: replaced.credentialId, scopeId, workerId: "worker-c", encryptionKey });
@@ -141,8 +140,7 @@ test("credentials stay encrypted, leased, and fenced", async () => {
     credentialId: uncertain.credentialId, scopeId, workerId: "worker-d", leaseEpoch: uncertainLease.leaseEpoch, credentialVersion: uncertainLease.credentialVersion,
     accountGeneration: uncertainLease.accountGeneration, outcome: "UNCERTAIN", encryptionKey, keyId: "local-1",
   });
-  const still = await claimRefreshLease(pool, { credentialId: uncertain.credentialId, scopeId, workerId: "worker-e", encryptionKey });
-  assert.equal(still.refreshToken, "keep-refresh");
+  await assert.rejects(() => claimRefreshLease(pool, { credentialId: uncertain.credentialId, scopeId, workerId: "worker-e", encryptionKey }), (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED");
   const status = await pool.query("SELECT connection_status FROM scope_accounts WHERE id = $1", [uncertainAccount]);
   assert.equal(status.rows[0].connection_status, "REAUTH_REQUIRED");
   const rejectedAccount = await verifiedAccount(pool, scopeId);
@@ -155,8 +153,7 @@ test("credentials stay encrypted, leased, and fenced", async () => {
     credentialId: rejected.credentialId, scopeId, workerId: "worker-r", leaseEpoch: rejectedLease.leaseEpoch, credentialVersion: rejectedLease.credentialVersion,
     accountGeneration: rejectedLease.accountGeneration, outcome: "REJECTED", encryptionKey, keyId: "local-1",
   });
-  const rejectedToken = await claimRefreshLease(pool, { credentialId: rejected.credentialId, scopeId, workerId: "worker-r2", encryptionKey });
-  assert.equal(rejectedToken.refreshToken, "reject-refresh");
+  await assert.rejects(() => claimRefreshLease(pool, { credentialId: rejected.credentialId, scopeId, workerId: "worker-r2", encryptionKey }), (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED");
 
   const postId = randomUUID();
   await pool.query("INSERT INTO posts (id, scope_id, account_id, external_post_id, discovered_at, metadata_source) VALUES ($1, $2, $3, 'post-1', clock_timestamp(), 'OFFICIAL_API')", [postId, scopeId, accountId]);
@@ -269,14 +266,12 @@ test("discovery commits are idempotent and failed collection stores no zeros", a
   );
   assert.throws(() => rejectInvalidAttribution("manual", "OFFICIAL_API"), (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR");
   const original = await pool.query("SELECT id, likes::text AS likes FROM post_snapshots WHERE observation_key = 'obs-1'");
-  const corrected = await appendSnapshotCorrection(pool, {
+  await assert.rejects(() => appendSnapshotCorrection(pool, {
     actorUserId: owner, scopeId, accountId, bindingId: stored.bindingId, postId, supersedesSnapshotId: original.rows[0].id,
     observedAt, collectedAt, observationKey: "obs-1-correction", metrics: [{ name: "likes", availability: "PRESENT", quality: "EXACT", value: "4" }],
-  });
-  const both = await pool.query("SELECT observation_key, likes::text AS likes FROM post_snapshots WHERE post_id = $1 ORDER BY observation_key", [postId]);
-  assert.equal(both.rows.length, 2);
-  assert.equal(both.rows.find((row) => row.observation_key === "obs-1").likes, "0");
-  assert.equal(corrected.snapshotId.length > 0, true);
+  }), (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR");
+  const unchanged = await pool.query("SELECT likes::text AS likes FROM post_snapshots WHERE id = $1", [original.rows[0].id]);
+  assert.equal(unchanged.rows[0].likes, "0");
   await assert.rejects(
     () => commitDiscoveryPage(pool, { actorUserId: member, scopeId, accountId, bindingId: stored.bindingId, generation: 2, pageCursor: "end", nextCursor: "next", posts: [] }),
     (error: unknown) => error instanceof ContractError && error.code === "INSUFFICIENT_ROLE",

@@ -1,7 +1,7 @@
 # Metric Definitions and Analytics Contract
 
-Status: implementation specification draft; algorithms have not been implemented.  
-Baseline date: 2026-10-07. Algorithm version proposed for the initial implementation: analytics-v1.
+Status: mathematical contract with partial implementation; see [review evidence](evidence/p00-p08-logic-review.md).
+Baseline date: 2026-10-07. Initial algorithm: analytics-v1. Current corrected post analytics: analytics-v2; saved v1 reports retain their original output.
 
 This document defines mathematics and eligibility. [TRD](TRD.md) defines storage; [provider capabilities](PROVIDER_CAPABILITIES.md) defines access; [AI specification](AI_SPEC.md) defines permitted explanation. Owner-requested functions beyond this initial contract remain in the future phases of the [implementation plan](IMPLEMENTATION_PLAN.md).
 
@@ -264,3 +264,7 @@ Do not infer sentiment, topics, audience demographics, or causal mechanisms from
 - Negative/zero-start follower growth, and unavailable post-attributed conversion.
 
 Assert the numerical result, availability state, evidence IDs, and eligibility explanations. Tests that only repeat implementation steps do not establish this contract.
+
+## analytics-v2 correction
+
+The 2026-10-09 review fixes effective revision selection, per-metric exactness, source/trust boundaries and large-integer subtraction before computing current velocity. Raw large counters and large aggregate integer results remain decimal strings. Existing saved report outputs are not recomputed. Cohort API integration and complete large-count cohort validation remain open.

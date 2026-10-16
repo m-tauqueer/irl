@@ -1,6 +1,6 @@
 # Technical Requirements Document
 
-Status: detailed implementation contract with P01/P02 foundation code and current review evidence in `evidence/p02-logic-review.md`. Later phase features remain unimplemented.
+Status: implementation contract with partial implementations through P08. See [the existing-phase review](evidence/p00-p08-logic-review.md) for corrections and unmet acceptance.
 Baseline date: 2026-10-07. Project name: irl.
 
 Read [PRD](PRD.md), [architecture](ARCHITECTURE.md), [decisions](decisions/README.md), and [implementation plan](IMPLEMENTATION_PLAN.md) alongside this document. Numeric analytics definitions are authoritative in [METRICS](METRICS.md); provider access claims are authoritative in [provider capabilities](PROVIDER_CAPABILITIES.md).
@@ -354,3 +354,7 @@ Before public distribution: validate the developer-app ownership/use-case model,
 [Decision 0011](decisions/0011-phase2-review-boundaries.md) records the corrected implementation. Browser calls use same-origin `/api/v1/...` transport through Next to `API_INTERNAL_URL`; Google callbacks use `APP_BASE_URL/api/v1/auth/google/callback`. `API_BASE_URL` remains a local/server transport fallback. Login attempts hash state/nonce, encrypt PKCE verifier and optional invitation return path, expire after ten minutes, and are consumed once before token exchange. Google ID tokens require RS256, issuer, audience, subject, issued-at, expiry, nonce, verified email and hosted domain; validate `azp` when present and normalize both documented Google issuer spellings to one principal.
 
 The current command-admission foundation counts active reservation quantities across installation/scope/requester policies, uses separate refresh and AI request counters, and binds idempotency to actor/action. It has no billing-period reset or external dispatch authority. Account cooldowns, provider and AI token/cost/concurrency limits, uncertain dispatch and reconciliation remain P04/P07 work. Until those handlers/gates exist, refresh returns `CAPABILITY_UNAVAILABLE` without reserving or queuing a command.
+
+## Existing-phase review correction (2026-10-09)
+
+Decision 0016 preserves the contracts above. Production rejects wildcard Google login. Unverified X login can be disconnected without claiming a social identity; manual collection remains usable. Expired refresh leases cannot redispatch tokens. Refresh and live AI return unavailable before reservation while durable handlers and complete outbound metering are missing. Manual imports preserve ingestion time; effective revisions use `analytics-v2`. Fixture implementation is not full P03–P08 acceptance.

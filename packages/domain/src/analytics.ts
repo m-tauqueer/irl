@@ -1,5 +1,5 @@
 export const ANALYTICS_SCHEMA = "analytics-facts-v1";
-export const ANALYTICS_ALGORITHM = "analytics-v1";
+export const ANALYTICS_ALGORITHM = "analytics-v2";
 export const MIN_COHORT = 10;
 export const COHORT_LOOKBACK = 100;
 export const COHORT_LIMIT = 30;
@@ -11,6 +11,8 @@ export interface CountPoint {
   observedAt: Date;
   collectedAt: Date;
   value: number | null;
+  exactValue?: string | null;
+  sourceVersion?: string;
   exact: boolean;
   trust: "API_VERIFIED" | "SELF_REPORTED";
   supersedesId?: string | null;
@@ -53,11 +55,11 @@ export function netVelocity(points: CountPoint[]): RateFact {
   const exact = points.filter((point) => point.exact && point.value !== null);
   if (exact.length < 2) return { status: "UNAVAILABLE", value: null, elapsedHours: null, startId: null, endId: null };
   const end = exact.at(-1)!;
-  const start = [...exact].reverse().find((point) => point.observedAt.getTime() < end.observedAt.getTime());
+  const start = [...exact].reverse().find((point) => point.observedAt.getTime() < end.observedAt.getTime() && point.trust === end.trust && point.sourceVersion === end.sourceVersion);
   if (!start || start.value === null || end.value === null) return { status: "UNAVAILABLE", value: null, elapsedHours: null, startId: start?.id ?? null, endId: end.id };
   const elapsedHours = (end.observedAt.getTime() - start.observedAt.getTime()) / HOUR_MS;
   if (elapsedHours <= 0) return { status: "UNAVAILABLE", value: null, elapsedHours: 0, startId: start.id, endId: end.id };
-  const delta = end.value - start.value;
+  const delta = pointDelta(start, end);
   return { status: delta < 0 ? "COUNTER_DECREASE" : "AVAILABLE", value: roundFact(delta / elapsedHours), elapsedHours: roundFact(elapsedHours), startId: start.id, endId: end.id };
 }
 
@@ -65,17 +67,25 @@ export function acceleration(points: CountPoint[]): RateFact {
   const exact = points.filter((point) => point.exact && point.value !== null);
   if (exact.length < 3) return { status: "UNAVAILABLE", value: null, elapsedHours: null, startId: null, endId: null };
   const third = exact.at(-1)!;
-  const second = [...exact].reverse().find((point) => point.observedAt.getTime() < third.observedAt.getTime());
-  const first = second ? [...exact].reverse().find((point) => point.observedAt.getTime() < second.observedAt.getTime()) : undefined;
+  const compatible = exact.filter((point) => point.trust === third.trust && point.sourceVersion === third.sourceVersion);
+  const second = [...compatible].reverse().find((point) => point.observedAt.getTime() < third.observedAt.getTime());
+  const first = second ? [...compatible].reverse().find((point) => point.observedAt.getTime() < second.observedAt.getTime()) : undefined;
   if (!first || !second || first.value === null || second.value === null || third.value === null) return { status: "UNAVAILABLE", value: null, elapsedHours: null, startId: null, endId: null };
   const firstHours = (second.observedAt.getTime() - first.observedAt.getTime()) / HOUR_MS;
   const secondHours = (third.observedAt.getTime() - second.observedAt.getTime()) / HOUR_MS;
   if (firstHours <= 0 || secondHours <= 0) return { status: "UNAVAILABLE", value: null, elapsedHours: null, startId: first.id, endId: third.id };
-  const firstVelocity = (second.value - first.value) / firstHours;
-  const secondVelocity = (third.value - second.value) / secondHours;
-  if (second.value - first.value < 0 || third.value - second.value < 0) return { status: "COUNTER_DECREASE", value: null, elapsedHours: null, startId: first.id, endId: third.id };
+  const firstDelta = pointDelta(first, second);
+  const secondDelta = pointDelta(second, third);
+  const firstVelocity = firstDelta / firstHours;
+  const secondVelocity = secondDelta / secondHours;
+  if (firstDelta < 0 || secondDelta < 0) return { status: "COUNTER_DECREASE", value: null, elapsedHours: null, startId: first.id, endId: third.id };
   const midpointDelta = (firstHours + secondHours) / 2;
   return { status: "AVAILABLE", value: roundFact((secondVelocity - firstVelocity) / midpointDelta), elapsedHours: roundFact(firstHours + secondHours), startId: first.id, endId: third.id };
+}
+
+function pointDelta(start: CountPoint, end: CountPoint): number {
+  if (start.exactValue != null && end.exactValue != null) return Number(BigInt(end.exactValue) - BigInt(start.exactValue));
+  return end.value! - start.value!;
 }
 
 export function ageToleranceMs(ageMs: number): number {

@@ -32,6 +32,7 @@ export interface VersionEnvelope {
 const EXACT_INTEGER = /^-?(?:0|[1-9]\d*)$/;
 
 export function parseMetricValue(input: MetricValue): MetricValue {
+  if (!AVAILABILITY.includes(input.availability) || !QUALITY.includes(input.quality)) throw new SchemaError();
   if (input.unit.trim() === "" || input.metricDefinitionVersion.trim() === "" || input.sourceVersion.trim() === "") {
     throw new SchemaError();
   }
@@ -50,6 +51,7 @@ export function parseMetricValue(input: MetricValue): MetricValue {
   if (input.quality === "EXACT" && !EXACT_INTEGER.test(input.value)) {
     throw new SchemaError();
   }
+  if (input.quality === "EXACT" && input.unit === "count" && (BigInt(input.value) < 0n || BigInt(input.value) > 9223372036854775807n)) throw new SchemaError();
   if (input.quality === "APPROXIMATE" && EXACT_INTEGER.test(input.value)) {
     throw new SchemaError();
   }

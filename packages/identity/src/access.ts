@@ -63,9 +63,9 @@ export async function authorize(client: pg.PoolClient, userId: string, scopeId: 
 
 // Phase 2 command admission only. Provider/token/cost budgets and account
 // cooldowns are separate Phase 4/7 gates; this function authorizes no dispatch.
-export async function admitMeteredAction(pool: pg.Pool, input: { userId: string; scopeId: string; action: "refresh" | "generate_ai"; requestIdentity: string }): Promise<void> {
+export async function admitMeteredAction(pool: pg.Pool, input: { userId: string; scopeId: string; action: "refresh" | "generate_ai"; requestIdentity: string }): Promise<boolean> {
   if (typeof input.requestIdentity !== "string" || !input.requestIdentity.trim() || input.requestIdentity.length > 128) throw new ContractError("VALIDATION_ERROR");
-  await withTransaction(pool, async (client) => {
+  return withTransaction(pool, async (client) => {
     // Serialize the complete installation/scope/requester reservation decision,
     // including idempotency lookup. Never upgrade a shared scope lock to write.
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended('irl.command-admission', 0))");
@@ -75,7 +75,7 @@ export async function admitMeteredAction(pool: pg.Pool, input: { userId: string;
     );
     if (existing.rows[0]) {
       if (existing.rows[0].actor_user_id !== input.userId || existing.rows[0].allowance_type !== input.action || existing.rows[0].state === "RELEASED") throw new ContractError("CONFLICT");
-      return;
+      return false;
     }
     const limits = await client.query<{ scope_id: string | null; user_id: string | null; refresh_request_limit: number; ai_request_limit: number; effective_version: number }>(
       `SELECT scope_id, user_id, refresh_request_limit, ai_request_limit, effective_version FROM usage_policies
@@ -104,6 +104,7 @@ export async function admitMeteredAction(pool: pg.Pool, input: { userId: string;
        VALUES ($1, $2, $3, $4, $5, 1, 'PENDING', $6)`,
       [randomUUID(), input.requestIdentity, input.scopeId, input.userId, input.action, installation.effective_version],
     );
+    return true;
   });
 }
 

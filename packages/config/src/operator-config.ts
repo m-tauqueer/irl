@@ -132,6 +132,7 @@ export function loadOperatorConfig(env: Record<string, string | undefined> = pro
     invalid.push("CREDENTIAL_ENCRYPTION_KEY_ID");
   }
   const domains = parseDomains(env.GOOGLE_ALLOWED_HOSTED_DOMAINS);
+  if (nodeEnv === "production" && domains?.includes("*")) invalid.push("GOOGLE_ALLOWED_HOSTED_DOMAINS");
   if (present(env.GOOGLE_ALLOWED_HOSTED_DOMAINS) && domains === undefined) {
     invalid.push("GOOGLE_ALLOWED_HOSTED_DOMAINS");
   }

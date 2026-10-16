@@ -89,3 +89,7 @@ Required evaluations before AI beta:
 - Disconnect, deletion, retention expiry and policy changes invalidate or remove affected report/evidence data according to the recorded policy.
 
 See [implementation plan](IMPLEMENTATION_PLAN.md) for the dependency on snapshot and deterministic-metrics acceptance. This document authorizes no external API requests, data uploads or paid activation during the documentation phase.
+
+## Current implementation gate (2026-10-09)
+
+Fixture adapters and post-report orchestration exist. Live transport is unavailable before admission until durable token, concurrency and versioned monetary controls satisfy this specification. Setting AI_ENABLED/provider/model/key alone does not activate calls. The Analyst API reports disabled state. Account-period reports, lifecycle fences, full deterministic evidence bundles and live/human acceptance remain open; see [decision 0016](decisions/0016-phase-review-dispatch-gates.md).

@@ -42,8 +42,7 @@ export class AnalyticsController {
   @Get("scopes/:scopeId/reports")
   async reports(@Param("scopeId") id: string, @Req() request: ApiRequest) {
     const pool = this.database.getPool();
-    const config = loadOperatorConfig();
-    return { enabled: config.aiEnabled, reports: await listScopeReports(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id) }) };
+    return { enabled: false, reason: "AI_BUDGET_CONTROLS_PENDING", reports: await listScopeReports(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id) }) };
   }
 
   @Post("scopes/:scopeId/reports")

@@ -1,7 +1,7 @@
 import { apiFetch, type ScopeDetail } from "../../../../../lib/api";
 import { ActionForm } from "../../../../action-form";
 
-interface Point { observedAt: string; likes: string | null; quality: string; availability: string | null }
+interface Point { observedAt: string; likes: string | null; quality: string; availability: string | null; display: string | null }
 
 export default async function PostSeriesPage({ params }: { params: Promise<{ scopeId: string; postId: string }> }) {
   const { scopeId, postId } = await params;
@@ -35,7 +35,7 @@ export default async function PostSeriesPage({ params }: { params: Promise<{ sco
       {placed.length > 1 && <polyline fill="none" stroke="currentColor" strokeWidth="2" points={coordinates} />}
       {placed.map((point) => <circle key={point.label} cx={point.x} cy={point.y} r="3"><title>{point.label}</title></circle>)}
     </svg>}
-    <ol>{points.map((point) => <li key={point.observedAt}>{point.observedAt}: {point.availability === "PRESENT" ? point.likes : "missing"} ({point.quality})</li>)}</ol>
+    <ol>{points.map((point) => <li key={point.observedAt}>{point.observedAt}: {point.availability === "PRESENT" ? point.display ?? point.likes : "missing"} ({point.quality})</li>)}</ol>
     <p>Denominator: {facts?.denominator ?? "impressions"}. Interval hours: {facts?.intervalHours ?? "unavailable"}. Velocity: {facts?.velocityPerHour ?? facts?.velocityStatus ?? "unavailable"}. Engagement rate: {facts?.engagementRate ?? facts?.engagementRateStatus ?? "unavailable"}.</p>
     <p>One observation has a count and no velocity. A missing impressions count is not treated as zero. Score: {facts?.score === null ? "not calculated" : "not calculated"}. Projected reach: {facts?.projection === null ? "not calculated" : "not calculated"}.</p>
     {canEdit && <ActionForm endpoint={`/api/v1/scopes/${scopeId}/posts/${postId}/observations`} label="Add observation">

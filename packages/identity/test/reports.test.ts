@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
 import { ContractError } from "@ca/contracts";
-import { createWorkspace, exportScopeFacts, listScopeReports, requestPostReport, type ReportTransport } from "../src/index.js";
+import { createWorkspace, exportScopeFacts, listScopeReports, liveReportTransport, requestPostReport, type ReportTransport } from "../src/index.js";
 
 const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://irl:irl_local_test@127.0.0.1:5433/postgres";
 const databaseName = "irl_reports";
@@ -41,7 +41,7 @@ test("reports explain manual facts, refuse official facts, and stay inside one s
   );
   const asOf = new Date("2026-10-07T13:00:00.000Z");
   const document = { schemaVersion: "report-output-v1", title: "Likes", summary: "The stored count is 60.", observations: [{ text: "Likes reached 60.", evidenceIds: [`ev-${snapshotId}`] }], hypotheses: [], suggestions: [], limitations: ["This does not establish a cause."] };
-  const transport: ReportTransport = { complete: async (request) => { assert.equal(JSON.stringify(request.body).includes("test-key"), false); return { sent: true, httpStatus: 200, body: { output_text: JSON.stringify(document), usage: { input_tokens: 12, output_tokens: 8 } } }; } };
+  const transport: ReportTransport = { complete: async (request) => { assert.equal(JSON.stringify(request.body).includes("test-key"), false); return { sent: true, httpStatus: 200, body: { status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(document) }] }], usage: { input_tokens: 12, output_tokens: 8 } } }; } };
   await assert.rejects(() => requestPostReport(pool, { actorUserId: owner, scopeId, postId, asOf, knowledgeCutoffAt: asOf, aiEnabled: false, provider: "openai", model: "operator-model", transport }), (error: unknown) => error instanceof ContractError && error.code === "CAPABILITY_UNAVAILABLE");
   const created = await requestPostReport(pool, { actorUserId: owner, scopeId, postId, asOf, knowledgeCutoffAt: asOf, aiEnabled: true, provider: "openai", model: "operator-model", apiKey: "test-key", transport });
   assert.equal(created.cached, false);
@@ -63,8 +63,11 @@ test("reports explain manual facts, refuse official facts, and stay inside one s
      VALUES ($1, $2, $3, $4, $5, $6, 'key-2', '2026-10-07T13:00:00.000Z', '2026-10-07T13:00:00.000Z', 'LIFETIME', 'MANUAL', 'SELF_REPORTED', 'manual', 'observation-manual-stub-v1', 'EXACT', '{"likes":{"availability":"PRESENT","quality":"EXACT","value":"60"}}', 60)`,
     [snapTwo, scopeId, accountId, postTwo, bindingId, runTwo],
   );
-  const timedOut: ReportTransport = { complete: async () => { throw new Error("timeout"); } };
-  await assert.rejects(() => requestPostReport(pool, { actorUserId: owner, scopeId, postId: postTwo, asOf, knowledgeCutoffAt: asOf, aiEnabled: true, provider: "openai", model: "operator-model", transport: timedOut }), (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR");
+  let dispatched = 0;
+  const timedOut: ReportTransport = { complete: async () => { dispatched++; await new Promise((resolve) => setTimeout(resolve, 100)); throw new Error("timeout"); } };
+  const concurrent = await Promise.allSettled([0, 1].map(() => requestPostReport(pool, { actorUserId: owner, scopeId, postId: postTwo, asOf, knowledgeCutoffAt: asOf, aiEnabled: true, provider: "openai", model: "operator-model", transport: timedOut })));
+  assert.equal(dispatched, 1);
+  assert.equal(concurrent.every((result) => result.status === "rejected" && result.reason instanceof ContractError), true);
   const held = await pool.query("SELECT state FROM budget_reservations WHERE scope_id = $1 AND allowance_type = 'generate_ai' AND state = 'UNCERTAIN'", [scopeId]);
   assert.equal(held.rowCount, 1);
   const exported = await exportScopeFacts(pool, { actorUserId: owner, scopeId });
@@ -72,4 +75,8 @@ test("reports explain manual facts, refuse official facts, and stay inside one s
   assert.equal(JSON.stringify(exported).includes("ciphertext"), false);
   assert.deepEqual(await exportScopeFacts(pool, { actorUserId: owner, scopeId: otherScope }), { posts: [], reports: [] });
   await pool.end();
+});
+
+ test("live report transport stays unavailable without monetary and token admission", () => {
+  assert.throws(() => liveReportTransport(), (error: unknown) => error instanceof ContractError && error.code === "CAPABILITY_UNAVAILABLE");
 });

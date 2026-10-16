@@ -39,3 +39,9 @@ test("provider failures stay classified and never request a zero snapshot", () =
   assert.equal(classifyProviderFailure({ status: 404 }).deletionState, "DELETED");
   assert.equal(classifyProviderFailure({ status: 422 }).kind, "UNSUPPORTED");
 });
+
+test("manual count validation rejects negative and out-of-storage-range exact counters", () => {
+  for (const value of ["-1", "9223372036854775808"]) {
+    assert.throws(() => metricColumns([{ name: "likes", availability: "PRESENT", quality: "EXACT", value }], "manual", "post"));
+  }
+});

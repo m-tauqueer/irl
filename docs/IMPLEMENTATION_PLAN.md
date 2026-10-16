@@ -4,6 +4,10 @@ Status: implementation started 2026-10-07. P00 evidence tasks are in progress. R
 
 Planning date: 2026-10-07. Accepted owner decisions are recorded in [PRD.md](PRD.md) and [decisions/README.md](decisions/README.md). Technical contracts live in [TRD.md](TRD.md), [ARCHITECTURE.md](ARCHITECTURE.md), [METRICS.md](METRICS.md), [PROVIDER_CAPABILITIES.md](PROVIDER_CAPABILITIES.md), [AI_SPEC.md](AI_SPEC.md), and [POSTIZ_AUDIT.md](POSTIZ_AUDIT.md).
 
+## Review status correction — 2026-10-09
+
+[Existing-phase review](evidence/p00-p08-logic-review.md) supersedes earlier DONE claims where full task acceptance was not demonstrated. Historical Result paragraphs describe what was tested on their dates; they do not close outstanding requirements. P06 screen code exists, but its task acceptance has not been recorded. Live X, live AI and public distribution remain blocked. This review opens no new phase.
+
 ## 1. Execution rules
 
 - Begin implementation when the owner requests it. Within the authorized scope, proceed through unblocked tasks without requiring a new approval for every phase. Keep each task reviewable and report actual validation, unresolved concerns and document changes at handoff. No commit without explicit owner instruction.
@@ -138,7 +142,7 @@ Status: ACCEPTED LOCALLY, waiting on the owner manual check. P01.S01 through P01
 
 ## P02 — Company identity, Personal scope and workspaces
 
-Status: DONE for fixture and browser acceptance. On 2026-10-07 the full local suite and the two-user browser journey passed. Live Google sign-in remains an operator gate because the client id is still a placeholder; that gate does not block P03. See `docs/evidence/p02-logic-review.md` and decision 0011. Goal: establish correct identity and isolation before collecting anyone's data. Relevant requirements: FR-001–007/010/015/023, NFR-001/005/006.
+Status: DONE for fixture and browser acceptance. On 2026-10-07 the full local suite and the two-user browser journey passed. Live Google sign-in remains an operator acceptance gate in the recorded evidence; that gate does not block P03. See `docs/evidence/p02-logic-review.md` and decision 0011. Goal: establish correct identity and isolation before collecting anyone's data. Relevant requirements: FR-001–007/010/015/023, NFR-001/005/006.
 
 ### P02.S01 — Company sign-in and session lifecycle
 
@@ -220,7 +224,7 @@ Status: DONE for fixture and browser acceptance. On 2026-10-07 the full local su
 
 ## P03 — Account ownership, OAuth and collector contracts
 
-Status: DONE for fixture implementation on 2026-10-08. Live provider exchange and live X remain operator gates. Browser confirmation of the accounts page is an owner check. Goal: secure reusable collection seams, not a publishing integration. Relevant requirements: FR-008–015/017/019–021/022A, NFR-001/003/006/009.
+Status: partial implementation with corrected OAuth/refresh behavior and outstanding security/upgrade acceptance. Live provider exchange and live X remain operator gates. Browser confirmation of the accounts page is an owner check. Goal: secure reusable collection seams, not a publishing integration. Relevant requirements: FR-008–015/017/019–021/022A, NFR-001/003/006/009.
 
 ### P03.S01 — Account model and authorization transaction
 
@@ -242,7 +246,7 @@ Status: DONE for fixture implementation on 2026-10-08. Live provider exchange an
 - Validate: actor/session swap, removed admin, simultaneous callbacks and reconnect to another profile. Artifacts: callback orchestration and provider-neutral contract tests.
 - Result (2026-10-07): the orchestration consumes one attempt, rechecks the actor and role, and refuses a different profile on a frozen account. The HTTP callback returns CAPABILITY_UNAVAILABLE because no provider exchange is registered. Evidence: `docs/evidence/p03-s01.md`.
 
-**P03.S01.T04 — Implement reviewed stub-to-official upgrade [DONE]**
+**P03.S01.T04 — Implement reviewed stub-to-official upgrade [IN_PROGRESS]**
 - Dependencies: P03.S01.T03.
 - Accept: transaction verifies profile claim/post authorship and preserves manual lineage; same-scope duplicates require explicit review; foreign ownership returns generic conflict.
 - Validate: invalid declared author, competing verified claim, same-scope duplicate, rollback and accepted matching-post import. Artifacts: upgrade/reconciliation workflow and auditable identity evidence.
@@ -250,7 +254,7 @@ Status: DONE for fixture implementation on 2026-10-08. Live provider exchange an
 
 ### P03.S02 — Credential refresh and connector lifecycle
 
-**P03.S02.T01 — Implement encrypted credential bindings [DONE]**
+**P03.S02.T01 — Implement encrypted credential bindings [IN_PROGRESS]**
 - Dependencies: P03.S01.T03, P01.S01.T02.
 - Accept: versioned bindings encrypt secrets, require production key, restrict decryption to trusted collectors and store granting actor independently of scope ownership.
 - Validate: wrong/tampered key, secret redaction, version read and user deletion without team-credential cascade. Artifacts: credential vault/binding module and crypto tests.
@@ -288,7 +292,7 @@ Status: DONE for fixture implementation on 2026-10-08. Live provider exchange an
 - Validate: missing vs zero, approximate counts, partial responses, correction and timestamp cases. Artifacts: ingestion mappers/contracts and validation suite.
 - Result (2026-10-08): exact zero stays zero, missing stays null, and `1.2K` stays a display. A correction appends a snapshot and leaves the original counter. A manual writer cannot claim official provenance. Evidence: `docs/evidence/p03-s03.md`.
 
-**P03.S03.T03 — Implement idempotent persistence and discovery checkpoints [DONE]**
+**P03.S03.T03 — Implement idempotent persistence and discovery checkpoints [IN_PROGRESS]**
 - Dependencies: P03.S03.T02, P01.S02.T03.
 - Accept: canonical posts/observations and checkpoints commit consistently; retry cannot duplicate effective observations or skip uncommitted discovery pages.
 - Validate: fail between page fetch/write/checkpoint, replay batches, duplicate source keys and out-of-order provider results. Artifacts: ingestion transactions and PostgreSQL replay tests.
@@ -302,23 +306,23 @@ Status: DONE for fixture implementation on 2026-10-08. Live provider exchange an
 
 ## P04 — X collection, snapshots, budgets and first growth chart
 
-Status: fixture and manual route done on 2026-10-08. Live X activation, real discovery, and repeated real collection stay blocked on P00.S02.T02. Goal: deliver real X time-series when permitted and a permanent honest manual route. Relevant requirements: FR-016–026/035–037, NFR-003/005. Manual tasks deliberately do not depend on the real-X gate.
+Status: partial fixture/manual implementation; complete metering, scheduling and import acceptance remains open. Live X activation, real discovery, and repeated real collection stay blocked on P00.S02.T02. Goal: deliver real X time-series when permitted and a permanent honest manual route. Relevant requirements: FR-016–026/035–037, NFR-003/005. Manual tasks deliberately do not depend on the real-X gate.
 
 ### P04.S01 — Cost admission and manual refresh
 
-**P04.S01.T01 — Implement atomic shared reservations and usage ledger [DONE]**
+**P04.S01.T01 — Implement atomic shared reservations and usage ledger [IN_PROGRESS]**
 - Dependencies: P02.S03.T03, P01.S02.T03, P03.S03.T01.
 - Accept: before every outbound attempt, including retries, reserve installation, scope, and requester allowance and enforce account cooldown/concurrency plus provider allowance in that same admission; zero/unset paid allowance blocks paid calls; uncertain dispatch stays reserved until reconciliation; report external vs estimated usage separately.
 - Validate: concurrent requests, nested caps, rollback and provider price/capability changes with real PostgreSQL fixtures. Artifacts: budget domain/ledger and admission race tests.
 - Result (2026-10-08): one request identity reserves once. Paid calls are blocked while paid collection is off. Uncertain usage stays reserved, then confirms once. Evidence: `docs/evidence/p04-s01.md`.
 
-**P04.S01.T02 — Admit/coalesce user refresh requests [DONE]**
+**P04.S01.T02 — Admit/coalesce user refresh requests [IN_PROGRESS]**
 - Dependencies: P04.S01.T01, P03.S03.T04, P01.S02.T01.
 - Accept: Personal owners and workspace members may request refresh under shared limits; identical in-flight work coalesces, unauthorized connector changes remain denied.
 - Validate: two members/tabs, stale membership, replay operation and zero allowance without external calls. Artifacts: refresh endpoints/job acknowledgments and admission integration checks.
 - Result (2026-10-08): a second request for the same identity coalesces. The admission result says it was not dispatched. Zero allowance creates no reservation. Evidence: `docs/evidence/p04-s01.md`.
 
-**P04.S01.T03 — Reconcile retry, credit expiry and uncertain requests [DONE]**
+**P04.S01.T03 — Reconcile retry, credit expiry and uncertain requests [IN_PROGRESS]**
 - Dependencies: P04.S01.T02.
 - Accept: usage reconciliation handles known success/failure and uncertain remote outcomes conservatively; retries receive admission; expiry/exhaustion stops automation without auto-recharge or collector substitution.
 - Validate: timeout after dispatch, retry-after, expired allowance and multiple worker races; no double release of reservations. Artifacts: reconciliation/recovery policy and budget evidence.
@@ -346,13 +350,13 @@ Status: fixture and manual route done on 2026-10-08. Live X activation, real dis
 
 ### P04.S03 — Durable collection and observation lifecycle
 
-**P04.S03.T01 — Implement bounded age-aware polling schedule [DONE]**
+**P04.S03.T01 — Implement bounded age-aware polling schedule [IN_PROGRESS]**
 - Dependencies: P03.S03.T04, P01.S02.T01, P04.S01.T03.
 - Accept: configured every-few-hours cadence prioritizes eligible post ages, bounds old-post work and avoids overlapping collection; restart retains next work and cutoff.
 - Validate: clock-controlled jobs, two schedulers, missed run, old posts and disabled source using fixtures. Artifacts: scheduler policy and queue integration tests.
 - Result (2026-10-08): younger posts are chosen first. In-flight posts and posts older than the age bound are skipped. A second scheduler does not start during the cadence. Evidence: `docs/evidence/p04-s03.md`.
 
-**P04.S03.T02 — Persist post/account snapshots and run health [DONE]**
+**P04.S03.T02 — Persist post/account snapshots and run health [IN_PROGRESS]**
 - Dependencies: P04.S03.T01, P03.S03.T03.
 - Accept: observations append with real time; partial/failure/correction states remain truthful; follower snapshots are separate, freshness distinguishes attempts from success, and private-field age limits do not stop otherwise available public counters.
 - Validate: repeated runs, field-specific age boundary, timeout/partial responses, clock ordering and worker crash tests; live observations remain gated. Artifacts: snapshot collection domain and run/status APIs.
@@ -366,7 +370,7 @@ Status: fixture and manual route done on 2026-10-08. Live X activation, real dis
 - Validate: member denial, foreign account/scope, invalid time/count, cutoff and handle-squatting cases. Artifacts: manual domain/endpoints and basic entry UI.
 - Result (2026-10-08): members cannot create posts. A manual post does not create a verified profile. The accounts page can add a manual post. Evidence: `docs/evidence/p04-s04.md`.
 
-**P04.S04.T02 — Implement import preview and idempotent commit [DONE]**
+**P04.S04.T02 — Implement import preview and idempotent commit [IN_PROGRESS]**
 - Dependencies: P04.S04.T01, P03.S03.T03.
 - Accept: bounded versioned imports preview errors/source identity and commit valid approved rows atomically or with explicitly reviewed partial semantics; re-import preserves uniqueness and source lineage.
 - Validate: mixed valid/invalid rows, duplicates, missing/approximate values, import replay and cross-scope IDs. Artifacts: import parser/preview/commit flow and fixtures.
@@ -388,7 +392,7 @@ P04 manual-pilot acceptance can be handed off through S04 while official S01/S02
 
 ## P05 — Deterministic analytics and historical comparison
 
-Status: fixture logic accepted on 2026-10-08 after a formula review. Phases after P05 stay `NOT_STARTED`. Live X facts remain blocked. Indexed query plans were not measured. Goal: produce explainable, age-aligned facts before adding AI. Relevant requirements: FR-027–034, NFR-010/012.
+Status: partial fixture implementation, corrected during the 2026-10-09 review. Later phase code exists, but acceptance gaps remain. Live X facts remain blocked. Indexed query plans were not measured. Goal: produce explainable, age-aligned facts before adding AI. Relevant requirements: FR-027–034, NFR-010/012.
 
 ### P05.S01 — Mathematical contracts
 
@@ -402,7 +406,7 @@ Status: fixture logic accepted on 2026-10-08 after a formula review. Phases afte
 - Accept: consecutive valid intervals produce versioned rates/acceleration with interval metadata; gaps and corrections follow documented exclusions rather than smoothing into invented facts.
 - Validate: 100→250 over 2.5h gives 60/hour; unequal adjacent interval and counter-correction fixtures. Artifacts: rate evidence types and deterministic fixtures.
 
-**P05.S01.T03 — Build eligible same-age benchmark cohorts [DONE]**
+**P05.S01.T03 — Build eligible same-age benchmark cohorts [IN_PROGRESS]**
 - Dependencies: P05.S01.T02, P03.S03.T03.
 - Accept: choose same account/post kind/metric semantics, measured exact data and comparable ages; pin observation asOf and ingestion knowledgeCutoffAt so replay excludes later-learned backdated imports; use METRICS defaults without interpolation v1.
 - Validate: older lifetime count, future data, later backdated imports, original-report replay, incompatible source, insufficient coverage and small cohorts. Artifacts: cohort selection/query module and eligibility evidence.
@@ -414,7 +418,7 @@ Status: fixture logic accepted on 2026-10-08 after a formula review. Phases afte
 - Accept: report eligible sample count, tie/zero-baseline handling, reference age and formula version; below the required minimum, return building-baseline rather than a number.
 - Validate: sorted/tied cohort, zero median, min-sample boundary and held-out current post. Artifacts: comparison calculators and explainability records.
 
-**P05.S02.T02 — Implement scoped overview and follower aggregates [DONE]**
+**P05.S02.T02 — Implement scoped overview and follower aggregates [IN_PROGRESS]**
 - Dependencies: P05.S02.T01.
 - Accept: aggregate bounded windows without double-counting snapshots/posts; follower change is observational and missing values are not zeros or causal conversion.
 - Validate: irregular account snapshots, duplicate runs, partial metric coverage and two-scope fixtures. Artifacts: overview/audience aggregation modules and tests.
@@ -426,12 +430,12 @@ Status: fixture logic accepted on 2026-10-08 after a formula review. Phases afte
 
 ### P05.S03 — Analytics APIs and verification
 
-**P05.S03.T01 — Expose bounded scoped analytics endpoints [DONE]**
+**P05.S03.T01 — Expose bounded scoped analytics endpoints [IN_PROGRESS]**
 - Dependencies: P05.S02.T03, P02.S03.T01.
 - Accept: overview/post/audience responses expose approved facts and explanations with pagination/range constraints and explicit insufficient-data states.
 - Validate: forged scope/subject, excessive range, null values and measured indexed query plans. Artifacts: scoped analytics controllers/DTOs and API integration checks.
 
-**P05.S03.T02 — Compare implementation against a reference dataset [DONE]**
+**P05.S03.T02 — Compare implementation against a reference dataset [IN_PROGRESS]**
 - Dependencies: P05.S03.T01.
 - Accept: all displayed core facts match hand/reference calculations for irregular/exact/missing/corrected/cohort fixtures; no 0–100 score or reach projection appears.
 - Validate: golden deterministic dataset through database→analytics→API with recorded expected values. Artifacts: analytics acceptance evidence and regression fixtures.
@@ -447,24 +451,24 @@ Status: IN PROGRESS. Visual source is decision 0013: Fern shell structure and co
 
 ### P06.S01 — Design foundations and navigation
 
-**P06.S01.T01 — Establish licensed UI tokens and primitives [NOT_STARTED]**
+**P06.S01.T01 — Establish licensed UI tokens and primitives [IN_PROGRESS]**
 - Dependencies: P05.S03.T03, P00.S01.T01.
 - Accept: coherent cards/buttons/inputs/states, light/dark tokens, accessible focus and licensed fonts/icons; reused components retain provenance and do not duplicate incompatible systems.
 - Validate: primitive/theme gallery and asset/license inventory; keyboard and contrast checks. Artifacts: shared UI foundations, design reference notes and asset provenance.
 
-**P06.S01.T02 — Build the analytics shell and scope navigation [NOT_STARTED]**
+**P06.S01.T02 — Build the analytics shell and scope navigation [IN_PROGRESS]**
 - Dependencies: P06.S01.T01, P02.S03.T04.
 - Accept: Overview/Posts/Audience/AI Analyst/Accounts navigation with secondary Settings, permanently visible scope, correct per-scope routes and mobile navigation.
 - Validate: Personal/two-workspace, Back/Forward, refresh and two-tab journeys at narrow/tablet/desktop sizes. Artifacts: app shell/navigation and browser evidence.
 
 ### P06.S02 — Core analytics screens
 
-**P06.S02.T01 — Deliver Overview and post exploration [NOT_STARTED]**
+**P06.S02.T01 — Deliver Overview and post exploration [IN_PROGRESS]**
 - Dependencies: P06.S01.T02, P05.S03.T01.
 - Accept: bounded account/range filters, recent posts, growth detail, truthful timestamp charts, comparisons/cohort explanations, metric availability and collection health.
 - Validate: seeded normal/empty/stale/cold-start/approximate/correction datasets; chart tooltips show actual observation times. Artifacts: Overview/Posts screens and selected browser checks.
 
-**P06.S02.T02 — Deliver Audience, Accounts and Settings [NOT_STARTED]**
+**P06.S02.T02 — Deliver Audience, Accounts and Settings [IN_PROGRESS]**
 - Dependencies: P06.S02.T01, P03.S02.T04, P04.S01.T02.
 - Accept: follower history/capabilities, safe account health, manual ingestion, permission-aware connector settings and member refresh actions reflect API truth; no unavailable demographics invented.
 - Validate: OWNER/ADMIN/MEMBER/Personal journeys, quota denials, reconnect-required and source-disabled screens. Artifacts: audience/account/settings screens and role/state evidence.
@@ -483,11 +487,11 @@ Status: IN PROGRESS. Visual source is decision 0013: Fern shell structure and co
 
 ## P07 — Evidence-based AI reports, Claude and OpenAI
 
-Status: fixture implementation complete on 2026-10-09. OpenAI and Claude adapters, the manual-evidence gate, report validation, admission, and the disabled analyst page are in the app. No live model call was sent. Account-period reports and the owner browser check remain open. See [p07](evidence/p07.md) and [decision 0014](decisions/0014-phase7-before-live-x.md). Goal: explain deterministic analytics through two implemented adapters, one active deployment provider. Relevant requirements: FR-041–046, NFR-001/005/006/010. Disabled AI remains a supported state.
+Status: partial fixture implementation; durable lifecycle and monetary/token/concurrency admission remain open. Live dispatch is blocked in code. OpenAI and Claude adapters, the manual-evidence gate, report validation, admission, and the disabled analyst page are in the app. No live model call was sent. Account-period reports and the owner browser check remain open. See [p07](evidence/p07.md) and [decision 0014](decisions/0014-phase7-before-live-x.md). Goal: explain deterministic analytics through two implemented adapters, one active deployment provider. Relevant requirements: FR-041–046, NFR-001/005/006/010. Disabled AI remains a supported state.
 
 ### P07.S01 — Permitted evidence and provider adapters
 
-**P07.S01.T01 — Establish per-source AI input policy and evidence bundle [DONE]**
+**P07.S01.T01 — Establish per-source AI input policy and evidence bundle [IN_PROGRESS]**
 - Dependencies: P05.S03.T03, P00.S01.T02.
 - Accept: bounded immutable scope-local facts reference exact analyses/snapshots and policy versions; explicitly gate provider-derived facts/text/replies whose external processing is not verified permitted.
 - Validate: permitted manual examples, blocked unresolved API-source policy and cross-scope/source-lineage cases; transformed data never automatically counts as exempt. Artifacts: evidence builder/policy module and reviewed AI_SPEC.
@@ -507,19 +511,19 @@ Status: fixture implementation complete on 2026-10-09. OpenAI and Claude adapter
 
 ### P07.S02 — Report generation and metered execution
 
-**P07.S02.T01 — Implement versioned prompts and strict report output [DONE]**
+**P07.S02.T01 — Implement versioned prompts and strict report output [IN_PROGRESS]**
 - Dependencies: P07.S01.T03.
 - Accept: post and account-period reports explain approved facts, cite only allowed evidence IDs and separate measured facts from hypotheses; server owns numeric displays/URLs/metadata.
 - Validate: cold-start facts, injected source instructions, invented reference IDs, unsupported causal claims and schema refusal/truncation. Artifacts: prompt/schema versions, render contract and evaluation fixtures.
 - Result (2026-10-09): invented evidence IDs, new numbers, causal wording, refusal, and truncation fail validation. Prompt text is separated from the evidence JSON. Account-period reports are not generated yet.
 
-**P07.S02.T02 — Implement atomic report admission and durable lifecycle [DONE]**
+**P07.S02.T02 — Implement atomic report admission and durable lifecycle [IN_PROGRESS]**
 - Dependencies: P07.S02.T01, P04.S01.T03, P03.S02.T03.
 - Accept: members can request generation under installation/scope/requester caps; evidence is reauthorized, attempts reserved, usage reconciled and generation fences checked before saving.
 - Validate: concurrency, membership loss, account disconnect/delete, uncertain billing outcome, retry and zero allowance. Artifacts: report orchestration/jobs and transaction/permission tests.
 - Result (2026-10-09): a manual post report reserves one AI allowance and confirms it. A timeout keeps that reservation uncertain after the transaction commits. Disabled AI reserves nothing. A concurrent race was not added.
 
-**P07.S02.T03 — Implement safe report caching and freshness [DONE]**
+**P07.S02.T03 — Implement safe report caching and freshness [IN_PROGRESS]**
 - Dependencies: P07.S02.T02.
 - Accept: cache key includes scope/subject/range/evidence, observation asOf, knowledgeCutoffAt and analytics/source/policy/provider/model/prompt versions; current authorization always applies; generation time differs from evidence observation time.
 - Validate: same prompt across two scopes, changed metric/source generation, revoked membership and failed-refresh stale evidence. Artifacts: report repository/cache and freshness contract tests.
@@ -527,19 +531,19 @@ Status: fixture implementation complete on 2026-10-09. OpenAI and Claude adapter
 
 ### P07.S03 — Analyst UX and report acceptance
 
-**P07.S03.T01 — Deliver AI Analyst and contextual report actions [DONE]**
+**P07.S03.T01 — Deliver AI Analyst and contextual report actions [IN_PROGRESS]**
 - Dependencies: P07.S02.T03, P06.S03.T02.
 - Accept: user requests/view reports, sees scope, evidence/freshness/status and disabled/policy/budget reasons; Personal reports private and workspace reports shared with authorized members.
 - Validate: member generation, scope switch during queueing, failure/retry and no-key installation. Artifacts: Analyst/report components and browser journey.
 - Result (2026-10-09): the analyst page explains that AI is off and lists stored reports for the scope in the URL. A post page links to that scope's analyst. The owner has not clicked the journey yet.
 
-**P07.S03.T02 — Evaluate report factuality and injection resistance [DONE]**
+**P07.S03.T02 — Evaluate report factuality and injection resistance [IN_PROGRESS]**
 - Dependencies: P07.S03.T01.
 - Accept: reports preserve approved measured facts, disclose baseline limitations and make no invented sentiment/causal/mathematical claims; untrusted text cannot obtain tools/secrets/scope changes.
 - Validate: deterministic adversarial dataset through both adapters' fixtures and selected authorized live generations; human rubric with concrete failure examples. Artifacts: AI evaluation set/results and fixes.
 - Result (2026-10-09): fixture checks reject invented numbers, causal claims, unknown evidence, refusal, and truncation. No live generation was judged.
 
-**P07.S03.T03 — Verify provider-off and one-active-provider operations [DONE]**
+**P07.S03.T03 — Verify provider-off and one-active-provider operations [IN_PROGRESS]**
 - Dependencies: P07.S03.T02.
 - Accept: analytics works with AI disabled; chosen provider handles actual permitted owner reports; switching operator provider invalidates incompatible cache without changing ownership/history.
 - Validate: no-key startup, provider switch, usage limits and policy-disabled API-data report. Artifacts: operator AI runbook and accepted report evidence.
@@ -558,7 +562,7 @@ Status: operations fixtures recorded 2026-10-09. The real X milestone stays bloc
 - Artifacts: `docs/evidence/internal-x-release.md`, outstanding gate list and release decision.
 - Result (2026-10-09): blocked. No X request was sent. Evidence: `docs/evidence/internal-x-release.md`.
 
-**P08.S01.T02 — Exercise real operational failure and restart behavior [DONE]**
+**P08.S01.T02 — Exercise real operational failure and restart behavior [IN_PROGRESS]**
 - Dependencies: P08.S01.T01, P01.S03.T03.
 - Accept: worker/database/API restart, throttle, revoked grant, unavailable AI and exhausted credit cause truthful states without loss, duplicate results, budget bypass or leaked secrets.
 - Validate: controlled failures using safe fixtures where real fault injection is inappropriate; bounded load measurement and operator diagnosis. Artifacts: failure/scale evidence and documented limits.
@@ -566,13 +570,13 @@ Status: operations fixtures recorded 2026-10-09. The real X milestone stays bloc
 
 ### P08.S02 — Backup, restore and privacy lifecycle
 
-**P08.S02.T01 — Implement and rehearse complete backup/restore [DONE]**
+**P08.S02.T01 — Implement and rehearse complete backup/restore [IN_PROGRESS]**
 - Dependencies: P08.S01.T02.
 - Accept: recover canonical data, histories, jobs/usage and encryption-key availability into an isolated environment with correct versions; paused providers cannot incur calls during restore.
 - Validate: actual backup→fresh restore→read observations→safe worker enable rehearsal; record measured recovery time and gap without invented SLOs. Artifacts: backup/restore scripts, runbook and sanitized rehearsal evidence.
 - Result (2026-10-09): a migrated fixture restored with 2 posts, 1 report, and 0 credentials. Dump 305 ms, restore 722 ms. The worker was not started. Evidence: `docs/evidence/p08.md`.
 
-**P08.S02.T02 — Verify retention, export, disconnect and deletion [DONE]**
+**P08.S02.T02 — Verify retention, export, disconnect and deletion [IN_PROGRESS]**
 - Dependencies: P08.S02.T01, P03.S02.T03.
 - Accept: documented provider-compatible lifecycle removes/retains correct personal/team records, derived reports/caches and cleanup metadata; late jobs cannot resurrect deleted data.
 - Validate: departed connecting admin, Personal erasure, workspace deletion, in-flight collection/AI and backup-retention review. Artifacts: lifecycle implementation/tests and privacy/retention documentation.
@@ -580,7 +584,7 @@ Status: operations fixtures recorded 2026-10-09. The real X milestone stays bloc
 
 ### P08.S03 — Self-host documentation and distribution review
 
-**P08.S03.T01 — Verify reproducible operator onboarding [DONE]**
+**P08.S03.T01 — Verify reproducible operator onboarding [IN_PROGRESS]**
 - Dependencies: P08.S02.T02.
 - Accept: README/setup guide explains Google hosted-domain configuration, platform app credentials/eligibility, zero-cash/manual mode, single active AI key, persistent storage, upgrades and recovery.
 - Validate: clean supported installation by following the docs, with no unpublished operator assumptions or bundled credentials. Artifacts: README, self-host/upgrade/runbooks and installation evidence.

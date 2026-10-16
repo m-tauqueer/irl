@@ -65,10 +65,14 @@ test("collection admission reserves once, blocks paid calls, and reconciles with
   const empty = await pool.query("SELECT count(*)::int AS count FROM budget_reservations");
   assert.equal(empty.rows[0].count, 0);
   const first = await admitCollectionAttempt(pool, { actorUserId: member, scopeId, accountId, requestIdentity: "refresh-1", estimatedUsage: 1n, paid: false, paidCollectionEnabled: false });
-  const second = await admitCollectionAttempt(pool, { actorUserId: member, scopeId, accountId, requestIdentity: "refresh-1", estimatedUsage: 5n, paid: false, paidCollectionEnabled: false });
+  const second = await admitCollectionAttempt(pool, { actorUserId: member, scopeId, accountId, requestIdentity: "refresh-1", estimatedUsage: 1n, paid: false, paidCollectionEnabled: false });
   assert.equal(second.coalesced, true);
   assert.equal(second.reservationId, first.reservationId);
   assert.equal(first.dispatched, false);
+  for (const change of [{ actorUserId: owner }, { estimatedUsage: 5n }, { accountId: await account(pool, scopeId) }]) {
+    await assert.rejects(() => admitCollectionAttempt(pool, { actorUserId: member, scopeId, accountId, requestIdentity: "refresh-1", estimatedUsage: 1n, paid: false, paidCollectionEnabled: false, ...change }), (error: unknown) => error instanceof ContractError && error.code === "CONFLICT");
+  }
+
   const stored = await pool.query("SELECT reserved_quantity::text AS quantity, estimate_version FROM budget_reservations WHERE id = $1", [first.reservationId]);
   assert.equal(stored.rows[0].quantity, "1");
   await assert.rejects(

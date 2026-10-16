@@ -18,7 +18,7 @@ export interface NormalizedMetric {
 }
 
 export function normalizeMetric(metric: MetricDraft, writer: "official" | "manual"): NormalizedMetric {
-  if (writer === "manual" && metric.availability === "PRESENT" && metric.quality === "INVALID") throw new SchemaError();
+  if (writer === "manual" && metric.quality === "INVALID") throw new SchemaError();
   const parsed = parseMetricValue({
     availability: metric.availability,
     quality: metric.quality,

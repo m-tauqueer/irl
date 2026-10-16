@@ -1,6 +1,6 @@
 # Provider capabilities and collection policy
 
-Status: P00.S01.T02 refresh accepted 2026-10-07. No connector has been implemented or authenticated-tested. Owner decisions are binding; configuration defaults and acceptance checks below are proposed implementation details. Evidence: [p00-s01-t02-provider-refresh.md](evidence/p00-s01-t02-provider-refresh.md). Authenticated access remains unverified.
+Status: P00.S01.T02 refresh accepted 2026-10-07. Fixture collector foundations and an X login-only exchange exist; no live read capability is authenticated-verified. Owner decisions are binding; configuration defaults and acceptance checks below are proposed implementation details. Evidence: [p00-s01-t02-provider-refresh.md](evidence/p00-s01-t02-provider-refresh.md). Authenticated access remains unverified.
 
 Read with [PRD](PRD.md), [architecture](ARCHITECTURE.md), [technical design](TRD.md), [metrics](METRICS.md), [AI specification](AI_SPEC.md), and [source ledger](REFERENCES.md).
 

@@ -1,7 +1,7 @@
-import { Controller, Get, Param, Post, Req } from "@nestjs/common";
+import { Controller, Get, Param, Post, Query, Req, Res } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { admitCollectionAttempt, addManualObservation, beginOAuthAttempt, createManualPost, createManualStub, disconnectVerifiedAccount, listAccountHealth, listScopePosts, postSeries } from "@ca/identity";
+import { authorize, addManualObservation, beginOAuthAttempt, createManualPost, createManualStub, disconnectVerifiedAccount, listAccountHealth, listScopePosts, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
 import { ApiDatabase } from "./database.service.js";
 import { authenticatedSession, authenticatedUser, textField, uuid, type ApiRequest } from "./http-contract.js";
 
@@ -42,6 +42,32 @@ export class AccountController {
     return { ok: true };
   }
 
+  @Get("scopes/:scopeId/oauth/x/start")
+  async xStart(@Param("scopeId") id: string, @Query("accountId") accountId: string | undefined, @Req() request: ApiRequest, @Res() response: { redirect: (url: string) => void }): Promise<void> {
+    const config = loadOperatorConfig();
+    const scopeId = uuid(id);
+    if (!config.xClientId || !config.xClientSecret || !accountId) {
+      response.redirect(`${config.appBaseUrl}/login/error?reason=unavailable`);
+      return;
+    }
+    const actor = await authenticatedSession(this.database.getPool(), request);
+    const started = await beginOAuthAttempt(this.database.getPool(), {
+      actorUserId: actor.userId,
+      sessionId: actor.sessionId,
+      scopeId,
+      provider: "x",
+      intendedAccountId: uuid(accountId),
+      returnPath: `/scopes/${scopeId}/accounts`,
+      encryptionKey: config.credentialEncryptionKey,
+    });
+    response.redirect(xAuthorizationUrl({
+      clientId: config.xClientId,
+      redirectUri: `${config.appBaseUrl}/api/v1/oauth/callback`,
+      state: started.state,
+      codeChallenge: started.codeChallenge,
+    }));
+  }
+
   @Post("scopes/:scopeId/oauth/start")
   async start(@Param("scopeId") id: string, @Req() request: ApiRequest) {
     const pool = this.database.getPool();
@@ -63,17 +89,15 @@ export class AccountController {
   async refresh(@Param("scopeId") id: string, @Param("accountId") accountId: string, @Req() request: ApiRequest) {
     const pool = this.database.getPool();
     const actorUserId = await authenticatedUser(pool, request, true);
-    const config = loadOperatorConfig();
-    const admission = await admitCollectionAttempt(pool, {
-      actorUserId,
-      scopeId: uuid(id),
-      accountId: uuid(accountId),
-      requestIdentity: textField(request.body?.requestIdentity, 128),
-      estimatedUsage: 1n,
-      paid: true,
-      paidCollectionEnabled: config.paidCollectionEnabled,
-    });
-    return admission;
+    const scopeId = uuid(id);
+    const targetId = uuid(accountId);
+    const client = await pool.connect();
+    try {
+      await authorize(client, actorUserId, scopeId, "refresh");
+      const account = await client.query("SELECT 1 FROM scope_accounts WHERE id = $1 AND scope_id = $2", [targetId, scopeId]);
+      if (account.rowCount !== 1) throw new ContractError("NOT_FOUND");
+    } finally { client.release(); }
+    throw new ContractError("CAPABILITY_UNAVAILABLE");
   }
 
   @Post("scopes/:scopeId/accounts/:accountId/posts")
@@ -114,7 +138,7 @@ export class AccountController {
       accountId: uuid(accountId),
       postId: uuid(postId),
       observedAt: textField(request.body?.observedAt, 40),
-      collectedAt: textField(request.body?.observedAt, 40),
+      collectedAt: new Date().toISOString(),
       observationKey: textField(request.body?.observationKey, 120),
       metrics: [{ name: "likes", availability: "PRESENT", quality: approximate ? "APPROXIMATE" : "EXACT", value: approximate ? undefined : likes, display: approximate ? likes : undefined }],
     });
@@ -134,10 +158,28 @@ export class AccountController {
   }
 
   @Get("oauth/callback")
+  async callback(@Query("code") code: string | undefined, @Query("state") state: string | undefined, @Req() request: ApiRequest, @Res() response: { redirect: (url: string) => void }): Promise<void> {
+    const config = loadOperatorConfig();
+    if (!code || !state || !config.xClientId || !config.xClientSecret) {
+      response.redirect(`${config.appBaseUrl}/login/error?reason=unavailable`);
+      return;
+    }
+    try {
+      const actor = await authenticatedSession(this.database.getPool(), request);
+      const saved = await saveXLogin(this.database.getPool(), {
+        state, code, actorUserId: actor.userId, sessionId: actor.sessionId,
+        clientId: config.xClientId, clientSecret: config.xClientSecret,
+        redirectUri: `${config.appBaseUrl}/api/v1/oauth/callback`,
+        encryptionKey: config.credentialEncryptionKey, keyId: config.credentialEncryptionKeyId,
+      });
+      response.redirect(`${config.appBaseUrl}${saved.returnPath}?x=pending`);
+    } catch {
+      response.redirect(`${config.appBaseUrl}/login/error?reason=unavailable`);
+    }
+  }
+
   @Post("oauth/callback")
-  callback(): never {
-    // Provider code exchange is not registered in this phase. Do not accept a
-    // caller-supplied profile and do not consume a stored attempt.
+  callbackPost(): never {
     throw new ContractError("CAPABILITY_UNAVAILABLE");
   }
 }

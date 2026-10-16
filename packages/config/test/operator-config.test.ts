@@ -148,3 +148,7 @@ test("production company origins require HTTPS while loopback development remain
   assert.doesNotThrow(() => loadOperatorConfig({ ...env, APP_BASE_URL: "https://company.example" }));
   assert.doesNotThrow(() => loadOperatorConfig({ ...env, APP_BASE_URL: "http://localhost:3000" }));
 });
+
+test("development wildcard login is rejected in production", () => {
+  assert.throws(() => loadOperatorConfig({ ...validEnv(), NODE_ENV: "production", GOOGLE_ALLOWED_HOSTED_DOMAINS: "*" }), (error: unknown) => error instanceof ConfigError && error.keys.includes("GOOGLE_ALLOWED_HOSTED_DOMAINS"));
+});

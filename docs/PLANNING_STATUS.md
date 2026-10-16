@@ -1,6 +1,6 @@
 # Planning Status and Model Handoff
 
-Updated: 2026-10-07. Implementation started the same day. See [progress](progress.md).
+Updated: 2026-10-09. Implementation started the same day. See [progress](progress.md).
 
 ## Completed in the planning/documentation task
 
@@ -24,15 +24,13 @@ The direct Git network transport failed DNS in this environment. Authentic shall
 
 ## Implemented and current verification status
 
-P01 foundation and P02 identity/workspace implementations exist. The owner-requested logic review corrected authentication, invitation lifecycle, ownership races, scope authorization, shared command admission, queue transaction/commit checks, and the minimal browser flows. These corrections are local and preserve prior uncommitted work. See [current review evidence](evidence/p02-logic-review.md) and [decision 0011](decisions/0011-phase2-review-boundaries.md).
+Implementation exists through P08: identity/workspaces, account/credential foundations, manual/import observations, deterministic analytics/screens, fixture report adapters, and basic operations scripts. Several tasks previously marked DONE do not meet their full acceptance contracts. See the [P00–P08 logic review](evidence/p00-p08-logic-review.md) and [decision 0016](decisions/0016-phase-review-dispatch-gates.md).
 
-The 2026-10-07 revalidation passed type checking, lint, the full test suite, the production build, the intentional-failure gate, and the two-user Firefox journey. Live Google login was not exercised because the client id is still a placeholder. Earlier sandbox failures are historical.
-
-Social-account OAuth, collectors, snapshots, analytics dashboards and AI adapters remain future implementation. P00.S02.T02 still needs authorized X credentials and allowed-usage evidence; fixture or documentation checks do not establish X entitlement. This review made no commits, pushes, deployments, purchases or external messages.
+The current review corrects local logic while preserving earlier uncommitted X-login work. Live X reads remain blocked. X login alone stores tokens on an unverified manual row; it does not prove profile identity or collection access. Live AI is blocked in code until durable cost/token/concurrency controls are implemented, even if a key is configured.
 
 ## Next execution
 
-P08 operations are recorded. Real X acceptance and public distribution stay blocked. See [p08](evidence/p08.md). AI stays off until one operator provider and key are set. Live X remains blocked.
+Resume unfinished acceptance in the existing phases from `docs/IMPLEMENTATION_PLAN.md` and the review evidence. Do not begin P09 or claim P08 acceptance. Recheck owner browser journeys after the corrections. Real provider credentials and usage authorization are separate external gates, not substitutes for unfinished local implementation.
 
 ## Deferred owner inputs
 

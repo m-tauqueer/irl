@@ -25,15 +25,6 @@ RUN pnpm install --frozen-lockfile
 COPY apps ./apps
 COPY packages ./packages
 
-RUN pnpm --filter @ca/contracts build \
-  && pnpm --filter @ca/domain build \
-  && pnpm --filter @ca/identity build \
-  && pnpm --filter @ca/config build \
-  && pnpm --filter @ca/observability build \
-  && pnpm --filter @ca/database build \
-  && pnpm --filter @ca/queue build \
-  && pnpm --filter @ca/api build \
-  && pnpm --filter @ca/worker build \
-  && pnpm --filter @ca/web build
+RUN pnpm -r --if-present build
 
 ENV NODE_ENV=production

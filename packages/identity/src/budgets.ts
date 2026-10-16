@@ -40,25 +40,25 @@ export async function admitCollectionAttempt(
     await authorize(client, input.actorUserId, input.scopeId, "refresh");
     const account = await client.query("SELECT 1 FROM scope_accounts WHERE id = $1 AND scope_id = $2", [input.accountId, input.scopeId]);
     if (account.rowCount !== 1) throw new ContractError("NOT_FOUND");
-    const existing = await client.query<{ id: string; actor_user_id: string | null; state: string; estimate_version: number }>(
-      "SELECT id, actor_user_id, state, estimate_version FROM budget_reservations WHERE scope_id = $1 AND request_identity = $2",
+    const existing = await client.query<{ id: string; actor_user_id: string | null; account_id: string; allowance_type: string; reserved_quantity: string; state: string; estimate_version: number }>(
+      "SELECT id, actor_user_id, account_id, allowance_type, reserved_quantity::text, state, estimate_version FROM budget_reservations WHERE scope_id = $1 AND request_identity = $2",
       [input.scopeId, input.requestIdentity],
     );
     const prior = existing.rows[0];
     if (prior) {
-      if (prior.state === "RELEASED") throw new ContractError("CONFLICT");
+      if (prior.state === "RELEASED" || prior.actor_user_id !== input.actorUserId || prior.account_id !== input.accountId || prior.allowance_type !== "provider" || BigInt(prior.reserved_quantity) !== input.estimatedUsage) throw new ContractError("CONFLICT");
       return { reservationId: prior.id, coalesced: true, estimateVersion: prior.estimate_version, dispatched: false };
     }
     if (input.paid && !input.paidCollectionEnabled) throw new ContractError("BUDGET_EXHAUSTED");
     const policies = await client.query<{ scope_id: string | null; user_id: string | null; refresh_request_limit: number; manual_cooldown: string; effective_version: number }>(
       `SELECT scope_id, user_id, refresh_request_limit, manual_cooldown, effective_version FROM usage_policies
-       WHERE (scope_id IS NULL AND user_id IS NULL) OR scope_id = $1 OR user_id = $2
+       WHERE (scope_id IS NULL OR scope_id = $1) AND (user_id IS NULL OR user_id = $2)
        ORDER BY effective_version DESC`,
       [input.scopeId, input.actorUserId],
     );
     const installation = policies.rows.find((row) => row.scope_id === null && row.user_id === null);
     if (!installation) throw new ContractError("BUDGET_EXHAUSTED");
-    const applicable = [installation, ...policies.rows.filter((row) => row.scope_id === input.scopeId || row.user_id === input.actorUserId)];
+    const applicable = [installation, ...policies.rows.filter((row, index, rows) => (row.scope_id !== null || row.user_id !== null) && rows.findIndex((item) => item.scope_id === row.scope_id && item.user_id === row.user_id) === index)];
     for (const policy of applicable) {
       const used = await client.query<{ used: string }>(
         `SELECT COALESCE(sum(reserved_quantity), 0)::text AS used FROM budget_reservations
@@ -77,7 +77,7 @@ export async function admitCollectionAttempt(
       [input.accountId],
     );
     const latest = cooling.rows[0]?.created_at;
-    if (latest && now.getTime() - latest.getTime() < cooldownMs(installation.manual_cooldown)) throw new ContractError("COOLDOWN_ACTIVE");
+    if (latest && now.getTime() - latest.getTime() < Math.max(...applicable.map((policy) => cooldownMs(policy.manual_cooldown)))) throw new ContractError("COOLDOWN_ACTIVE");
     const inFlight = await client.query(
       "SELECT 1 FROM budget_reservations WHERE account_id = $1 AND state IN ('PENDING', 'UNCERTAIN')",
       [input.accountId],
@@ -97,6 +97,7 @@ export async function reconcileReservation(
   pool: pg.Pool,
   input: { reservationId: string; outcome: "SUCCEEDED" | "FAILED" | "UNCERTAIN"; observedUsage?: bigint | null; evidenceSource: "ESTIMATE" | "PROVIDER" },
 ): Promise<{ state: "CONFIRMED" | "RELEASED" | "UNCERTAIN" }> {
+  if (input.observedUsage != null && input.observedUsage < 0n) throw new ContractError("VALIDATION_ERROR");
   return withTransaction(pool, async (client) => {
     const reservation = await client.query<{ id: string; scope_id: string; account_id: string; reserved_quantity: string; state: string }>(
       "SELECT id, scope_id, account_id, reserved_quantity::text, state FROM budget_reservations WHERE id = $1 FOR UPDATE",

@@ -164,12 +164,12 @@ export async function disconnectVerifiedAccount(
   await withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "manage_connector");
     const account = await lockAccount(client, input.scopeId, input.accountId);
-    if (account.identity_status !== "VERIFIED" || !account.social_profile_id) throw new ContractError("CONFLICT");
     await client.query(
-      `UPDATE scope_accounts SET connection_status = 'DISCONNECTED', generation = generation + 1
+      `UPDATE scope_accounts SET connection_status = CASE WHEN identity_status = 'VERIFIED' THEN 'DISCONNECTED'::connection_status ELSE 'MANUAL_ONLY'::connection_status END, generation = generation + 1
        WHERE id = $1 AND scope_id = $2`,
       [account.id, input.scopeId],
     );
+    await client.query("UPDATE oauth_attempts SET consumed_at = clock_timestamp() WHERE intended_account_id = $1 AND scope_id = $2 AND consumed_at IS NULL", [account.id, input.scopeId]);
     await client.query(
       `UPDATE collector_bindings SET status = 'SUPERSEDED', superseded_at = clock_timestamp()
        WHERE account_id = $1 AND scope_id = $2 AND superseded_at IS NULL`,

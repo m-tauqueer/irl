@@ -1,6 +1,6 @@
 import { apiFetch, type ScopeDetail } from "../../../../lib/api";
 
-interface Totals { posts: number; lifetimeSum: number | null; excluded: number; weightedRate: number | null }
+interface Totals { posts: number; lifetimeSum: number | string | null; excluded: number; weightedRate: number | null }
 interface AccountHealth { accountId: string; displayHandle: string | null; connectionStatus: string; lastCollectedAt: string | null }
 interface ListedPost { postId: string; displayHandle: string | null; publishedAt: string | null }
 
@@ -18,13 +18,13 @@ export default async function OverviewPage({ params }: { params: Promise<{ scope
   return <main className="stack">
     <header>
       <h1>Overview</h1>
-      <p className="muted">{scope.name}. Exact likes from the last 7 days. A missing count stays missing.</p>
+      <p className="muted">{scope.name}. Latest lifetime like counts observed in the last 7 days. A missing count stays missing.</p>
     </header>
     <div className="board">
       <section className="card">
         <h2>Likes</h2>
         <p className="metric">{totals?.lifetimeSum ?? "missing"}</p>
-        <p>Posts with an exact like count: {totals ? totals.posts : "unavailable"}</p>
+        <p>Posts represented: {totals ? totals.posts : "unavailable"}</p>
         <p>Weighted engagement rate: {totals?.weightedRate ?? "unavailable"}</p>
       </section>
       <section className="card">

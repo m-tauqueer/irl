@@ -1,6 +1,6 @@
 # irl architecture
 
-Status: target architecture with P01/P02 foundation code implemented. Current runtime evidence and remaining acceptance gates are recorded in `evidence/p02-logic-review.md`; later analytics/provider/AI sections remain planned.
+Status: target architecture with partial implementations through P08. Current corrections and unfinished acceptance are in [the existing-phase review](evidence/p00-p08-logic-review.md). The production worker has no live collection/report handlers; those sections below remain the target contract.
 
 The application is a purpose-built, free, open-source creator analytics product.
 It selectively adapts reviewed Postiz provider and OAuth components instead of retaining the scheduling application.

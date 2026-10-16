@@ -21,6 +21,9 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 - [0012 — Open Google sign-in during local development](0012-open-development-sign-in.md): temporary. Any verified Google account may sign in while the allowlist is `*`.
 - [0013 — Phase 6 visual reference](0013-phase6-visual-reference.md): owner-confirmed. Fern shell and the component library are visual sources. irl reimplements them without their brand, fonts, or index-based charts.
 - [0014 — Phase 7 before a live X connection](0014-phase7-before-live-x.md): owner-confirmed. Report adapters and the analyst page proceed. Live model calls and the X connection stay off.
+- [0015 — Connect X before any profile read](0015-connect-x-before-reads.md): owner-confirmed. Connect X saves the login on one chosen row. Profile and post reads wait for the credits check.
+
+- [0016 — Existing-phase corrections and dispatch gates](0016-phase-review-dispatch-gates.md): technical review corrections; incomplete acceptance stays open and live dispatch fails closed.
 
 ## Change protocol
 

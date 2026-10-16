@@ -163,11 +163,14 @@ export async function appendSnapshotCorrection(
   const snapshotId = randomUUID();
   await withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "import_metrics");
-    const original = await client.query<{ likes: string | null }>(
-      "SELECT likes::text FROM post_snapshots WHERE id = $1 AND account_id = $2 AND scope_id = $3 AND post_id = $4",
+    const original = await client.query<{ likes: string | null; observed_at: Date; source_kind: string; trust: string }>(
+      "SELECT likes::text, observed_at, source_kind, trust FROM post_snapshots WHERE id = $1 AND account_id = $2 AND scope_id = $3 AND post_id = $4 FOR UPDATE",
       [input.supersedesSnapshotId, input.accountId, input.scopeId, input.postId],
     );
     if (!original.rows[0]) throw new ContractError("NOT_FOUND");
+    if (original.rows[0].source_kind === "OFFICIAL_API" || original.rows[0].trust !== "SELF_REPORTED" || original.rows[0].observed_at.getTime() !== input.observedAt.getTime()) throw new ContractError("VALIDATION_ERROR");
+    const revision = await client.query("SELECT 1 FROM post_snapshots WHERE supersedes_snapshot_id = $1", [input.supersedesSnapshotId]);
+    if (revision.rowCount) throw new ContractError("CONFLICT");
     const runId = randomUUID();
     await client.query(
       `INSERT INTO collection_runs (id, scope_id, account_id, trigger, actor_user_id, idempotency_key, generation, state, finished_at)
@@ -176,8 +179,8 @@ export async function appendSnapshotCorrection(
     );
     await client.query(
       `INSERT INTO post_snapshots (id, scope_id, account_id, post_id, binding_id, collection_run_id, observation_key, observed_at, collected_at, measurement_kind, source_kind, trust, source_version, metric_schema_version, quality, metric_metadata, supersedes_snapshot_id, impressions, likes, replies, reposts)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'LIFETIME', 'MANUAL', 'SELF_REPORTED', 'manual', 'observation-manual-stub-v1', 'EXACT', $10::jsonb, $11, $12, $13, $14, $15)`,
-      [snapshotId, input.scopeId, input.accountId, input.postId, input.bindingId, runId, input.observationKey, input.observedAt, input.collectedAt, JSON.stringify(metrics.metadata), input.supersedesSnapshotId, metrics.columns.impressions ?? null, metrics.columns.likes ?? null, metrics.columns.replies ?? null, metrics.columns.reposts ?? null],
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'LIFETIME', 'MANUAL', 'SELF_REPORTED', 'manual', 'observation-manual-stub-v1', $16, $10::jsonb, $11, $12, $13, $14, $15)`,
+      [snapshotId, input.scopeId, input.accountId, input.postId, input.bindingId, runId, input.observationKey, input.observedAt, input.collectedAt, JSON.stringify(metrics.metadata), input.supersedesSnapshotId, metrics.columns.impressions ?? null, metrics.columns.likes ?? null, metrics.columns.replies ?? null, metrics.columns.reposts ?? null, input.metrics.some((metric) => metric.quality === "APPROXIMATE") ? "APPROXIMATE" : "EXACT"],
     );
   });
   return { snapshotId };

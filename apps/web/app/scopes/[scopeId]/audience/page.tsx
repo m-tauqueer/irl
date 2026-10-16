@@ -1,7 +1,7 @@
 import { apiFetch } from "../../../../lib/api";
 
 interface AccountHealth { accountId: string; displayHandle: string | null }
-interface Audience { status: string; net: number | null; velocity: number | null; percent: number | null; conversion: null; points: number }
+interface Audience { status: string; net: number | string | null; velocity: number | null; percent: number | null; conversion: null; points: number }
 
 export default async function AudiencePage({ params, searchParams }: { params: Promise<{ scopeId: string }>; searchParams: Promise<{ accountId?: string }> }) {
   const { scopeId } = await params;

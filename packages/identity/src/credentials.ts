@@ -77,7 +77,7 @@ export async function storeOfficialCredential(
     );
     const row = account.rows[0];
     if (!row || row.identity_status !== "VERIFIED" || row.connection_status === "DELETING") throw new ContractError("CONFLICT");
-    if (row.connection_status === "DISCONNECTED") {
+    if (row.connection_status !== "ACTIVE") {
       await client.query(
         "UPDATE scope_accounts SET connection_status = 'ACTIVE', generation = generation + 1 WHERE id = $1 AND scope_id = $2",
         [input.accountId, input.scopeId],
@@ -125,6 +125,9 @@ export async function claimRefreshLease(
 ): Promise<RefreshLease> {
   const now = input.now ?? new Date();
   return withTransaction(pool, async (client) => {
+    // Use the same account-before-credential order as disconnect/replacement.
+    await client.query(`SELECT scope_accounts.id FROM scope_accounts JOIN credentials ON credentials.account_id = scope_accounts.id AND credentials.scope_id = scope_accounts.scope_id
+      WHERE credentials.id = $1 AND credentials.scope_id = $2 FOR UPDATE OF scope_accounts`, [input.credentialId, input.scopeId]);
     const credential = await client.query<{
       id: string; binding_id: string; refresh_ciphertext: Buffer | null; credential_version: number;
       refresh_lease_owner: string | null; refresh_lease_epoch: number | null; refresh_lease_until: Date | null;
@@ -140,11 +143,12 @@ export async function claimRefreshLease(
       "SELECT generation, connection_status FROM scope_accounts WHERE id = $1 AND scope_id = $2 FOR UPDATE",
       [row.account_id, input.scopeId],
     );
-    if (!account.rows[0] || account.rows[0].connection_status === "DISCONNECTED" || account.rows[0].connection_status === "DELETING") {
+    if (!account.rows[0] || account.rows[0].connection_status !== "ACTIVE") {
       throw new ContractError("REAUTH_REQUIRED");
     }
-    const held = row.refresh_lease_until && row.refresh_lease_until.getTime() > now.getTime() && row.refresh_lease_owner !== input.workerId;
-    if (held) throw new ContractError("CONFLICT");
+    // Expiry does not prove a one-use refresh token was never dispatched.
+    // Only persistence of the captured result or reconnection can recover it.
+    if (row.refresh_lease_owner) throw new ContractError(row.refresh_lease_until && row.refresh_lease_until > now ? "CONFLICT" : "REAUTH_REQUIRED");
     const leaseEpoch = (row.refresh_lease_epoch ?? 0) + 1;
     await client.query(
       `UPDATE credentials SET refresh_lease_owner = $3, refresh_lease_epoch = $4, refresh_lease_until = $5
@@ -179,6 +183,9 @@ export async function commitRefresh(
   },
 ): Promise<{ applied: boolean }> {
   return withTransaction(pool, async (client) => {
+    // Use the same account-before-credential order as disconnect/replacement.
+    await client.query(`SELECT scope_accounts.id FROM scope_accounts JOIN credentials ON credentials.account_id = scope_accounts.id AND credentials.scope_id = scope_accounts.scope_id
+      WHERE credentials.id = $1 AND credentials.scope_id = $2 FOR UPDATE OF scope_accounts`, [input.credentialId, input.scopeId]);
     const credential = await client.query<{
       id: string; account_id: string; binding_id: string; credential_version: number; refresh_lease_owner: string | null;
       refresh_lease_epoch: number | null; revoked_at: Date | null; access_ciphertext: Buffer;
@@ -256,7 +263,8 @@ export async function listAccountHealth(pool: pg.Pool, input: { actorUserId: str
               credentials.revoked_at, credentials.id AS credential_id,
               (SELECT max(finished_at) FROM collection_runs WHERE collection_runs.account_id = scope_accounts.id AND collection_runs.state = 'SUCCEEDED') AS last_collected_at
        FROM scope_accounts
-       LEFT JOIN collector_bindings AS bindings ON bindings.account_id = scope_accounts.id AND bindings.scope_id = scope_accounts.scope_id AND bindings.superseded_at IS NULL
+       LEFT JOIN LATERAL (SELECT * FROM collector_bindings WHERE account_id = scope_accounts.id AND scope_id = scope_accounts.scope_id AND superseded_at IS NULL
+         ORDER BY (source_kind = 'OFFICIAL_API') DESC, created_at DESC, id LIMIT 1) AS bindings ON true
        LEFT JOIN credentials ON credentials.binding_id = bindings.id AND credentials.revoked_at IS NULL
        WHERE scope_accounts.scope_id = $1
        ORDER BY scope_accounts.created_at, scope_accounts.id`,

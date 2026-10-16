@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
 import { ContractError } from "@ca/contracts";
-import { addManualObservation, commitImport, createManualPost, createWorkspace, postSeries, previewImport } from "../src/index.js";
+import { addManualObservation, commitImport, createManualPost, createWorkspace, appendSnapshotCorrection, loadPostAnalytics, postSeries, previewImport } from "../src/index.js";
 
 const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://irl:irl_local_test@127.0.0.1:5433/postgres";
 const databaseName = "irl_manual";
@@ -66,5 +66,23 @@ test("manual observations keep real times and imports do not duplicate or cross 
   assert.equal(replay.inserted, 0);
   const profiles = await pool.query("SELECT count(*)::int AS count FROM social_profiles");
   assert.equal(profiles.rows[0].count, 0);
+  // An offset timestamp must be compared as an instant, not lexically.
+  await assert.rejects(() => createManualPost(pool, { actorUserId: owner, scopeId, accountId, dedupKey: "offset-before", publishedAt: "2026-10-07T01:00:00+02:00" }), (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR");
+  const detailedPost = await createManualPost(pool, { actorUserId: owner, scopeId, accountId, dedupKey: "details", publishedAt: "2026-10-07T09:00:00Z" });
+  const detail = { actorUserId: owner, scopeId, accountId, postId: detailedPost.postId, observedAt: "2026-10-07T13:00:00Z", collectedAt: "2026-10-07T13:00:01Z", observationKey: "obs-1000", metrics: ["likes", "replies", "reposts", "impressions"].map((name, index) => ({ name, availability: "PRESENT" as const, quality: "EXACT" as const, value: String([10, 2, 3, 100][index]) })) };
+  const detailSaved = await addManualObservation(pool, detail);
+  assert.equal(detailSaved.created, true);
+  assert.deepEqual(await addManualObservation(pool, detail), { snapshotId: detailSaved.snapshotId, created: false });
+  await assert.rejects(() => addManualObservation(pool, { ...detail, observationKey: "before-publication", observedAt: "2026-10-07T08:00:00Z" }));
+  const facts = await loadPostAnalytics(pool, { actorUserId: owner, scopeId, postId: detailedPost.postId, asOf: new Date("2026-10-07T14:00:00Z"), knowledgeCutoffAt: new Date("2026-10-07T14:00:00Z") });
+  assert.equal(facts.coreEngagement, 15);
+  assert.equal(facts.engagementRate, 0.15);
+  const binding = await pool.query("SELECT binding_id FROM post_snapshots WHERE id = $1", [detailSaved.snapshotId]);
+  await appendSnapshotCorrection(pool, { actorUserId: owner, scopeId, accountId, postId: detailedPost.postId, bindingId: binding.rows[0].binding_id, supersedesSnapshotId: detailSaved.snapshotId, observedAt: new Date(detail.observedAt), collectedAt: new Date("2026-10-07T15:00:00Z"), observationKey: "correct-detail", metrics: detail.metrics.map((metric) => ({ ...metric, value: metric.name === "likes" ? "20" : metric.value })) });
+  const corrected = await loadPostAnalytics(pool, { actorUserId: owner, scopeId, postId: detailedPost.postId, asOf: new Date("2026-10-07T14:00:00Z"), knowledgeCutoffAt: new Date("2026-10-07T16:00:00Z") });
+  assert.equal(corrected.value, "20");
+  assert.equal(corrected.coreEngagement, 25);
+  const historical = await loadPostAnalytics(pool, { actorUserId: owner, scopeId, postId: post.postId, asOf: new Date("2026-10-07T14:00:00Z"), knowledgeCutoffAt: new Date("2026-10-07T14:00:00Z") });
+  assert.equal(historical.value, "4"); // Later imported 5 is not historical knowledge.
   await pool.end();
 });

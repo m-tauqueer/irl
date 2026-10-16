@@ -1,8 +1,8 @@
 # Implementation progress
 
-Updated: 2026-10-07. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
+Updated: 2026-10-09. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
 
-Current phase: P08 operations are recorded. The real X milestone and public distribution stay blocked. Evidence: `docs/evidence/p08.md`.
+Current review: P00–P08 logic corrections are recorded in `docs/evidence/p00-p08-logic-review.md`. Implementation exists through P08, but several earlier task acceptance requirements remain open. No new phase is authorized; live X, live AI and public distribution stay blocked.
 
 ## Workspace check
 
@@ -11,7 +11,11 @@ Current phase: P08 operations are recorded. The real X milestone and public dist
 - Local runtimes observed: Node `v26.7.0`, pnpm `11.5.2`, Docker `29.7.2`, PostgreSQL client `18.4`.
 - Sibling Postiz, Engram, and component-library trees stay read-only.
 
-## Active work
+## Status correction (2026-10-09)
+
+The table below preserves historical implementation evidence. Where it previously grouped whole subphases as DONE, the full acceptance state now follows `docs/IMPLEMENTATION_PLAN.md`: P03 credential associated-data/upgrade checks, P04 outbound admission/scheduler/import completion, P05 cohort/API/aggregate acceptance, P06 browser QA, P07 durable metering/lifecycle/reports, and P08 privacy/recovery/onboarding remain IN_PROGRESS or blocked. Fixture success is not full completion. See decision 0016.
+
+## Historical implementation evidence
 
 | Task | State | Notes |
 | --- | --- | --- |
@@ -32,17 +36,17 @@ Current phase: P08 operations are recorded. The real X milestone and public dist
 | P02.S02.T01–T04 | DONE | Workspace, invite, accept, removal, transfer, and last-owner behavior passed in PostgreSQL and in the browser. Evidence: `docs/evidence/p02-logic-review.md`. |
 | P02.S03.T01–T04 | DONE | Scope checks, role controls, and the two-tab journey passed. Evidence: `docs/evidence/p02-logic-review.md`. |
 | P00.S02.T01 | DONE | Zero-cash protocol written. No call dispatched. Evidence: `docs/evidence/x-access-protocol.md`. |
-| P03.S01.T01–T04 | DONE | Verified ownership, manual stubs, OAuth state, callback binding, and stub upgrade passed on PostgreSQL. Evidence: `docs/evidence/p03-s01.md`. |
-| P03.S02.T01–T04 | DONE | Encrypted credentials, leased refresh, disconnect fences, and secret-free health passed. Evidence: `docs/evidence/p03-s02.md`. |
-| P03.S03.T01–T04 | DONE | Collector capabilities, observations, checkpoints, and failure classes passed. Evidence: `docs/evidence/p03-s03.md`. |
-| P04.S01.T01–T03 | DONE | Admission, coalescing, and one-time reconciliation passed without a provider call. Evidence: `docs/evidence/p04-s01.md`. |
+| P03.S01.T01–T04 | IN_PROGRESS | Verified ownership, manual stubs, OAuth state, callback binding, and stub upgrade passed on PostgreSQL. Evidence: `docs/evidence/p03-s01.md`. |
+| P03.S02.T01–T04 | IN_PROGRESS | Encrypted credentials, leased refresh, disconnect fences, and secret-free health passed. Evidence: `docs/evidence/p03-s02.md`. |
+| P03.S03.T01–T04 | IN_PROGRESS | Collector capabilities, observations, checkpoints, and failure classes passed. Evidence: `docs/evidence/p03-s03.md`. |
+| P04.S01.T01–T03 | IN_PROGRESS | Admission, coalescing, and one-time reconciliation passed without a provider call. Evidence: `docs/evidence/p04-s01.md`. |
 | P04.S02.T02 | DONE | Fixture discovery honors the cutoff and does not advance an incomplete page. Evidence: `docs/evidence/p04-s02.md`. |
 | P04.S02.T01 | BLOCKED | No live X connection. Evidence: `docs/evidence/x-timeseries.md`. |
 | P04.S02.T03 | BLOCKED | No real X posts were discovered. Evidence: `docs/evidence/x-timeseries.md`. |
-| P04.S03.T01–T02 | DONE | Age-aware polling and ordered snapshots passed on fixtures. Evidence: `docs/evidence/p04-s03.md`. |
-| P04.S04.T01–T03 | DONE | Manual posts, import replay, and the 10:00/12:30 series passed. Evidence: `docs/evidence/p04-s04.md`. |
+| P04.S03.T01–T02 | IN_PROGRESS | Age-aware polling and ordered snapshots passed on fixtures. Evidence: `docs/evidence/p04-s03.md`. |
+| P04.S04.T01–T03 | IN_PROGRESS | Manual posts, import replay, and the 10:00/12:30 series passed. Evidence: `docs/evidence/p04-s04.md`. |
 | P04.S04.T04 | BLOCKED | No repeated real X collection. Evidence: `docs/evidence/x-timeseries.md`. |
-| P05.S01–S03 | DONE | Hand-calculated velocity, cohorts, and saved-report replay passed. Evidence: `docs/evidence/p05.md`. |
+| P05.S01–S03 | IN_PROGRESS | Hand-calculated velocity, cohorts, and saved-report replay passed. Evidence: `docs/evidence/p05.md`. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
 
 ## Runtime pins prepared for P01

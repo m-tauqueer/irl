@@ -17,6 +17,7 @@ export {
   recordCollectionFailure,
   rejectInvalidAttribution,
 } from "./ingestion.js";
+export { exchangeXCode, saveXLogin, xAuthorizationUrl } from "./x-oauth.js";
 export {
   beginOAuthAttempt,
   completeOAuthAttempt,

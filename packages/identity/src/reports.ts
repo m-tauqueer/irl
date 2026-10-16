@@ -14,12 +14,9 @@ export function refusingReportTransport(): ReportTransport {
 }
 
 export function liveReportTransport(): ReportTransport {
-  return {
-    async complete(request) {
-      const response = await fetch(request.url, { method: "POST", headers: request.headers, body: JSON.stringify(request.body), signal: AbortSignal.timeout(request.deadlineMs) });
-      return { sent: true, httpStatus: response.status, body: await response.json() };
-    },
-  };
+  // Request-count admission is not permission to spend. Fail before reservation
+  // until durable token, concurrency and versioned monetary ceilings exist.
+  throw new ContractError("CAPABILITY_UNAVAILABLE");
 }
 
 async function setReservation(client: pg.PoolClient, scopeId: string, requestIdentity: string, state: "CONFIRMED" | "RELEASED" | "UNCERTAIN", accountId?: string): Promise<void> {
@@ -51,11 +48,15 @@ export async function requestPostReport(
     if (!post.rows[0]) throw new ContractError("NOT_FOUND");
     const rows = await client.query<{ id: string; observed_at: Date; likes: string | null; trust: "SELF_REPORTED" | "API_VERIFIED"; source_kind: "MANUAL" | "IMPORT" | "OFFICIAL_API" }>(
       `SELECT id, observed_at, likes::text, trust, source_kind FROM post_snapshots
-       WHERE post_id = $1 AND scope_id = $2 AND observed_at <= $3 AND collected_at <= $4`,
+       WHERE post_id = $1 AND scope_id = $2 AND observed_at <= $3 AND collected_at <= $4
+         AND quality = 'EXACT' AND likes IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = post_snapshots.id AND correction.observed_at <= $3 AND correction.collected_at <= $4)
+       ORDER BY observed_at, collected_at, id`,
       [input.postId, input.scopeId, input.asOf, input.knowledgeCutoffAt],
     );
     return { accountId: post.rows[0].account_id, rows: rows.rows };
   });
+  if (loaded.rows.length === 0) throw new ContractError("CAPABILITY_UNAVAILABLE");
   const bundle = buildBundle({
     scopeId: input.scopeId,
     subjectId: input.postId,
@@ -77,7 +78,8 @@ export async function requestPostReport(
     if (rows.rows.some((row) => row.state === "PENDING")) throw new ContractError("CONFLICT");
     return rows.rows.length === 0 ? cacheKey : `${cacheKey}:${rows.rows.length + 1}`;
   });
-  await admitMeteredAction(pool, { userId: input.actorUserId, scopeId: input.scopeId, action: "generate_ai", requestIdentity });
+  const admitted = await admitMeteredAction(pool, { userId: input.actorUserId, scopeId: input.scopeId, action: "generate_ai", requestIdentity });
+  if (!admitted) throw new ContractError("CONFLICT");
   const prepared = prepareReportRequest(input.provider, input.model, bundle.bundle);
   let raw: ProviderRaw = { sent: false };
   try {
@@ -95,7 +97,13 @@ export async function requestPostReport(
   }
   const reportId = randomUUID();
   const outcome = await withTransaction(pool, async (client) => {
-    await authorize(client, input.actorUserId, input.scopeId, "generate_ai");
+    try {
+      await authorize(client, input.actorUserId, input.scopeId, "generate_ai");
+    } catch (error) {
+      if (!(error instanceof ContractError)) throw error;
+      await setReservation(client, input.scopeId, requestIdentity, decoded.sent ? "UNCERTAIN" : "RELEASED");
+      return { ok: false as const, code: error.code };
+    }
     const post = await client.query("SELECT 1 FROM posts WHERE id = $1 AND scope_id = $2 AND deletion_state = 'ACTIVE'", [input.postId, input.scopeId]);
     const sent = decoded.sent;
     if ((post.rowCount ?? 0) !== 1 || !parsed.ok) {

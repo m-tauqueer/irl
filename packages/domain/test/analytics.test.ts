@@ -91,3 +91,10 @@ test("followers and portfolio totals do not invent zeros or causes", () => {
   assert.equal(totals.excluded, 1);
   assert.equal(totals.weightedRate, 0.9);
 });
+
+test("large exact counter subtraction preserves a one-count increase and source boundaries", () => {
+  const start = { id: "large-a", observedAt: new Date("2026-10-07T10:00:00Z"), collectedAt: new Date("2026-10-07T10:00:00Z"), value: Number("9007199254740992"), exactValue: "9007199254740992", exact: true, trust: "SELF_REPORTED" as const };
+  const end = { ...start, id: "large-b", observedAt: new Date("2026-10-07T11:00:00Z"), value: Number("9007199254740993"), exactValue: "9007199254740993" };
+  assert.equal(netVelocity([start, end]).value, 1);
+  assert.equal(netVelocity([start, { ...end, trust: "API_VERIFIED" }]).status, "UNAVAILABLE");
+});

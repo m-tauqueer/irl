@@ -130,7 +130,7 @@ export function validateReport(value: unknown, bundle: ReportBundle, status: "co
     suggestions.push({ text: (item as { text: string }).text, evidenceIds });
   }
   if (!row.limitations.every((item) => typeof item === "string" && item.length > 0 && item.length <= 500)) return { ok: false, reason: "MALFORMED" };
-  const prose = [row.title, row.summary, ...observations.map((item) => item.text), ...hypotheses.map((item) => item.text), ...suggestions.map((item) => item.text), ...row.limitations].join("\n");
+  const prose = [row.title, row.summary, ...observations.map((item) => item.text), ...hypotheses.flatMap((item) => [item.text, item.limitation]), ...suggestions.map((item) => item.text), ...row.limitations].join("\n");
   if (CAUSAL.test(prose) || SECRET_OR_TOOL.test(prose)) return { ok: false, reason: "UNSUPPORTED_CLAIM" };
   const numbers = prose.match(/\d+(?:\.\d+)?/g) ?? [];
   if (numbers.some((number) => !bundle.permittedNumbers.includes(number))) return { ok: false, reason: "UNSUPPORTED_CLAIM" };
@@ -177,10 +177,11 @@ export interface ProviderRaw {
 
 export function decodeProviderResult(provider: "openai" | "claude", raw: ProviderRaw): { sent: boolean; uncertain: boolean; status: "completed" | "refused" | "truncated"; outputText?: string; usage: { inputTokens: number | null; outputTokens: number | null } } {
   if (!raw.sent || raw.uncertain) return { sent: raw.sent, uncertain: true, status: "truncated", usage: { inputTokens: null, outputTokens: null } };
-  const body = raw.body as { status?: string; output_text?: string; stop_reason?: string; content?: Array<{ text?: string }>; usage?: { input_tokens?: number; output_tokens?: number } } | undefined;
+  const body = raw.body as { status?: string; output_text?: string; output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>; stop_reason?: string; content?: Array<{ text?: string }>; usage?: { input_tokens?: number; output_tokens?: number } } | undefined;
   if ((raw.httpStatus ?? 200) >= 400) return { sent: true, uncertain: true, status: "truncated", usage: { inputTokens: null, outputTokens: null } };
-  const text = provider === "openai" ? body?.output_text : body?.content?.map((item) => item.text ?? "").join("");
-  const refused = body?.status === "refused" || body?.stop_reason === "refusal";
-  const truncated = body?.status === "incomplete" || body?.stop_reason === "max_tokens";
+  const content = Array.isArray(body?.output) ? body.output.flatMap((item) => item.type === "message" && Array.isArray(item.content) ? item.content : []) : [];
+  const text = provider === "openai" ? content.filter((item) => item.type === "output_text" && typeof item.text === "string").map((item) => item.text).join("") || body?.output_text : body?.content?.map((item) => item.text ?? "").join("");
+  const refused = content.some((item) => item.type === "refusal") || body?.status === "refused" || body?.stop_reason === "refusal";
+  const truncated = (body?.status !== undefined && body.status !== "completed" && !refused) || body?.stop_reason === "max_tokens";
   return { sent: true, uncertain: false, status: refused ? "refused" : truncated ? "truncated" : "completed", outputText: text, usage: { inputTokens: body?.usage?.input_tokens ?? null, outputTokens: body?.usage?.output_tokens ?? null } };
 }

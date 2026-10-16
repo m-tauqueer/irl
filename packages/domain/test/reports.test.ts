@@ -54,3 +54,11 @@ test("both adapters share a schema and keep the key out of the request body", ()
   assert.equal(decodeProviderResult("claude", { sent: true, body: { stop_reason: "refusal" } }).status, "refused");
   assert.equal(decodeProviderResult("openai", { sent: true, httpStatus: 500, body: {} }).uncertain, true);
 });
+
+test("raw Responses output messages and nested refusals are decoded", () => {
+  const decoded = decodeProviderResult("openai", { sent: true, body: { status: "completed", output: [{ type: "reasoning" }, { type: "message", content: [{ type: "output_text", text: '{"ok":true}' }] }] } });
+  assert.equal(decoded.outputText, '{"ok":true}');
+  assert.equal(decoded.status, "completed");
+  assert.equal(decodeProviderResult("openai", { sent: true, body: { status: "completed", output: [{ type: "message", content: [{ type: "refusal", refusal: "Cannot comply" }] }] } }).status, "refused");
+  assert.equal(decodeProviderResult("openai", { sent: true, body: { status: "failed", output: [] } }).status, "truncated");
+});
