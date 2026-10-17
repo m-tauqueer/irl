@@ -25,6 +25,8 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 
 - [0016 — Existing-phase corrections and dispatch gates](0016-phase-review-dispatch-gates.md): technical review corrections; incomplete acceptance stays open and live dispatch fails closed.
 
+- [0017 — Continuous completion run through P08](0017-continuous-completion-run.md): owner instruction. P03–P08 are completed one subphase at a time with review, full suite and local commits. Phase-end manual checks are listed rather than awaited. External gates stay blocked.
+
 ## Change protocol
 
 Record context, decision, rejected alternatives, consequences, evidence, affected documents and implementation tasks. Supersede an old record instead of deleting the history. Changing a default must not silently migrate existing observations or invalidate historical report semantics.

@@ -74,11 +74,11 @@ Status: specification review accepted 2026-10-07. P00.S02.T02 remains blocked on
 - Validate: trace requirements to phases and record unresolved configuration without falsely checking live capabilities. Artifacts: reviewed PRD/plan/ADRs and gate register.
 - Result (2026-10-07): accepted. Owner instructions still match the decisions after the contract lock. Live X, Google client, AI key, and hosting remain operator gates. They do not block the foundation or manual path. Evidence: `docs/evidence/p00-s03-t02-gate-register.md`.
 
-P00 closes its feasibility review when specification tasks are accepted; its X proof can remain outstanding with the automated-release gate visibly open. Do not label X integration feasible for this installation until that proof succeeds.
+Verification (2026-12-21, decision 0017): P00.S01, P00.S02.T01 and P00.S03 evidence files exist and match their Accept fields; P00.S02.T02 stays BLOCKED on the X console check. P00 closes its feasibility review when specification tasks are accepted; its X proof can remain outstanding with the automated-release gate visibly open. Do not label X integration feasible for this installation until that proof succeeds.
 
 ## P01 — Foundation, runtime, migrations and verification
 
-Status: ACCEPTED LOCALLY, waiting on the owner manual check. P01.S01 through P01.S03 passed their automated checks on 2026-10-07. GitHub Actions has not run. Goal: establish a small portable app with one database and durable workers. Relevant requirements: FR-007/019/025, NFR-001–005/007/010–012. Authenticated X access is not a dependency.
+Status: ACCEPTED under decision 0017 (2026-12-21). P01.S01 through P01.S03 passed their automated checks on 2026-10-07, and the full suite passed again on 2026-12-21 after the dependency security refresh (P01.S03.T04). Open owner checks: the first GitHub Actions run needs an authorized push. Goal: establish a small portable app with one database and durable workers. Relevant requirements: FR-007/019/025, NFR-001–005/007/010–012. Authenticated X access is not a dependency.
 
 ### P01.S01 — Application and canonical schema
 
@@ -139,6 +139,12 @@ Status: ACCEPTED LOCALLY, waiting on the owner manual check. P01.S01 through P01
 - Accept: define initial expected accounts/posts/snapshots and bounded defaults, identify backup surfaces/keys and migration rollback limits; no unlimited-scale promises.
 - Validate: measured seed/query baseline and reviewed recovery checklist. Artifacts: foundation evidence and proposed operational configuration in TRD.
 - Result (2026-10-07): accepted as a baseline. 20,000 audit rows seeded in 541 ms and a 50-row page returned in 17 ms on local PostgreSQL 18.6. This is not the one-million-row or p95 claim. Evidence: `docs/evidence/p01-s03-t03.md`.
+
+**P01.S03.T04 — Refresh vulnerable dependencies [DONE]**
+- Dependencies: P01.S03.T01.
+- Accept: no known advisories in the installed dependency tree; patch or same-major upgrades only; full suite green.
+- Validate: `pnpm audit`, the full verification suite and a first-run production build. Artifacts: updated manifests, lockfile, workspace overrides and evidence.
+- Result (2026-12-21): Next.js 16.4.6, NestJS 12.7.3 and Prisma 7.10.1, plus same-major overrides for six transitive packages. `pnpm audit` found no known vulnerabilities. 102/102 tests passed and the build passed on its first run. Evidence: `docs/evidence/p01-s03-t04.md`.
 
 ## P02 — Company identity, Personal scope and workspaces
 

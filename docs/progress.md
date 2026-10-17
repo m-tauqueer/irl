@@ -1,6 +1,8 @@
 # Implementation progress
 
-Updated: 2026-10-09. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
+Updated: 2026-12-21. Decision 0017 run in progress: P00–P02 verified, P03–P08 completed one subphase at a time.
+
+Previously updated: 2026-10-09. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
 
 Current review: P00–P08 logic corrections are recorded in `docs/evidence/p00-p08-logic-review.md`. Implementation exists through P08, but several earlier task acceptance requirements remain open. No new phase is authorized; live X, live AI and public distribution stay blocked.
 
@@ -48,6 +50,7 @@ The table below preserves historical implementation evidence. Where it previousl
 | P04.S04.T04 | BLOCKED | No repeated real X collection. Evidence: `docs/evidence/x-timeseries.md`. |
 | P05.S01–S03 | IN_PROGRESS | Hand-calculated velocity, cohorts, and saved-report replay passed. Evidence: `docs/evidence/p05.md`. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
+| P01.S03.T04 | DONE | 2026-12-21. Next.js 16.4.6, NestJS 12.7.3, Prisma 7.10.1 and same-major overrides. `pnpm audit` clean; 102/102 tests. Evidence: `docs/evidence/p01-s03-t04.md`. |
 
 ## Runtime pins prepared for P01
 
