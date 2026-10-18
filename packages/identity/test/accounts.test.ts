@@ -14,10 +14,16 @@ import {
   decryptString,
   disconnectVerifiedAccount,
   sha256,
+  addManualObservation,
+  appendSnapshotCorrection,
+  createManualPost,
+  decideAccountReview,
   renameAccountDisplay,
+  saveXLogin,
   upgradeManualAccount,
   type VerifiedSocialIdentity,
 } from "../src/index.js";
+import { fixtureIdentityEvidence, type IdentityEvidenceAdapter, type IdentityEvidenceCollector, type ProviderPostAuthorship } from "@ca/domain";
 
 const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://irl:irl_local_test@127.0.0.1:5433/postgres";
 const databaseName = "irl_accounts";
@@ -227,50 +233,6 @@ test("verified profiles have one owner and manual stubs cannot reserve them", as
     (error: unknown) => error instanceof ContractError && error.code === "FORBIDDEN_SCOPE",
   );
 
-  const stub = await createManualStub(pool, { actorUserId: outsider, scopeId: otherWorkspace, platform: "x", displayHandle: "@upgrade" });
-  const postId = randomUUID();
-  const foreignPost = randomUUID();
-  await pool.query(
-    "INSERT INTO posts (id, scope_id, account_id, manual_dedup_key, discovered_at, metadata_source) VALUES ($1, $2, $3, 'own', clock_timestamp(), 'MANUAL'), ($4, $5, $6, 'other', clock_timestamp(), 'MANUAL')",
-    [postId, otherWorkspace, stub.accountId, foreignPost, personalScope, claimed.accountId],
-  );
-  await assert.rejects(
-    () => upgradeManualAccount(pool, { actorUserId: outsider, scopeId: otherWorkspace, accountId: stub.accountId, identity: identity("person-1"), posts: [{ postId, externalPostId: "post-1" }] }),
-    (error: unknown) => error instanceof ContractError && error.code === "ACCOUNT_OWNERSHIP_CONFLICT",
-  );
-  const unchanged = await pool.query("SELECT identity_status, social_profile_id FROM scope_accounts WHERE id = $1", [stub.accountId]);
-  assert.equal(unchanged.rows[0].identity_status, "UNVERIFIED");
-  assert.equal(unchanged.rows[0].social_profile_id, null);
-  await assert.rejects(
-    () => upgradeManualAccount(pool, { actorUserId: outsider, scopeId: otherWorkspace, accountId: stub.accountId, identity: identity("new-official"), posts: [{ postId: foreignPost, externalPostId: "nope" }] }),
-    (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR",
-  );
-  const duplicate = randomUUID();
-  await pool.query("INSERT INTO posts (id, scope_id, account_id, manual_dedup_key, discovered_at, metadata_source) VALUES ($1, $2, $3, 'dup', clock_timestamp(), 'MANUAL')", [duplicate, otherWorkspace, stub.accountId]);
-  await assert.rejects(
-    () => upgradeManualAccount(pool, { actorUserId: outsider, scopeId: otherWorkspace, accountId: stub.accountId, identity: identity("rolled-back"), posts: [{ postId, externalPostId: "same" }, { postId: duplicate, externalPostId: "same" }] }),
-    (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
-  );
-  const rolled = await pool.query("SELECT identity_status FROM scope_accounts WHERE id = $1", [stub.accountId]);
-  assert.equal(rolled.rows[0].identity_status, "UNVERIFIED");
-  const upgraded = await upgradeManualAccount(pool, { actorUserId: outsider, scopeId: otherWorkspace, accountId: stub.accountId, identity: identity("new-official"), posts: [{ postId, externalPostId: "post-1" }] });
-  assert.equal(upgraded.accountId, stub.accountId);
-  const official = await pool.query(
-    `SELECT scope_accounts.identity_status, posts.external_post_id, posts.metadata_source, posts.manual_dedup_key
-     FROM scope_accounts JOIN posts ON posts.account_id = scope_accounts.id WHERE scope_accounts.id = $1 AND posts.id = $2`,
-    [stub.accountId, postId],
-  );
-  assert.equal(official.rows[0].identity_status, "VERIFIED");
-  assert.equal(official.rows[0].external_post_id, "post-1");
-  assert.equal(official.rows[0].metadata_source, "MANUAL");
-  assert.equal(official.rows[0].manual_dedup_key, "own");
-  const sameScopeStub = await createManualStub(pool, { actorUserId: outsider, scopeId: otherWorkspace, platform: "x", displayHandle: "@again" });
-  await assert.rejects(
-    () => upgradeManualAccount(pool, { actorUserId: outsider, scopeId: otherWorkspace, accountId: sameScopeStub.accountId, identity: identity("new-official"), posts: [] }),
-    (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
-  );
-  const secondStub = await pool.query("SELECT identity_status FROM scope_accounts WHERE id = $1", [sameScopeStub.accountId]);
-  assert.equal(secondStub.rows[0].identity_status, "UNVERIFIED");
   await pool.end();
 });
 
@@ -286,3 +248,256 @@ async function started(pool: pg.Pool, actorUserId: string, sessionId: string, sc
   });
   return { state: start.state, nonce: start.nonce };
 }
+
+function evidence(externalAccountId: string, posts: ProviderPostAuthorship[] = []): IdentityEvidenceCollector {
+  return fixtureIdentityEvidence({ profile: { platform: "x", identityNamespace: "global", externalAccountId, entityType: "profile", displayHandle: `@${externalAccountId}` }, posts });
+}
+
+async function manualPost(pool: pg.Pool, actorUserId: string, scopeId: string, accountId: string, dedupKey: string, likes: string[]): Promise<string> {
+  const { postId } = await createManualPost(pool, { actorUserId, scopeId, accountId, dedupKey, publishedAt: "2026-10-08T00:00:00.000Z" });
+  for (const [index, value] of likes.entries()) {
+    await addManualObservation(pool, {
+      actorUserId, scopeId, accountId, postId,
+      observedAt: `2026-10-${10 + index}T00:00:00.000Z`, collectedAt: `2026-10-${10 + index}T00:05:00.000Z`,
+      observationKey: `${dedupKey}-${index}`, metrics: [{ name: "likes", availability: "PRESENT", quality: "EXACT", value }],
+    });
+  }
+  return postId;
+}
+
+const providerTokens: string[] = [];
+
+function via(collector: IdentityEvidenceCollector): IdentityEvidenceAdapter {
+  return ({ accessToken }) => {
+    providerTokens.push(accessToken);
+    return collector;
+  };
+}
+
+// Save a provider login on the stub through the real OAuth attempt path; the token exchange is a local fake.
+async function saveLogin(pool: pg.Pool, actorUserId: string, scopeId: string, accountId: string): Promise<void> {
+  const sessionId = randomUUID();
+  const start = await beginOAuthAttempt(pool, { actorUserId, sessionId, scopeId, provider: "x", intendedAccountId: accountId, returnPath: `/scopes/${scopeId}/accounts`, encryptionKey });
+  await saveXLogin(pool, {
+    state: start.state, code: "code", actorUserId, sessionId, clientId: "client", clientSecret: "secret",
+    redirectUri: "http://localhost:3000/api/v1/oauth/callback", encryptionKey, keyId: "local-1",
+    fetchImpl: async () => new Response(JSON.stringify({ access_token: `access-${accountId}`, refresh_token: `refresh-${accountId}` }), { status: 200 }),
+  });
+}
+
+async function stubState(pool: pg.Pool, accountId: string) {
+  return (await pool.query("SELECT identity_status, connection_status, social_profile_id FROM scope_accounts WHERE id = $1", [accountId])).rows[0];
+}
+
+test("stub upgrade verifies provider evidence, keeps manual lineage and reviews same-scope duplicates", async () => {
+  const pool = await recreate();
+  const owner = await user(pool, "u-owner", "u-owner@example.com");
+  const admin = await user(pool, "u-admin", "u-admin@example.com");
+  const member = await user(pool, "u-member", "u-member@example.com");
+  const rival = await user(pool, "u-rival", "u-rival@example.com");
+  const workspace = (await createWorkspace(pool, { ownerUserId: owner, name: "Upgrade" })).scopeId;
+  const rivalScope = (await createWorkspace(pool, { ownerUserId: rival, name: "Hidden Rival Name" })).scopeId;
+  await pool.query("INSERT INTO memberships (scope_id, user_id, role, status) VALUES ($1, $2, 'ADMIN', 'ACTIVE'), ($1, $3, 'MEMBER', 'ACTIVE')", [workspace, admin, member]);
+  const stub = (await createManualStub(pool, { actorUserId: owner, scopeId: workspace, platform: "x", displayHandle: "@mine" })).accountId;
+  const postA = await manualPost(pool, owner, workspace, stub, "a", ["5", "7"]);
+  const postB = await manualPost(pool, owner, workspace, stub, "b", ["1"]);
+  const official = evidence("official-1", [
+    { externalPostId: "ext-a", authorExternalAccountId: "official-1" },
+    { externalPostId: "ext-b", authorExternalAccountId: "someone-else" },
+  ]);
+
+  let asked = 0;
+  const counting: IdentityEvidenceCollector = { ...official, resolveAuthenticatedProfile: async () => { asked += 1; return official.resolveAuthenticatedProfile(); } };
+  // Without a stored provider login there is no evidence source, and the provider is not asked.
+  await assert.rejects(
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(counting), posts: [] }),
+    (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED",
+  );
+  await saveLogin(pool, owner, workspace, stub);
+  // A login stored under another key cannot be opened.
+  await assert.rejects(
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey: Buffer.alloc(32, 1).toString("base64"), adapter: via(counting), posts: [] }),
+    (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED",
+  );
+  // Members cannot upgrade, and the provider is not asked before authorization.
+  await assert.rejects(
+    () => upgradeManualAccount(pool, { actorUserId: member, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(counting), posts: [] }),
+    (error: unknown) => error instanceof ContractError && error.code === "INSUFFICIENT_ROLE",
+  );
+  assert.equal(asked, 0);
+
+  // Invalid declared author and a post the provider did not return are both rejected; the stub is unchanged.
+  for (const posts of [[{ postId: postA, externalPostId: "ext-a" }, { postId: postB, externalPostId: "ext-b" }], [{ postId: postB, externalPostId: "ext-unknown" }]]) {
+    await assert.rejects(
+      () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(official), posts }),
+      (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR",
+    );
+  }
+  assert.deepEqual(await stubState(pool, stub), { identity_status: "UNVERIFIED", connection_status: "MANUAL_ONLY", social_profile_id: null });
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM social_profiles")).rows[0].count, 0);
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM posts WHERE account_id = $1 AND external_post_id IS NOT NULL", [stub])).rows[0].count, 0);
+  const mismatches = await pool.query("SELECT rejected_posts, collector_id FROM account_identity_evidence WHERE account_id = $1 AND outcome = 'AUTHOR_MISMATCH' ORDER BY created_at, id", [stub]);
+  assert.equal(mismatches.rowCount, 2);
+  assert.deepEqual(mismatches.rows[0].rejected_posts, [postB]);
+  assert.equal(mismatches.rows[0].collector_id, "fixture-identity-evidence");
+  // A caller-declared post that belongs to another account is rejected before the provider is asked.
+  const rivalStub = (await createManualStub(pool, { actorUserId: rival, scopeId: rivalScope, platform: "x" })).accountId;
+  await saveLogin(pool, rival, rivalScope, rivalStub);
+  const rivalPost = await manualPost(pool, rival, rivalScope, rivalStub, "r", []);
+  await assert.rejects(
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(counting), posts: [{ postId: rivalPost, externalPostId: "ext-a" }] }),
+    (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR",
+  );
+  assert.equal(asked, 0);
+
+  // Competing verified claim: a profile owned by another scope returns a generic conflict.
+  const rivalUpgrade = await upgradeManualAccount(pool, { actorUserId: rival, scopeId: rivalScope, accountId: rivalStub, encryptionKey, adapter: via(evidence("taken")), posts: [] });
+  assert.equal(rivalUpgrade.outcome, "upgraded");
+  await assert.rejects(
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(evidence("taken")), posts: [] }),
+    (error: unknown) => error instanceof ContractError && error.code === "ACCOUNT_OWNERSHIP_CONFLICT" && !error.message.includes("Hidden") && !error.message.includes(rivalScope),
+  );
+  assert.deepEqual(await stubState(pool, stub), { identity_status: "UNVERIFIED", connection_status: "MANUAL_ONLY", social_profile_id: null });
+  const conflict = await pool.query("SELECT social_profile_id, target_account_id FROM account_identity_evidence WHERE account_id = $1 AND outcome = 'OWNERSHIP_CONFLICT'", [stub]);
+  assert.deepEqual(conflict.rows, [{ social_profile_id: null, target_account_id: null }]);
+  // Two scopes racing for one unclaimed profile: one wins, the other gets the generic conflict.
+  const racerA = (await createManualStub(pool, { actorUserId: owner, scopeId: workspace, platform: "x" })).accountId;
+  const racerB = (await createManualStub(pool, { actorUserId: rival, scopeId: rivalScope, platform: "x" })).accountId;
+  await saveLogin(pool, owner, workspace, racerA);
+  await saveLogin(pool, rival, rivalScope, racerB);
+  const raced = await Promise.allSettled([
+    upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: racerA, encryptionKey, adapter: via(evidence("contested")), posts: [] }),
+    upgradeManualAccount(pool, { actorUserId: rival, scopeId: rivalScope, accountId: racerB, encryptionKey, adapter: via(evidence("contested")), posts: [] }),
+  ]);
+  assert.equal(raced.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(raced.filter((result) => result.status === "rejected" && result.reason instanceof ContractError && result.reason.code === "ACCOUNT_OWNERSHIP_CONFLICT").length, 1);
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM social_profiles WHERE external_account_id = 'contested'")).rows[0].count, 1);
+
+  // Rollback: a failure after the profile claim leaves no profile and an unverified stub.
+  await pool.query("UPDATE posts SET external_post_id = 'stale' WHERE id = $1", [postA]);
+  await assert.rejects(
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(official), posts: [{ postId: postA, externalPostId: "ext-a" }] }),
+    (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
+  );
+  assert.deepEqual(await stubState(pool, stub), { identity_status: "UNVERIFIED", connection_status: "MANUAL_ONLY", social_profile_id: null });
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM social_profiles WHERE external_account_id = 'official-1'")).rows[0].count, 0);
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM account_identity_evidence WHERE account_id = $1 AND outcome = 'VERIFIED'", [stub])).rows[0].count, 0);
+  await pool.query("UPDATE posts SET external_post_id = NULL WHERE id = $1", [postA]);
+
+  // A relink or disconnect while the provider answers invalidates the evidence.
+  const relinked: IdentityEvidenceCollector = { ...official, resolveAuthenticatedProfile: async () => {
+    await pool.query("UPDATE scope_accounts SET generation = generation + 1 WHERE id = $1", [stub]);
+    return official.resolveAuthenticatedProfile();
+  } };
+  await assert.rejects(
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(relinked), posts: [{ postId: postA, externalPostId: "ext-a" }] }),
+    (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
+  );
+  assert.equal((await stubState(pool, stub)).identity_status, "UNVERIFIED");
+
+  // Accepted matching-post import: the stub keeps its ids, manual source and self-reported observations.
+  const before = await pool.query("SELECT id, likes::text, source_kind, trust, observed_at FROM post_snapshots WHERE post_id = $1 ORDER BY observed_at", [postA]);
+  const upgraded = await upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(official), posts: [{ postId: postA, externalPostId: "ext-a" }] });
+  assert.equal(upgraded.outcome, "upgraded");
+  assert.equal(upgraded.accountId, stub);
+  assert.equal(providerTokens.at(-1), `access-${stub}`);
+  const verifiedStub = await stubState(pool, stub);
+  assert.equal(verifiedStub.identity_status, "VERIFIED");
+  const accepted = await pool.query("SELECT external_post_id, metadata_source, manual_dedup_key FROM posts WHERE id = $1", [postA]);
+  assert.deepEqual(accepted.rows[0], { external_post_id: "ext-a", metadata_source: "MANUAL", manual_dedup_key: "a" });
+  assert.equal((await pool.query("SELECT external_post_id FROM posts WHERE id = $1", [postB])).rows[0].external_post_id, null);
+  const after = await pool.query("SELECT id, likes::text, source_kind, trust, observed_at FROM post_snapshots WHERE post_id = $1 ORDER BY observed_at", [postA]);
+  assert.deepEqual(after.rows, before.rows);
+  assert.ok(after.rows.every((row) => row.source_kind === "MANUAL" && row.trust === "SELF_REPORTED"));
+  const proof = await pool.query("SELECT social_profile_id, verified_posts FROM account_identity_evidence WHERE id = $1", [upgraded.evidenceId]);
+  assert.equal(proof.rows[0].social_profile_id, verifiedStub.social_profile_id);
+  assert.deepEqual(proof.rows[0].verified_posts, [{ postId: postA, externalPostId: "ext-a" }]);
+  await assert.rejects(
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(official), posts: [] }),
+    (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
+  );
+
+  // Same-scope duplicate: a second stub for the same profile opens a review instead of merging.
+  const duplicate = (await createManualStub(pool, { actorUserId: owner, scopeId: workspace, platform: "x", displayHandle: "@mine-again" })).accountId;
+  await saveLogin(pool, owner, workspace, duplicate);
+  const postC = await manualPost(pool, owner, workspace, duplicate, "a", ["9"]);
+  const original = await pool.query("SELECT id, binding_id, observed_at FROM post_snapshots WHERE post_id = $1", [postC]);
+  const firstCorrection = await appendSnapshotCorrection(pool, {
+    actorUserId: owner, scopeId: workspace, accountId: duplicate, bindingId: original.rows[0].binding_id, postId: postC,
+    supersedesSnapshotId: original.rows[0].id, observedAt: original.rows[0].observed_at, collectedAt: new Date("2026-10-10T01:00:00.000Z"),
+    observationKey: "c-correction", metrics: [{ name: "likes", availability: "PRESENT", quality: "EXACT", value: "11" }],
+  });
+  // A correction of the correction, recorded with an earlier collection time, must still copy after its predecessor.
+  await appendSnapshotCorrection(pool, {
+    actorUserId: owner, scopeId: workspace, accountId: duplicate, bindingId: original.rows[0].binding_id, postId: postC,
+    supersedesSnapshotId: firstCorrection.snapshotId, observedAt: original.rows[0].observed_at, collectedAt: new Date("2026-10-10T00:30:00.000Z"),
+    observationKey: "c-correction-2", metrics: [{ name: "likes", availability: "PRESENT", quality: "EXACT", value: "12" }],
+  });
+  const duplicateEvidence = evidence("official-1", [{ externalPostId: "ext-c", authorExternalAccountId: "official-1" }]);
+  const review = await upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: duplicate, encryptionKey, adapter: via(duplicateEvidence), posts: [{ postId: postC, externalPostId: "ext-c" }] });
+  assert.equal(review.outcome, "review_required");
+  if (review.outcome !== "review_required") throw new Error("expected review");
+  const repeat = await upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: duplicate, encryptionKey, adapter: via(duplicateEvidence), posts: [{ postId: postC, externalPostId: "ext-c" }] });
+  assert.deepEqual(repeat, review);
+  await assert.rejects(
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: duplicate, encryptionKey, adapter: via(duplicateEvidence), posts: [] }),
+    (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
+  );
+  assert.deepEqual(await stubState(pool, duplicate), { identity_status: "UNVERIFIED", connection_status: "MANUAL_ONLY", social_profile_id: null });
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM posts WHERE account_id = $1", [stub])).rows[0].count, 2);
+  await assert.rejects(
+    () => decideAccountReview(pool, { actorUserId: member, scopeId: workspace, reviewId: review.reviewId, decision: "approve" }),
+    (error: unknown) => error instanceof ContractError && error.code === "INSUFFICIENT_ROLE",
+  );
+  await assert.rejects(
+    () => decideAccountReview(pool, { actorUserId: rival, scopeId: rivalScope, reviewId: review.reviewId, decision: "approve" }),
+    (error: unknown) => error instanceof ContractError && error.code === "NOT_FOUND",
+  );
+  const approved = await decideAccountReview(pool, { actorUserId: admin, scopeId: workspace, reviewId: review.reviewId, decision: "approve" });
+  assert.deepEqual(approved, { status: "APPROVED", importedPosts: 1, importedSnapshots: 3 });
+  const imported = await pool.query(
+    "SELECT id, external_post_id, metadata_source, manual_dedup_key, content_metadata -> 'importedFrom' AS lineage FROM posts WHERE account_id = $1 AND external_post_id = 'ext-c'",
+    [stub],
+  );
+  assert.equal(imported.rows[0].metadata_source, "MANUAL");
+  assert.equal(imported.rows[0].manual_dedup_key, null);
+  assert.deepEqual(imported.rows[0].lineage, { accountId: duplicate, postId: postC, reviewId: review.reviewId });
+  // Each copy keeps its value, provenance and observation time, and its correction chain stays inside the copied post.
+  const copies = await pool.query(
+    `SELECT copy.likes::text AS likes, copy.source_kind, copy.trust, copy.observed_at, previous.likes::text AS supersedes_likes, previous.post_id AS supersedes_post
+     FROM post_snapshots copy LEFT JOIN post_snapshots previous ON previous.id = copy.supersedes_snapshot_id
+     WHERE copy.post_id = $1 ORDER BY copy.likes::int`,
+    [imported.rows[0].id],
+  );
+  assert.deepEqual(copies.rows.map((row) => [row.likes, row.supersedes_likes, row.source_kind, row.trust]), [
+    ["9", null, "MANUAL", "SELF_REPORTED"], ["11", "9", "MANUAL", "SELF_REPORTED"], ["12", "11", "MANUAL", "SELF_REPORTED"],
+  ]);
+  assert.ok(copies.rows.every((row) => row.observed_at.getTime() === original.rows[0].observed_at.getTime()));
+  assert.ok(copies.rows.every((row) => row.supersedes_post === null || row.supersedes_post === imported.rows[0].id));
+  const lineage = await pool.query("SELECT deletion_state, (SELECT count(*)::int FROM post_snapshots WHERE post_id = posts.id) AS snapshots FROM posts WHERE id = $1", [postC]);
+  assert.deepEqual(lineage.rows[0], { deletion_state: "MERGED", snapshots: 3 });
+  assert.deepEqual(await stubState(pool, duplicate), { identity_status: "UNVERIFIED", connection_status: "MANUAL_ONLY", social_profile_id: null });
+  await assert.rejects(
+    () => decideAccountReview(pool, { actorUserId: owner, scopeId: workspace, reviewId: review.reviewId, decision: "approve" }),
+    (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
+  );
+
+  // A rejected review imports nothing and leaves the stub usable.
+  const third = (await createManualStub(pool, { actorUserId: owner, scopeId: workspace, platform: "x" })).accountId;
+  await saveLogin(pool, owner, workspace, third);
+  const postD = await manualPost(pool, owner, workspace, third, "d", ["2"]);
+  const declined = await upgradeManualAccount(pool, {
+    actorUserId: owner, scopeId: workspace, accountId: third,
+    encryptionKey, adapter: via(evidence("official-1", [{ externalPostId: "ext-d", authorExternalAccountId: "official-1" }])), posts: [{ postId: postD, externalPostId: "ext-d" }],
+  });
+  if (declined.outcome !== "review_required") throw new Error("expected review");
+  assert.deepEqual(await decideAccountReview(pool, { actorUserId: owner, scopeId: workspace, reviewId: declined.reviewId, decision: "reject" }), { status: "REJECTED", importedPosts: 0, importedSnapshots: 0 });
+  assert.equal((await pool.query("SELECT deletion_state FROM posts WHERE id = $1", [postD])).rows[0].deletion_state, "ACTIVE");
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM posts WHERE external_post_id = 'ext-d'")).rows[0].count, 0);
+  const audits = await pool.query("SELECT action FROM audit_events WHERE scope_id = $1 AND action LIKE 'account.%' ORDER BY created_at", [workspace]);
+  const actions = audits.rows.map((row) => row.action);
+  for (const action of ["account.identity_evidence.author_mismatch", "account.identity_evidence.ownership_conflict", "account.upgrade", "account.identity_evidence.review_required", "account.review_import", "account.review_reject"]) {
+    assert.ok(actions.includes(action), action);
+  }
+  await pool.end();
+});

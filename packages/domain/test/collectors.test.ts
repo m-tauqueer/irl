@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SchemaError } from "@ca/contracts";
-import { FIXTURE_COLLECTORS, assertSourceAttribution, classifyProviderFailure, isFullyCapable, metricColumns, missingCapabilities, normalizeMetric } from "../src/index.js";
+import { FIXTURE_COLLECTORS, assertSourceAttribution, classifyProviderFailure, fixtureIdentityEvidence, isFullyCapable, metricColumns, missingCapabilities, normalizeMetric, verifyDeclaredAuthorship } from "../src/index.js";
 
 test("fixture collectors without impressions or discovery are not fully capable and cannot publish", () => {
   const incomplete = FIXTURE_COLLECTORS.filter((collector) => collector.id !== "fixture-read-complete");
@@ -44,4 +44,20 @@ test("manual count validation rejects negative and out-of-storage-range exact co
   for (const value of ["-1", "9223372036854775808"]) {
     assert.throws(() => metricColumns([{ name: "likes", availability: "PRESENT", quality: "EXACT", value }], "manual", "post"));
   }
+});
+
+test("declared post authorship verifies only against provider-returned authors", async () => {
+  const evidence = fixtureIdentityEvidence({
+    profile: { platform: "x", identityNamespace: "global", externalAccountId: "me", entityType: "profile" },
+    posts: [
+      { externalPostId: "mine", authorExternalAccountId: "me" },
+      { externalPostId: "theirs", authorExternalAccountId: "someone-else" },
+    ],
+  });
+  const profile = await evidence.resolveAuthenticatedProfile();
+  const returned = await evidence.lookupPostAuthors(["mine", "theirs", "unknown"]);
+  assert.deepEqual(verifyDeclaredAuthorship(profile, ["mine", "theirs", "unknown"], returned), { verified: ["mine"], rejected: ["theirs", "unknown"] });
+  const ambiguous = [{ externalPostId: "mine", authorExternalAccountId: "me" }, { externalPostId: "mine", authorExternalAccountId: "other" }];
+  assert.deepEqual(verifyDeclaredAuthorship(profile, ["mine"], ambiguous), { verified: [], rejected: ["mine"] });
+  assert.deepEqual(verifyDeclaredAuthorship(profile, [], returned), { verified: [], rejected: [] });
 });

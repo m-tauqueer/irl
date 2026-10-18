@@ -369,6 +369,29 @@ model OAuthAttempt {
   @@map("oauth_attempts")
 }
 
+// Foreign keys, the outcome check and the one-pending-review index live in migration SQL.
+model AccountIdentityEvidence {
+  id                String    @id @db.Uuid
+  scopeId           String    @map("scope_id") @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  targetAccountId   String?   @map("target_account_id") @db.Uuid
+  socialProfileId   String?   @map("social_profile_id") @db.Uuid
+  collectorId       String    @map("collector_id")
+  adapterVersion    String    @map("adapter_version")
+  outcome           String
+  reviewStatus      String?   @map("review_status")
+  verifiedPosts     Json      @default("[]") @map("verified_posts") @db.JsonB
+  rejectedPosts     Json      @default("[]") @map("rejected_posts") @db.JsonB
+  imported          Json      @default("[]") @db.JsonB
+  requestedByUserId String?   @map("requested_by_user_id") @db.Uuid
+  decidedByUserId   String?   @map("decided_by_user_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedAt         DateTime? @map("decided_at") @db.Timestamptz(3)
+
+  @@index([scopeId, createdAt], map: "account_identity_evidence_scope_created_idx")
+  @@map("account_identity_evidence")
+}
+
 model Post {
   id              String    @id @db.Uuid
   scopeId         String    @map("scope_id") @db.Uuid

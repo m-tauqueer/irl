@@ -83,3 +83,61 @@ export const FIXTURE_COLLECTORS: CollectorDefinition[] = [
 ];
 
 for (const collector of FIXTURE_COLLECTORS) registerCollector(collector);
+
+// Provider-verified identity evidence for a stub-to-official upgrade.
+// A live adapter answers from an authenticated provider session; fixtures answer from declared data.
+export interface ProviderProfileEvidence {
+  platform: string;
+  identityNamespace: string;
+  externalAccountId: string;
+  entityType: string;
+  displayHandle?: string | null;
+  displayName?: string | null;
+}
+
+export interface ProviderPostAuthorship {
+  externalPostId: string;
+  authorExternalAccountId: string;
+}
+
+export interface IdentityEvidenceCollector {
+  collectorId: string;
+  adapterVersion: string;
+  resolveAuthenticatedProfile(): Promise<ProviderProfileEvidence>;
+  lookupPostAuthors(externalPostIds: string[]): Promise<ProviderPostAuthorship[]>;
+}
+
+// The server builds a collector from the stub's own stored provider login; callers never supply evidence directly.
+export type IdentityEvidenceAdapter = (session: { accessToken: string }) => IdentityEvidenceCollector;
+
+export function fixtureIdentityEvidence(input: { profile: ProviderProfileEvidence; posts: ProviderPostAuthorship[] }): IdentityEvidenceCollector {
+  return {
+    collectorId: "fixture-identity-evidence",
+    adapterVersion: "fixture-1",
+    resolveAuthenticatedProfile: async () => ({ ...input.profile }),
+    lookupPostAuthors: async (externalPostIds) => input.posts.filter((post) => externalPostIds.includes(post.externalPostId)).map((post) => ({ ...post })),
+  };
+}
+
+// A declared post is verified only when the provider returned it with the authenticated profile as author.
+// A post the provider did not return is not verified.
+export function verifyDeclaredAuthorship(
+  profile: Pick<ProviderProfileEvidence, "externalAccountId">,
+  declaredExternalPostIds: string[],
+  returned: ProviderPostAuthorship[],
+): { verified: string[]; rejected: string[] } {
+  const authors = new Map<string, Set<string>>();
+  for (const post of returned) {
+    const set = authors.get(post.externalPostId) ?? new Set<string>();
+    set.add(post.authorExternalAccountId);
+    authors.set(post.externalPostId, set);
+  }
+  const verified: string[] = [];
+  const rejected: string[] = [];
+  for (const id of declaredExternalPostIds) {
+    const set = authors.get(id);
+    if (set && set.size === 1 && set.has(profile.externalAccountId)) verified.push(id);
+    else rejected.push(id);
+  }
+  return { verified, rejected };
+}

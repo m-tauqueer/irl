@@ -1,5 +1,18 @@
 import { parseScopeId, type ScopeKind, type WorkspaceRole } from "@ca/contracts";
-export { FIXTURE_COLLECTORS, collectorById, isFullyCapable, missingCapabilities, registerCollector, type CollectorDefinition } from "./collectors.js";
+export {
+  FIXTURE_COLLECTORS,
+  collectorById,
+  fixtureIdentityEvidence,
+  isFullyCapable,
+  missingCapabilities,
+  registerCollector,
+  verifyDeclaredAuthorship,
+  type CollectorDefinition,
+  type IdentityEvidenceAdapter,
+  type IdentityEvidenceCollector,
+  type ProviderPostAuthorship,
+  type ProviderProfileEvidence,
+} from "./collectors.js";
 export { assertObservationTime, assertSourceAttribution, metricColumns, normalizeMetric, type MetricDraft, type NormalizedMetric } from "./observations.js";
 export { classifyProviderFailure, type ClassifiedFailure, type ProviderFailureKind } from "./failures.js";
 export { X_READ_ADAPTER, discoverEligiblePage, planPoll, type DiscoveredPost } from "./discovery.js";

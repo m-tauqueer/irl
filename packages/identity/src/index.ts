@@ -22,11 +22,13 @@ export {
   beginOAuthAttempt,
   completeOAuthAttempt,
   createManualStub,
+  decideAccountReview,
   disconnectVerifiedAccount,
   renameAccountDisplay,
   safeReturnPath,
   upgradeManualAccount,
   type OAuthStart,
+  type UpgradeOutcome,
   type VerifiedSocialIdentity,
 } from "./accounts.js";
 export {

@@ -252,11 +252,12 @@ Status: partial implementation with corrected OAuth/refresh behavior and outstan
 - Validate: actor/session swap, removed admin, simultaneous callbacks and reconnect to another profile. Artifacts: callback orchestration and provider-neutral contract tests.
 - Result (2026-10-07): the orchestration consumes one attempt, rechecks the actor and role, and refuses a different profile on a frozen account. The HTTP callback returns CAPABILITY_UNAVAILABLE because no provider exchange is registered. Evidence: `docs/evidence/p03-s01.md`.
 
-**P03.S01.T04 — Implement reviewed stub-to-official upgrade [IN_PROGRESS]**
+**P03.S01.T04 — Implement reviewed stub-to-official upgrade [DONE]**
 - Dependencies: P03.S01.T03.
 - Accept: transaction verifies profile claim/post authorship and preserves manual lineage; same-scope duplicates require explicit review; foreign ownership returns generic conflict.
 - Validate: invalid declared author, competing verified claim, same-scope duplicate, rollback and accepted matching-post import. Artifacts: upgrade/reconciliation workflow and auditable identity evidence.
 - Result (2026-10-07): a failed upgrade leaves the stub unverified. A matching post keeps its manual source. A same-scope duplicate is not merged. Evidence: `docs/evidence/p03-s01.md`.
+- Result (2026-12-21): the upgrade no longer trusts caller-declared ids. The server opens the stub's own saved provider login and asks a provider-neutral `IdentityEvidenceCollector` for the authenticated profile and the author of each declared post. A wrong author or an unreturned post is rejected and recorded as evidence. A foreign owner gets the generic conflict. A same-scope owner opens a PENDING review; an owner/admin approves (copies verified posts with their self-reported observations and lineage) or rejects. Accepted on a fixture collector in PostgreSQL; a live X evidence adapter is still behind P00.S02.T02. Evidence: `docs/evidence/p03-s01.md`.
 
 ### P03.S02 — Credential refresh and connector lifecycle
 

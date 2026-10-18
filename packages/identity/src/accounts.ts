@@ -2,8 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
+import { verifyDeclaredAuthorship, type IdentityEvidenceAdapter, type IdentityEvidenceCollector } from "@ca/domain";
 import { authorize } from "./access.js";
-import { encryptString, randomToken, sha256 } from "./crypto.js";
+import { decryptString, encryptString, randomToken, sha256 } from "./crypto.js";
 
 const INSTALLATION_ID = "00000000-0000-4000-8000-000000000001";
 const OAUTH_TTL_MS = 10 * 60 * 1000;
@@ -301,38 +302,360 @@ export async function completeOAuthAttempt(
   });
 }
 
+interface DeclaredPost {
+  postId: string;
+  externalPostId: string;
+}
+
+interface EvidenceRecord {
+  scopeId: string;
+  accountId: string;
+  actorUserId: string;
+  collector: IdentityEvidenceCollector;
+  outcome: "VERIFIED" | "AUTHOR_MISMATCH" | "OWNERSHIP_CONFLICT" | "REVIEW_REQUIRED";
+  socialProfileId?: string | null;
+  targetAccountId?: string | null;
+  verified?: DeclaredPost[];
+  rejected?: string[];
+}
+
+async function recordEvidence(client: pg.PoolClient, input: EvidenceRecord): Promise<string> {
+  const id = randomUUID();
+  await client.query(
+    `INSERT INTO account_identity_evidence (id, scope_id, account_id, target_account_id, social_profile_id, collector_id, adapter_version, outcome, review_status, verified_posts, rejected_posts, requested_by_user_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12)`,
+    [
+      id, input.scopeId, input.accountId, input.targetAccountId ?? null, input.socialProfileId ?? null,
+      input.collector.collectorId, input.collector.adapterVersion, input.outcome,
+      input.outcome === "REVIEW_REQUIRED" ? "PENDING" : null,
+      JSON.stringify(input.verified ?? []), JSON.stringify(input.rejected ?? []), input.actorUserId,
+    ],
+  );
+  await audit(client, input.scopeId, input.actorUserId, `account.identity_evidence.${input.outcome.toLowerCase()}`, [input.accountId, id]);
+  return id;
+}
+
+// Rejections are recorded in their own transaction so the evidence survives the rollback of the upgrade.
+async function recordRejection(pool: pg.Pool, input: EvidenceRecord): Promise<void> {
+  try {
+    await withTransaction(pool, async (client) => {
+      await authorize(client, input.actorUserId, input.scopeId, "manage_connector");
+      await lockAccount(client, input.scopeId, input.accountId);
+      await recordEvidence(client, input);
+    });
+  } catch {
+    // Recording is best effort; the caller's original error is the one returned.
+  }
+}
+
+async function assertStubPosts(client: pg.PoolClient, scopeId: string, accountId: string, posts: DeclaredPost[]): Promise<void> {
+  if (posts.length === 0) return;
+  const owned = await client.query(
+    "SELECT id FROM posts WHERE scope_id = $1 AND account_id = $2 AND id = ANY($3::uuid[]) AND deletion_state = 'ACTIVE'",
+    [scopeId, accountId, posts.map((post) => post.postId)],
+  );
+  if (owned.rowCount !== posts.length) throw new ContractError("VALIDATION_ERROR");
+}
+
+interface StubLogin {
+  account: AccountRow;
+  generation: number;
+  credentialId: string;
+  accessCiphertext: Buffer;
+}
+
+// The stub must hold a live provider login saved by an authorized OAuth attempt for this account.
+async function lockStub(client: pg.PoolClient, input: { actorUserId: string; scopeId: string; accountId: string }, posts: DeclaredPost[]): Promise<StubLogin> {
+  await authorize(client, input.actorUserId, input.scopeId, "manage_connector");
+  const account = await lockAccount(client, input.scopeId, input.accountId);
+  if (account.identity_status !== "UNVERIFIED") throw new ContractError("CONFLICT");
+  await assertStubPosts(client, input.scopeId, account.id, posts);
+  const login = await client.query<{ generation: number; credential_id: string; access_ciphertext: Buffer }>(
+    `SELECT scope_accounts.generation, credentials.id AS credential_id, credentials.access_ciphertext
+     FROM scope_accounts
+     JOIN collector_bindings ON collector_bindings.account_id = scope_accounts.id AND collector_bindings.scope_id = scope_accounts.scope_id
+       AND collector_bindings.source_kind = 'OFFICIAL_API' AND collector_bindings.superseded_at IS NULL
+     JOIN credentials ON credentials.binding_id = collector_bindings.id AND credentials.account_id = scope_accounts.id
+       AND credentials.scope_id = scope_accounts.scope_id AND credentials.revoked_at IS NULL
+     WHERE scope_accounts.id = $1 AND scope_accounts.scope_id = $2
+     ORDER BY collector_bindings.created_at DESC, credentials.id LIMIT 1`,
+    [account.id, input.scopeId],
+  );
+  const row = login.rows[0];
+  if (!row) throw new ContractError("REAUTH_REQUIRED");
+  return { account, generation: row.generation, credentialId: row.credential_id, accessCiphertext: row.access_ciphertext };
+}
+
+export type UpgradeOutcome =
+  | { accountId: string; outcome: "upgraded"; evidenceId: string }
+  | { accountId: string; outcome: "review_required"; reviewId: string };
+
+function samePosts(left: DeclaredPost[], right: DeclaredPost[]): boolean {
+  const key = (posts: DeclaredPost[]) => JSON.stringify([...posts].map((post) => [post.postId, post.externalPostId]).sort());
+  return key(left) === key(right);
+}
+
+/**
+ * Upgrade an unverified manual stub using provider-verified evidence.
+ * The evidence collector is built from the stub's own stored provider login; it resolves the
+ * authenticated profile and the author of each declared post. Caller-declared identities and
+ * authorship are never trusted on their own.
+ */
 export async function upgradeManualAccount(
   pool: pg.Pool,
-  input: { actorUserId: string; scopeId: string; accountId: string; identity: VerifiedSocialIdentity; posts: Array<{ postId: string; externalPostId: string }> },
-): Promise<{ accountId: string }> {
+  input: {
+    actorUserId: string;
+    scopeId: string;
+    accountId: string;
+    encryptionKey: string;
+    adapter: IdentityEvidenceAdapter;
+    posts: Array<{ postId: string; externalPostId: string }>;
+  },
+): Promise<UpgradeOutcome> {
   const posts = input.posts.map((post) => ({ postId: postUuid(post.postId), externalPostId: token(post.externalPostId, "external", 200) }));
   if (new Set(posts.map((post) => post.postId)).size !== posts.length) throw new ContractError("VALIDATION_ERROR");
+  if (new Set(posts.map((post) => post.externalPostId)).size !== posts.length) throw new ContractError("VALIDATION_ERROR");
+  // Authorize and check the stub and its stored login before any provider request.
+  const login = await withTransaction(pool, (client) => lockStub(client, input, posts));
+  let accessToken: string;
+  try {
+    accessToken = decryptString(input.encryptionKey, login.accessCiphertext);
+  } catch {
+    throw new ContractError("REAUTH_REQUIRED");
+  }
+  let collector: IdentityEvidenceCollector;
+  let identity: VerifiedSocialIdentity;
+  let authors: Awaited<ReturnType<IdentityEvidenceCollector["lookupPostAuthors"]>>;
+  try {
+    collector = input.adapter({ accessToken });
+    if (process.env.NODE_ENV === "production" && collector.collectorId.startsWith("fixture-")) throw new ContractError("CAPABILITY_UNAVAILABLE");
+    identity = identityOf(await collector.resolveAuthenticatedProfile());
+    authors = posts.length > 0 ? await collector.lookupPostAuthors(posts.map((post) => post.externalPostId)) : [];
+  } catch (error) {
+    if (error instanceof ContractError) throw error;
+    throw new ContractError("SERVICE_UNAVAILABLE");
+  }
+  if (identity.platform !== login.account.platform) throw new ContractError("CONFLICT");
+  const authorship = verifyDeclaredAuthorship(identity, posts.map((post) => post.externalPostId), authors);
+  const verified = posts.filter((post) => authorship.verified.includes(post.externalPostId));
+  const record = { scopeId: input.scopeId, accountId: input.accountId, actorUserId: input.actorUserId, collector };
+  if (authorship.rejected.length > 0) {
+    const rejected = posts.filter((post) => authorship.rejected.includes(post.externalPostId)).map((post) => post.postId);
+    await recordRejection(pool, { ...record, outcome: "AUTHOR_MISMATCH", verified, rejected });
+    throw new ContractError("VALIDATION_ERROR");
+  }
+  let foreign = false;
+  try {
+    return await withTransaction(pool, async (client) => {
+      // Profile lock before account lock, the same order as OAuth completion.
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [profileKey(identity)]);
+      const current = await lockStub(client, input, posts);
+      // A disconnect, relink or replaced login while the provider answered invalidates the evidence.
+      if (current.generation !== login.generation || current.credentialId !== login.credentialId) throw new ContractError("CONFLICT");
+      const account = current.account;
+      const owner = await client.query<{ id: string; account_id: string | null; scope_id: string | null }>(
+        `SELECT social_profiles.id, scope_accounts.id AS account_id, scope_accounts.scope_id
+         FROM social_profiles
+         LEFT JOIN scope_accounts ON scope_accounts.social_profile_id = social_profiles.id
+         WHERE social_profiles.platform = $1 AND social_profiles.identity_namespace = $2
+           AND social_profiles.external_account_id = $3 AND social_profiles.entity_type = $4
+         FOR UPDATE OF social_profiles`,
+        [identity.platform, identity.identityNamespace, identity.externalAccountId, identity.entityType],
+      );
+      const claimed = owner.rows[0];
+      if (claimed?.account_id && claimed.scope_id !== input.scopeId) {
+        foreign = true;
+        throw new ContractError("ACCOUNT_OWNERSHIP_CONFLICT");
+      }
+      if (claimed?.account_id) {
+        // A same-scope account already owns the profile: open an explicit review, never merge silently.
+        const pending = await client.query<{ id: string; target_account_id: string; verified_posts: DeclaredPost[] }>(
+          "SELECT id, target_account_id, verified_posts FROM account_identity_evidence WHERE account_id = $1 AND scope_id = $2 AND review_status = 'PENDING'",
+          [account.id, input.scopeId],
+        );
+        const open = pending.rows[0];
+        if (open) {
+          if (open.target_account_id !== claimed.account_id || !samePosts(open.verified_posts, verified)) throw new ContractError("CONFLICT");
+          return { accountId: account.id, outcome: "review_required" as const, reviewId: open.id };
+        }
+        const reviewId = await recordEvidence(client, {
+          ...record, outcome: "REVIEW_REQUIRED", socialProfileId: claimed.id, targetAccountId: claimed.account_id, verified,
+        });
+        return { accountId: account.id, outcome: "review_required" as const, reviewId };
+      }
+      const bound = await bindVerifiedIdentity(client, { actorUserId: input.actorUserId, scopeId: input.scopeId, identity, intendedAccountId: account.id });
+      try {
+        for (const post of verified) {
+          const updated = await client.query(
+            `UPDATE posts SET external_post_id = $4
+             WHERE id = $1::uuid AND account_id = $2 AND scope_id = $3 AND (external_post_id IS NULL OR external_post_id = $4)`,
+            [post.postId, account.id, input.scopeId, post.externalPostId],
+          );
+          if (updated.rowCount !== 1) throw new ContractError("CONFLICT");
+        }
+      } catch (error) {
+        if (typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code === "23505") throw new ContractError("CONFLICT");
+        throw error;
+      }
+      const profile = await client.query<{ social_profile_id: string }>("SELECT social_profile_id FROM scope_accounts WHERE id = $1 AND scope_id = $2", [account.id, input.scopeId]);
+      const evidenceId = await recordEvidence(client, { ...record, outcome: "VERIFIED", socialProfileId: profile.rows[0]!.social_profile_id, verified });
+      await audit(client, input.scopeId, input.actorUserId, "account.upgrade", [bound.accountId, ...verified.map((post) => post.postId)]);
+      return { accountId: bound.accountId, outcome: "upgraded" as const, evidenceId };
+    });
+  } catch (error) {
+    // The generic conflict never names the owning scope; the evidence row omits the foreign profile.
+    if (foreign) await recordRejection(pool, { ...record, outcome: "OWNERSHIP_CONFLICT", verified });
+    throw error;
+  }
+}
+
+interface SnapshotRow {
+  id: string;
+  observation_key: string;
+  source_kind: "MANUAL" | "IMPORT";
+  trust: string;
+  supersedes_snapshot_id: string | null;
+}
+
+const SNAPSHOT_COPY_COLUMNS = [
+  "observed_at", "collected_at", "provider_measured_at", "measurement_kind", "period_start", "period_end", "source_kind", "trust",
+  "source_version", "metric_schema_version", "quality", "metric_metadata", "impressions", "views", "reach", "likes", "replies",
+  "comments", "reposts", "quotes", "bookmarks", "clicks", "profile_visits",
+].join(", ");
+
+async function manualBinding(client: pg.PoolClient, scopeId: string, accountId: string, sourceKind: "MANUAL" | "IMPORT"): Promise<string> {
+  const binding = await client.query<{ id: string }>(
+    "SELECT id FROM collector_bindings WHERE account_id = $1 AND scope_id = $2 AND source_kind = $3 AND superseded_at IS NULL ORDER BY created_at, id LIMIT 1",
+    [accountId, scopeId, sourceKind],
+  );
+  if (binding.rows[0]) return binding.rows[0].id;
+  const id = randomUUID();
+  await client.query(
+    `INSERT INTO collector_bindings (id, scope_id, account_id, source_kind, adapter_version, capability_version, status)
+     VALUES ($1, $2, $3, $4, 'manual-1', 'manual-1', 'ACTIVE')`,
+    [id, scopeId, accountId, sourceKind],
+  );
+  return id;
+}
+
+/**
+ * Decide a same-scope duplicate review. Approval imports only provider-verified posts into the
+ * account that owns the profile. Copies keep their self-reported provenance and observation times;
+ * the stub keeps its originals, which are marked MERGED, as lineage.
+ */
+export async function decideAccountReview(
+  pool: pg.Pool,
+  input: { actorUserId: string; scopeId: string; reviewId: string; decision: "approve" | "reject" },
+): Promise<{ status: "APPROVED" | "REJECTED"; importedPosts: number; importedSnapshots: number }> {
+  if (input.decision !== "approve" && input.decision !== "reject") throw new ContractError("VALIDATION_ERROR");
+  const reviewId = postUuid(input.reviewId);
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "manage_connector");
-    const account = await lockAccount(client, input.scopeId, input.accountId);
-    if (account.identity_status !== "UNVERIFIED") throw new ContractError("CONFLICT");
-    if (posts.length > 0) {
-      const owned = await client.query(
-        "SELECT id FROM posts WHERE scope_id = $1 AND account_id = $2 AND id = ANY($3::uuid[])",
-        [input.scopeId, account.id, posts.map((post) => post.postId)],
+    const peek = await client.query<{ account_id: string; target_account_id: string }>(
+      "SELECT account_id, target_account_id FROM account_identity_evidence WHERE id = $1 AND scope_id = $2 AND outcome = 'REVIEW_REQUIRED'",
+      [reviewId, input.scopeId],
+    );
+    if (!peek.rows[0]) throw new ContractError("NOT_FOUND");
+    // Accounts first, in id order, then the review row: the same order an upgrade uses.
+    for (const id of [peek.rows[0].account_id, peek.rows[0].target_account_id].sort()) await lockAccount(client, input.scopeId, id);
+    const found = await client.query<{ id: string; account_id: string; target_account_id: string; social_profile_id: string; review_status: string; verified_posts: DeclaredPost[] }>(
+      `SELECT id, account_id, target_account_id, social_profile_id, review_status, verified_posts
+       FROM account_identity_evidence WHERE id = $1 AND scope_id = $2 AND outcome = 'REVIEW_REQUIRED' FOR UPDATE`,
+      [reviewId, input.scopeId],
+    );
+    const review = found.rows[0];
+    if (!review) throw new ContractError("NOT_FOUND");
+    if (review.review_status !== "PENDING") throw new ContractError("CONFLICT");
+    const stub = await lockAccount(client, input.scopeId, review.account_id);
+    const target = await lockAccount(client, input.scopeId, review.target_account_id);
+    if (input.decision === "reject") {
+      await client.query(
+        "UPDATE account_identity_evidence SET review_status = 'REJECTED', decided_by_user_id = $2, decided_at = clock_timestamp() WHERE id = $1",
+        [review.id, input.actorUserId],
       );
-      if (owned.rowCount !== posts.length) throw new ContractError("VALIDATION_ERROR");
+      await audit(client, input.scopeId, input.actorUserId, "account.review_reject", [review.account_id, review.id]);
+      return { status: "REJECTED" as const, importedPosts: 0, importedSnapshots: 0 };
     }
-    const bound = await bindVerifiedIdentity(client, { actorUserId: input.actorUserId, scopeId: input.scopeId, identity: input.identity, intendedAccountId: account.id });
-    try {
-      for (const post of posts) {
-        const updated = await client.query(
-          `UPDATE posts SET external_post_id = $4
-           WHERE id = $1::uuid AND account_id = $2 AND scope_id = $3 AND (external_post_id IS NULL OR external_post_id = $4)`,
-          [post.postId, account.id, input.scopeId, post.externalPostId],
+    if (stub.identity_status !== "UNVERIFIED" || target.identity_status !== "VERIFIED" || target.social_profile_id !== review.social_profile_id) {
+      throw new ContractError("CONFLICT");
+    }
+    await assertStubPosts(client, input.scopeId, stub.id, review.verified_posts);
+    const generation = await client.query<{ generation: number; eligible_posts_since: Date }>("SELECT generation, eligible_posts_since FROM scope_accounts WHERE id = $1 AND scope_id = $2", [target.id, input.scopeId]);
+    const runId = randomUUID();
+    await client.query(
+      `INSERT INTO collection_runs (id, scope_id, account_id, trigger, actor_user_id, idempotency_key, generation, state, started_at, finished_at)
+       VALUES ($1, $2, $3, 'REVIEW_IMPORT', $4, $5, $6, 'SUCCEEDED', clock_timestamp(), clock_timestamp())`,
+      [runId, input.scopeId, target.id, input.actorUserId, `review-import:${review.id}`, generation.rows[0]!.generation],
+    );
+    const imported: Array<{ sourcePostId: string; targetPostId: string; snapshots: Array<[string, string]> }> = [];
+    let importedSnapshots = 0;
+    for (const declared of review.verified_posts) {
+      const source = await client.query<{ manual_dedup_key: string | null; canonical_url: string | null; published_at: Date | null; discovered_at: Date; content_metadata: Record<string, unknown>; metadata_source: string }>(
+        "SELECT manual_dedup_key, canonical_url, published_at, discovered_at, content_metadata, metadata_source FROM posts WHERE id = $1 AND account_id = $2 AND scope_id = $3 FOR UPDATE",
+        [declared.postId, stub.id, input.scopeId],
+      );
+      const post = source.rows[0]!;
+      const existing = await client.query<{ id: string; deletion_state: string }>(
+        "SELECT id, deletion_state FROM posts WHERE account_id = $1 AND scope_id = $2 AND external_post_id = $3",
+        [target.id, input.scopeId, declared.externalPostId],
+      );
+      if (existing.rows[0] && existing.rows[0].deletion_state !== "ACTIVE") throw new ContractError("CONFLICT");
+      let targetPostId = existing.rows[0]?.id;
+      if (!targetPostId) {
+        if (post.published_at && post.published_at.getTime() < generation.rows[0]!.eligible_posts_since.getTime()) throw new ContractError("CONFLICT");
+        targetPostId = randomUUID();
+        const dedupTaken = post.manual_dedup_key === null || (await client.query(
+          "SELECT 1 FROM posts WHERE account_id = $1 AND scope_id = $2 AND manual_dedup_key = $3", [target.id, input.scopeId, post.manual_dedup_key],
+        )).rowCount !== 0;
+        await client.query(
+          `INSERT INTO posts (id, scope_id, account_id, external_post_id, manual_dedup_key, canonical_url, published_at, discovered_at, content_metadata, metadata_source)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)`,
+          [
+            targetPostId, input.scopeId, target.id, declared.externalPostId, dedupTaken ? null : post.manual_dedup_key, post.canonical_url,
+            post.published_at, post.discovered_at,
+            JSON.stringify({ ...post.content_metadata, importedFrom: { accountId: stub.id, postId: declared.postId, reviewId: review.id } }),
+            post.metadata_source,
+          ],
         );
-        if (updated.rowCount !== 1) throw new ContractError("CONFLICT");
       }
-    } catch (error) {
-      if (typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code === "23505") throw new ContractError("CONFLICT");
-      throw error;
+      const snapshots = await client.query<SnapshotRow>(
+        `SELECT id, observation_key, source_kind, trust, supersedes_snapshot_id FROM post_snapshots
+         WHERE post_id = $1 AND account_id = $2 AND scope_id = $3
+         ORDER BY observed_at, collected_at, id`,
+        [declared.postId, stub.id, input.scopeId],
+      );
+      // Copy in dependency order so every copied correction points at its copied predecessor.
+      const copies = new Map<string, string>();
+      let remaining = snapshots.rows;
+      while (remaining.length > 0) {
+        const ready = remaining.filter((snapshot) => snapshot.supersedes_snapshot_id === null || copies.has(snapshot.supersedes_snapshot_id));
+        if (ready.length === 0) throw new ContractError("CONFLICT");
+        for (const snapshot of ready) {
+          if (snapshot.trust !== "SELF_REPORTED" || (snapshot.source_kind !== "MANUAL" && snapshot.source_kind !== "IMPORT")) throw new ContractError("CONFLICT");
+          const copyId = randomUUID();
+          await client.query(
+            `INSERT INTO post_snapshots (id, scope_id, account_id, post_id, binding_id, collection_run_id, observation_key, supersedes_snapshot_id, ${SNAPSHOT_COPY_COLUMNS})
+             SELECT $1, scope_id, $2, $3, $4, $5, $6, $7, ${SNAPSHOT_COPY_COLUMNS} FROM post_snapshots WHERE id = $8`,
+            [
+              copyId, target.id, targetPostId, await manualBinding(client, input.scopeId, target.id, snapshot.source_kind), runId,
+              createHash("sha256").update(JSON.stringify(["review-import", review.id, snapshot.observation_key])).digest("hex"),
+              snapshot.supersedes_snapshot_id ? copies.get(snapshot.supersedes_snapshot_id) : null, snapshot.id,
+            ],
+          );
+          copies.set(snapshot.id, copyId);
+        }
+        remaining = remaining.filter((snapshot) => !copies.has(snapshot.id));
+      }
+      importedSnapshots += copies.size;
+      await client.query("UPDATE posts SET deletion_state = 'MERGED' WHERE id = $1 AND account_id = $2 AND scope_id = $3", [declared.postId, stub.id, input.scopeId]);
+      imported.push({ sourcePostId: declared.postId, targetPostId, snapshots: [...copies.entries()] });
     }
-    await audit(client, input.scopeId, input.actorUserId, "account.upgrade", [bound.accountId, ...posts.map((post) => post.postId)]);
-    return { accountId: bound.accountId };
+    await client.query(
+      `UPDATE account_identity_evidence SET review_status = 'APPROVED', decided_by_user_id = $2, decided_at = clock_timestamp(), imported = $3::jsonb
+       WHERE id = $1`,
+      [review.id, input.actorUserId, JSON.stringify(imported)],
+    );
+    await audit(client, input.scopeId, input.actorUserId, "account.review_import", [stub.id, target.id, review.id]);
+    return { status: "APPROVED" as const, importedPosts: imported.length, importedSnapshots };
   });
 }

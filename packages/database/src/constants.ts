@@ -6,4 +6,5 @@ export const REQUIRED_MIGRATIONS = [
   "20261007160000_phase2_logic_guards",
   "20261007200000_oauth_attempt_binding",
   "20261008110000_credential_grantor",
+  "20261221100000_account_identity_evidence",
 ] as const;
