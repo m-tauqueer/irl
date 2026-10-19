@@ -152,3 +152,28 @@ test("production company origins require HTTPS while loopback development remain
 test("development wildcard login is rejected in production", () => {
   assert.throws(() => loadOperatorConfig({ ...validEnv(), NODE_ENV: "production", GOOGLE_ALLOWED_HOSTED_DOMAINS: "*" }), (error: unknown) => error instanceof ConfigError && error.keys.includes("GOOGLE_ALLOWED_HOSTED_DOMAINS"));
 });
+
+test("credential keys are required in production and rotation keys are validated without echoing them", () => {
+  const production = { ...validEnv(), NODE_ENV: "production" };
+  delete (production as Record<string, string | undefined>).CREDENTIAL_ENCRYPTION_KEY;
+  assert.throws(() => loadOperatorConfig(production), (error: unknown) => error instanceof ConfigError && error.keys.includes("CREDENTIAL_ENCRYPTION_KEY"));
+  const previous = `local-0:${Buffer.alloc(32, 3).toString("base64")}`;
+  assert.equal(loadOperatorConfig({ ...validEnv(), CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS: previous }).credentialEncryptionPreviousKeys, previous);
+  assert.equal(loadOperatorConfig(validEnv()).credentialEncryptionPreviousKeys, undefined);
+  const secretKey = Buffer.alloc(32, 5).toString("base64");
+  for (const bad of [`local-1:${secretKey}`, "local-0:short", `bad id:${secretKey}`, `${previous},${previous}`, secretKey]) {
+    assert.throws(
+      () => loadOperatorConfig({ ...validEnv(), CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS: bad }),
+      (error: unknown) => error instanceof ConfigError && error.keys.includes("CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS") && !error.message.includes(secretKey) && !JSON.stringify(error.keys).includes(secretKey),
+    );
+  }
+  const shared = Buffer.alloc(32, 8).toString("base64");
+  assert.throws(
+    () => loadOperatorConfig({ ...validEnv(), SESSION_SECRET: shared, CREDENTIAL_ENCRYPTION_KEY: shared }),
+    (error: unknown) => error instanceof ConfigError && error.keys.includes("CREDENTIAL_ENCRYPTION_KEY"),
+  );
+  assert.throws(
+    () => loadOperatorConfig({ ...validEnv(), NEXT_PUBLIC_CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS: previous }),
+    (error: unknown) => error instanceof ConfigError && error.keys.includes("NEXT_PUBLIC_CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS"),
+  );
+});

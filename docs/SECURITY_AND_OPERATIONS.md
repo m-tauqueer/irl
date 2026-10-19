@@ -85,7 +85,7 @@ Implemented names are in the repository `.env.example`. The API and worker refus
 
 - `APP_BASE_URL`, `API_BASE_URL`, `API_INTERNAL_URL`, `DATABASE_URL`, `NODE_ENV`, `INSTALLATION_DEPLOYED_AT`.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOWED_HOSTED_DOMAINS`.
-- `SESSION_SECRET`, `CREDENTIAL_ENCRYPTION_KEY`, `CREDENTIAL_ENCRYPTION_KEY_ID`; a protected keyring format must be specified for rotation.
+- `SESSION_SECRET`, `CREDENTIAL_ENCRYPTION_KEY`, `CREDENTIAL_ENCRYPTION_KEY_ID`; optional `CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS` (`id:base64key,…`) holds retired keys for decryption only. The credential envelope is version 2: key id in the header, AES-256-GCM, associated data binding scope, account, credential id, provider, credential version and field. `pnpm --filter @ca/worker credentials:reencrypt` moves rows to the active key and reports `remaining`; retire a key only at `remaining=0`. Legacy unbound rows are readable only by that command.
 - `X_CLIENT_ID`, `X_CLIENT_SECRET`, and whichever separately documented application-key fields the chosen X OAuth flow needs. Do not overload these with a browser cookie or a user's access token.
 - `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`; `META_APP_ID`, `META_APP_SECRET` after choosing and verifying the Meta login path.
 - `AI_ENABLED`, `AI_PROVIDER` (`claude` or `openai`), `AI_MODEL`, one active `AI_API_KEY`, versioned input/output rate configuration, token ceilings and global/scope/requester limits.

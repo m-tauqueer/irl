@@ -4,10 +4,11 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
-import { beginOAuthAttempt, createManualStub, createWorkspace, listAccountHealth, disconnectVerifiedAccount, addManualObservation, createManualPost, saveXLogin } from "../src/index.js";
+import { beginOAuthAttempt, createManualStub, createWorkspace, credentialKeyring, listAccountHealth, disconnectVerifiedAccount, addManualObservation, createManualPost, saveXLogin } from "../src/index.js";
 
 const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://irl:irl_local_test@127.0.0.1:5433/postgres";
 const encryptionKey = Buffer.alloc(32, 9).toString("base64");
+const keyring = credentialKeyring({ activeKeyId: "local-1", activeKey: encryptionKey });
 
 test("X login is saved on the chosen manual row and does not read the profile", async () => {
   const admin = new pg.Client({ connectionString: adminUrl });
@@ -30,7 +31,7 @@ test("X login is saved on the chosen manual row and does not read the profile", 
   const called: string[] = [];
   const saved = await saveXLogin(pool, {
     state: started.state, code: "auth-code", actorUserId: owner, sessionId, clientId: "client", clientSecret: "secret",
-    redirectUri: "http://localhost:3000/api/v1/oauth/callback", encryptionKey, keyId: "local-1",
+    redirectUri: "http://localhost:3000/api/v1/oauth/callback", keyring,
     fetchImpl: async (resource) => {
       called.push(String(resource));
       return new Response(JSON.stringify({ access_token: "access-token", refresh_token: "refresh-token" }), { status: 200 });
@@ -48,7 +49,7 @@ test("X login is saved on the chosen manual row and does not read the profile", 
   const stored = await pool.query("SELECT access_ciphertext::text FROM credentials WHERE account_id = $1", [first]);
   assert.equal(String(stored.rows[0].access_ciphertext).includes("access-token"), false);
   let unexpectedDispatches = 0;
-  const options = { state: started.state, code: "auth-code", actorUserId: owner, sessionId, clientId: "client", clientSecret: "secret", redirectUri: "http://localhost:3000/api/v1/oauth/callback", encryptionKey, keyId: "local-1", fetchImpl: async () => { unexpectedDispatches++; throw new Error("must not dispatch"); } };
+  const options = { state: started.state, code: "auth-code", actorUserId: owner, sessionId, clientId: "client", clientSecret: "secret", redirectUri: "http://localhost:3000/api/v1/oauth/callback", keyring, fetchImpl: async () => { unexpectedDispatches++; throw new Error("must not dispatch"); } };
   await assert.rejects(() => saveXLogin(pool, options));
   // Manual mode remains usable alongside a saved, unverified login.
   const manualPost = await createManualPost(pool, { actorUserId: owner, scopeId, accountId: first, dedupKey: "after-login" });

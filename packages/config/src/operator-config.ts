@@ -10,6 +10,7 @@ export const OPERATOR_ENV_KEYS = [
   "SESSION_SECRET",
   "CREDENTIAL_ENCRYPTION_KEY",
   "CREDENTIAL_ENCRYPTION_KEY_ID",
+  "CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS",
   "GOOGLE_CLIENT_ID",
   "GOOGLE_CLIENT_SECRET",
   "GOOGLE_ALLOWED_HOSTED_DOMAINS",
@@ -38,6 +39,8 @@ export interface OperatorConfig {
   sessionSecret: string;
   credentialEncryptionKey: string;
   credentialEncryptionKeyId: string;
+  /** Retired keys kept for decryption until re-encryption finishes: `id:base64key,id:base64key`. */
+  credentialEncryptionPreviousKeys?: string;
   googleClientId: string;
   googleClientSecret: string;
   googleAllowedHostedDomains: string[];
@@ -58,6 +61,7 @@ const SECRET_PUBLIC_KEYS = [
   "NEXT_PUBLIC_DATABASE_URL",
   "NEXT_PUBLIC_SESSION_SECRET",
   "NEXT_PUBLIC_CREDENTIAL_ENCRYPTION_KEY",
+  "NEXT_PUBLIC_CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS",
   "NEXT_PUBLIC_GOOGLE_CLIENT_SECRET",
   "NEXT_PUBLIC_AI_API_KEY",
   "NEXT_PUBLIC_X_CLIENT_SECRET",
@@ -128,8 +132,14 @@ export function loadOperatorConfig(env: Record<string, string | undefined> = pro
   if (present(env.CREDENTIAL_ENCRYPTION_KEY) && !isAes256Key(env.CREDENTIAL_ENCRYPTION_KEY)) {
     invalid.push("CREDENTIAL_ENCRYPTION_KEY");
   }
-  if (present(env.CREDENTIAL_ENCRYPTION_KEY_ID) && (env.CREDENTIAL_ENCRYPTION_KEY_ID ?? "").trim() === "") {
+  if (present(env.CREDENTIAL_ENCRYPTION_KEY_ID) && !KEY_ID.test(env.CREDENTIAL_ENCRYPTION_KEY_ID ?? "")) {
     invalid.push("CREDENTIAL_ENCRYPTION_KEY_ID");
+  }
+  if (present(env.CREDENTIAL_ENCRYPTION_KEY) && env.CREDENTIAL_ENCRYPTION_KEY === env.SESSION_SECRET) {
+    invalid.push("CREDENTIAL_ENCRYPTION_KEY");
+  }
+  if (present(env.CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS) && !validPreviousKeys(env.CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS!, env.CREDENTIAL_ENCRYPTION_KEY_ID)) {
+    invalid.push("CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS");
   }
   const domains = parseDomains(env.GOOGLE_ALLOWED_HOSTED_DOMAINS);
   if (nodeEnv === "production" && domains?.includes("*")) invalid.push("GOOGLE_ALLOWED_HOSTED_DOMAINS");
@@ -174,6 +184,7 @@ export function loadOperatorConfig(env: Record<string, string | undefined> = pro
     sessionSecret: env.SESSION_SECRET ?? "",
     credentialEncryptionKey: env.CREDENTIAL_ENCRYPTION_KEY ?? "",
     credentialEncryptionKeyId: env.CREDENTIAL_ENCRYPTION_KEY_ID ?? "",
+    ...(present(env.CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS) ? { credentialEncryptionPreviousKeys: env.CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS } : {}),
     googleClientId: env.GOOGLE_CLIENT_ID ?? "",
     googleClientSecret: env.GOOGLE_CLIENT_SECRET ?? "",
     googleAllowedHostedDomains: domains,
@@ -229,6 +240,19 @@ function isHttpUrl(value: string | undefined): boolean {
   } catch {
     return false;
   }
+}
+
+const KEY_ID = /^[A-Za-z0-9._-]{1,64}$/;
+
+function validPreviousKeys(value: string, activeKeyId: string | undefined): boolean {
+  const ids = new Set<string>([activeKeyId ?? ""]);
+  for (const entry of value.split(",").map((item) => item.trim()).filter(Boolean)) {
+    const separator = entry.indexOf(":");
+    const id = entry.slice(0, separator);
+    if (separator < 1 || !KEY_ID.test(id) || ids.has(id) || !isAes256Key(entry.slice(separator + 1))) return false;
+    ids.add(id);
+  }
+  return ids.size > 1;
 }
 
 function isAes256Key(value: string | undefined): boolean {

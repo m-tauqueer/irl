@@ -6,6 +6,7 @@ export {
   claimRefreshLease,
   commitRefresh,
   listAccountHealth,
+  reencryptCredentials,
   storeOfficialCredential,
   type AccountHealth,
   type RefreshLease,
@@ -49,7 +50,15 @@ export {
   type ActorAccess,
   type ScopeAction,
 } from "./access.js";
-export { decryptString, encryptString, randomToken, sha256 } from "./crypto.js";
+export {
+  CREDENTIAL_ENVELOPE_VERSION,
+  CredentialKeyring,
+  credentialKeyring,
+  decryptString,
+  encryptString,
+  randomToken,
+  sha256,
+} from "./crypto.js";
 export { bootstrapPersonalScope, type PersonalBootstrap } from "./bootstrap.js";
 export {
   GOOGLE_ISSUERS,

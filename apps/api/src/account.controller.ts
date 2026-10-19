@@ -1,7 +1,7 @@
 import { Controller, Get, Param, Post, Query, Req, Res } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { authorize, addManualObservation, beginOAuthAttempt, createManualPost, createManualStub, disconnectVerifiedAccount, listAccountHealth, listScopePosts, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
+import { authorize, addManualObservation, beginOAuthAttempt, createManualPost, createManualStub, credentialKeyring, disconnectVerifiedAccount, listAccountHealth, listScopePosts, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
 import { ApiDatabase } from "./database.service.js";
 import { authenticatedSession, authenticatedUser, textField, uuid, type ApiRequest } from "./http-contract.js";
 
@@ -170,7 +170,11 @@ export class AccountController {
         state, code, actorUserId: actor.userId, sessionId: actor.sessionId,
         clientId: config.xClientId, clientSecret: config.xClientSecret,
         redirectUri: `${config.appBaseUrl}/api/v1/oauth/callback`,
-        encryptionKey: config.credentialEncryptionKey, keyId: config.credentialEncryptionKeyId,
+        keyring: credentialKeyring({
+          activeKeyId: config.credentialEncryptionKeyId,
+          activeKey: config.credentialEncryptionKey,
+          previousKeys: config.credentialEncryptionPreviousKeys ?? null,
+        }),
       });
       response.redirect(`${config.appBaseUrl}${saved.returnPath}?x=pending`);
     } catch {

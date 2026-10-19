@@ -261,11 +261,12 @@ Status: partial implementation with corrected OAuth/refresh behavior and outstan
 
 ### P03.S02 — Credential refresh and connector lifecycle
 
-**P03.S02.T01 — Implement encrypted credential bindings [IN_PROGRESS]**
+**P03.S02.T01 — Implement encrypted credential bindings [DONE]**
 - Dependencies: P03.S01.T03, P01.S01.T02.
 - Accept: versioned bindings encrypt secrets, require production key, restrict decryption to trusted collectors and store granting actor independently of scope ownership.
 - Validate: wrong/tampered key, secret redaction, version read and user deletion without team-credential cascade. Artifacts: credential vault/binding module and crypto tests.
 - Result (2026-10-08): secrets are ciphertext. A wrong or tampered key fails closed. Deleting the granting user keeps the credential. Evidence: `docs/evidence/p03-s02.md`.
+- Result (2026-12-21): credentials use envelope v2: a key id header and AES-256-GCM with associated data binding scope, account, credential id, provider, credential version and field. A keyring (`CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS`) lets old keys decrypt while the active key encrypts. `pnpm --filter @ca/worker credentials:reencrypt` re-encrypts and reports `remaining`. Legacy unbound rows (migration `20261221110000_credential_envelope`) are readable only by that command. Seal/open are not exported from `@ca/identity`. Production still requires the key, and the key must differ from the session secret. Evidence: `docs/evidence/p03-s02.md`.
 
 **P03.S02.T02 — Implement concurrency-safe token refresh [DONE]**
 - Dependencies: P03.S02.T01, P01.S02.T03.

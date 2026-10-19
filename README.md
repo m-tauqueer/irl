@@ -14,7 +14,7 @@ Identity/workspaces, manual observations and basic analytics screens are in `app
 
 ## Operator setup
 
-Copy `.env.example` to `.env`. Set the database URL, `APP_BASE_URL`, a session secret of at least 32 characters, and a 32-byte `CREDENTIAL_ENCRYPTION_KEY`. Google sign-in needs a client id, secret, and the allowed hosted domains. Use `*` only for local development.
+Copy `.env.example` to `.env`. Set the database URL, `APP_BASE_URL`, a session secret of at least 32 characters, and a 32-byte `CREDENTIAL_ENCRYPTION_KEY` (different from the session secret) with a `CREDENTIAL_ENCRYPTION_KEY_ID` of letters, digits, `.`, `_` or `-`. To rotate, make the new key active, list retired keys in `CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS` as `id:base64key` pairs, build, and run `pnpm --filter @ca/worker credentials:reencrypt` until it prints `remaining=0`. Credentials stored before 2026-12-21 use a legacy envelope that collectors no longer read until this command has re-encrypted them. Google sign-in needs a client id, secret, and the allowed hosted domains. Use `*` only for local development.
 
 An authorized X login may use `X_CLIENT_ID` and `X_CLIENT_SECRET` to save encrypted tokens without profile/post reads. Actual reads remain blocked until verified credits, expiry and auto-recharge-off evidence plus collector implementation are available. Do not buy credits or save a card for this app. `PAID_COLLECTION_ENABLED` stays `false`.
 

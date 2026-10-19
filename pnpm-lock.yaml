@@ -105,16 +105,25 @@ importers:
       '@ca/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@ca/identity':
+        specifier: workspace:*
+        version: link:../../packages/identity
       '@ca/observability':
         specifier: workspace:*
         version: link:../../packages/observability
       '@ca/queue':
         specifier: workspace:*
         version: link:../../packages/queue
+      pg:
+        specifier: 8.16.3
+        version: 8.16.3
     devDependencies:
       '@types/node':
         specifier: 24.10.1
         version: 24.10.1
+      '@types/pg':
+        specifier: 8.15.5
+        version: 8.15.5
       typescript:
         specifier: 5.9.3
         version: 5.9.3

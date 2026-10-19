@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
-import { decryptString, encryptString, sha256 } from "./crypto.js";
+import { CREDENTIAL_ENVELOPE_VERSION, sealCredential, sha256, type CredentialKeyring } from "./crypto.js";
 import { authorize } from "./access.js";
 
 const TOKEN_URL = "https://api.x.com/2/oauth2/token";
@@ -55,8 +55,7 @@ export async function saveXLogin(
     clientId: string;
     clientSecret: string;
     redirectUri: string;
-    encryptionKey: string;
-    keyId: string;
+    keyring: CredentialKeyring;
     fetchImpl?: typeof fetch;
   },
 ): Promise<{ accountId: string; scopeId: string; returnPath: string }> {
@@ -81,7 +80,7 @@ export async function saveXLogin(
     if (!target || target.platform !== "x" || target.identity_status !== "UNVERIFIED" || target.connection_status !== "MANUAL_ONLY") throw new ContractError("CONFLICT");
     const consumed = await client.query("UPDATE oauth_attempts SET consumed_at = clock_timestamp() WHERE id = $1 AND consumed_at IS NULL AND expires_at > clock_timestamp()", [row.id]);
     if (consumed.rowCount !== 1) throw new ContractError("CONFLICT");
-    return { generation: target.generation, scopeId: row.scope_id, accountId: row.intended_account_id, returnPath: row.return_path, verifier: decryptString(input.encryptionKey, row.pkce_verifier_ciphertext) };
+    return { generation: target.generation, scopeId: row.scope_id, accountId: row.intended_account_id, returnPath: row.return_path, verifier: input.keyring.openAttemptSecret(row.pkce_verifier_ciphertext) };
   });
   const tokens = await exchangeXCode({
     clientId: input.clientId,
@@ -110,10 +109,17 @@ export async function saveXLogin(
        VALUES ($1, $2, $3, 'OFFICIAL_API', 'x-oauth-pkce-v1', 'x-login-pending-v1', 'ACTIVE')`,
       [bindingId, loaded.scopeId, loaded.accountId],
     );
+    const credentialId = randomUUID();
+    const bound = { scopeId: loaded.scopeId, accountId: loaded.accountId, credentialId, provider: "x", credentialVersion: 1 };
     await client.query(
-      `INSERT INTO credentials (id, scope_id, account_id, binding_id, access_ciphertext, refresh_ciphertext, encryption_key_version, credential_version, granted_by_user_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8)`,
-      [randomUUID(), loaded.scopeId, loaded.accountId, bindingId, encryptString(input.encryptionKey, tokens.accessToken), tokens.refreshToken ? encryptString(input.encryptionKey, tokens.refreshToken) : null, input.keyId, input.actorUserId],
+      `INSERT INTO credentials (id, scope_id, account_id, binding_id, access_ciphertext, refresh_ciphertext, encryption_key_version, envelope_version, credential_version, granted_by_user_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9)`,
+      [
+        credentialId, loaded.scopeId, loaded.accountId, bindingId,
+        sealCredential(input.keyring, { ...bound, field: "access" }, tokens.accessToken),
+        tokens.refreshToken ? sealCredential(input.keyring, { ...bound, field: "refresh" }, tokens.refreshToken) : null,
+        input.keyring.activeKeyId, CREDENTIAL_ENVELOPE_VERSION, input.actorUserId,
+      ],
     );
     await insertAuditEvent(client, { scopeId: loaded.scopeId, actorUserId: input.actorUserId, action: "x.login_saved", targetIds: [loaded.accountId], operationId: randomUUID() });
     return { accountId: loaded.accountId, scopeId: loaded.scopeId, returnPath: loaded.returnPath };

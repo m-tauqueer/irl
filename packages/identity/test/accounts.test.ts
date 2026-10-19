@@ -11,6 +11,7 @@ import {
   createManualStub,
   createSession,
   createWorkspace,
+  credentialKeyring,
   decryptString,
   disconnectVerifiedAccount,
   sha256,
@@ -30,6 +31,7 @@ const databaseName = "irl_accounts";
 const installationId = "00000000-0000-4000-8000-000000000001";
 const cutoff = "2026-10-07T00:00:00.000Z";
 const encryptionKey = Buffer.alloc(32, 7).toString("base64");
+const keyring = credentialKeyring({ activeKeyId: "local-1", activeKey: encryptionKey });
 
 function databaseUrl(name: string): string {
   const url = new URL(adminUrl);
@@ -280,7 +282,7 @@ async function saveLogin(pool: pg.Pool, actorUserId: string, scopeId: string, ac
   const start = await beginOAuthAttempt(pool, { actorUserId, sessionId, scopeId, provider: "x", intendedAccountId: accountId, returnPath: `/scopes/${scopeId}/accounts`, encryptionKey });
   await saveXLogin(pool, {
     state: start.state, code: "code", actorUserId, sessionId, clientId: "client", clientSecret: "secret",
-    redirectUri: "http://localhost:3000/api/v1/oauth/callback", encryptionKey, keyId: "local-1",
+    redirectUri: "http://localhost:3000/api/v1/oauth/callback", keyring,
     fetchImpl: async () => new Response(JSON.stringify({ access_token: `access-${accountId}`, refresh_token: `refresh-${accountId}` }), { status: 200 }),
   });
 }
@@ -310,18 +312,18 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
   const counting: IdentityEvidenceCollector = { ...official, resolveAuthenticatedProfile: async () => { asked += 1; return official.resolveAuthenticatedProfile(); } };
   // Without a stored provider login there is no evidence source, and the provider is not asked.
   await assert.rejects(
-    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(counting), posts: [] }),
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, keyring, adapter: via(counting), posts: [] }),
     (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED",
   );
   await saveLogin(pool, owner, workspace, stub);
   // A login stored under another key cannot be opened.
   await assert.rejects(
-    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey: Buffer.alloc(32, 1).toString("base64"), adapter: via(counting), posts: [] }),
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, keyring: credentialKeyring({ activeKeyId: "local-1", activeKey: Buffer.alloc(32, 1).toString("base64") }), adapter: via(counting), posts: [] }),
     (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED",
   );
   // Members cannot upgrade, and the provider is not asked before authorization.
   await assert.rejects(
-    () => upgradeManualAccount(pool, { actorUserId: member, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(counting), posts: [] }),
+    () => upgradeManualAccount(pool, { actorUserId: member, scopeId: workspace, accountId: stub, keyring, adapter: via(counting), posts: [] }),
     (error: unknown) => error instanceof ContractError && error.code === "INSUFFICIENT_ROLE",
   );
   assert.equal(asked, 0);
@@ -329,7 +331,7 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
   // Invalid declared author and a post the provider did not return are both rejected; the stub is unchanged.
   for (const posts of [[{ postId: postA, externalPostId: "ext-a" }, { postId: postB, externalPostId: "ext-b" }], [{ postId: postB, externalPostId: "ext-unknown" }]]) {
     await assert.rejects(
-      () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(official), posts }),
+      () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, keyring, adapter: via(official), posts }),
       (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR",
     );
   }
@@ -345,16 +347,16 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
   await saveLogin(pool, rival, rivalScope, rivalStub);
   const rivalPost = await manualPost(pool, rival, rivalScope, rivalStub, "r", []);
   await assert.rejects(
-    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(counting), posts: [{ postId: rivalPost, externalPostId: "ext-a" }] }),
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, keyring, adapter: via(counting), posts: [{ postId: rivalPost, externalPostId: "ext-a" }] }),
     (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR",
   );
   assert.equal(asked, 0);
 
   // Competing verified claim: a profile owned by another scope returns a generic conflict.
-  const rivalUpgrade = await upgradeManualAccount(pool, { actorUserId: rival, scopeId: rivalScope, accountId: rivalStub, encryptionKey, adapter: via(evidence("taken")), posts: [] });
+  const rivalUpgrade = await upgradeManualAccount(pool, { actorUserId: rival, scopeId: rivalScope, accountId: rivalStub, keyring, adapter: via(evidence("taken")), posts: [] });
   assert.equal(rivalUpgrade.outcome, "upgraded");
   await assert.rejects(
-    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(evidence("taken")), posts: [] }),
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, keyring, adapter: via(evidence("taken")), posts: [] }),
     (error: unknown) => error instanceof ContractError && error.code === "ACCOUNT_OWNERSHIP_CONFLICT" && !error.message.includes("Hidden") && !error.message.includes(rivalScope),
   );
   assert.deepEqual(await stubState(pool, stub), { identity_status: "UNVERIFIED", connection_status: "MANUAL_ONLY", social_profile_id: null });
@@ -366,8 +368,8 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
   await saveLogin(pool, owner, workspace, racerA);
   await saveLogin(pool, rival, rivalScope, racerB);
   const raced = await Promise.allSettled([
-    upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: racerA, encryptionKey, adapter: via(evidence("contested")), posts: [] }),
-    upgradeManualAccount(pool, { actorUserId: rival, scopeId: rivalScope, accountId: racerB, encryptionKey, adapter: via(evidence("contested")), posts: [] }),
+    upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: racerA, keyring, adapter: via(evidence("contested")), posts: [] }),
+    upgradeManualAccount(pool, { actorUserId: rival, scopeId: rivalScope, accountId: racerB, keyring, adapter: via(evidence("contested")), posts: [] }),
   ]);
   assert.equal(raced.filter((result) => result.status === "fulfilled").length, 1);
   assert.equal(raced.filter((result) => result.status === "rejected" && result.reason instanceof ContractError && result.reason.code === "ACCOUNT_OWNERSHIP_CONFLICT").length, 1);
@@ -376,7 +378,7 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
   // Rollback: a failure after the profile claim leaves no profile and an unverified stub.
   await pool.query("UPDATE posts SET external_post_id = 'stale' WHERE id = $1", [postA]);
   await assert.rejects(
-    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(official), posts: [{ postId: postA, externalPostId: "ext-a" }] }),
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, keyring, adapter: via(official), posts: [{ postId: postA, externalPostId: "ext-a" }] }),
     (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
   );
   assert.deepEqual(await stubState(pool, stub), { identity_status: "UNVERIFIED", connection_status: "MANUAL_ONLY", social_profile_id: null });
@@ -390,14 +392,14 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
     return official.resolveAuthenticatedProfile();
   } };
   await assert.rejects(
-    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(relinked), posts: [{ postId: postA, externalPostId: "ext-a" }] }),
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, keyring, adapter: via(relinked), posts: [{ postId: postA, externalPostId: "ext-a" }] }),
     (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
   );
   assert.equal((await stubState(pool, stub)).identity_status, "UNVERIFIED");
 
   // Accepted matching-post import: the stub keeps its ids, manual source and self-reported observations.
   const before = await pool.query("SELECT id, likes::text, source_kind, trust, observed_at FROM post_snapshots WHERE post_id = $1 ORDER BY observed_at", [postA]);
-  const upgraded = await upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(official), posts: [{ postId: postA, externalPostId: "ext-a" }] });
+  const upgraded = await upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, keyring, adapter: via(official), posts: [{ postId: postA, externalPostId: "ext-a" }] });
   assert.equal(upgraded.outcome, "upgraded");
   assert.equal(upgraded.accountId, stub);
   assert.equal(providerTokens.at(-1), `access-${stub}`);
@@ -413,7 +415,7 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
   assert.equal(proof.rows[0].social_profile_id, verifiedStub.social_profile_id);
   assert.deepEqual(proof.rows[0].verified_posts, [{ postId: postA, externalPostId: "ext-a" }]);
   await assert.rejects(
-    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, encryptionKey, adapter: via(official), posts: [] }),
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, keyring, adapter: via(official), posts: [] }),
     (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
   );
 
@@ -434,13 +436,13 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
     observationKey: "c-correction-2", metrics: [{ name: "likes", availability: "PRESENT", quality: "EXACT", value: "12" }],
   });
   const duplicateEvidence = evidence("official-1", [{ externalPostId: "ext-c", authorExternalAccountId: "official-1" }]);
-  const review = await upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: duplicate, encryptionKey, adapter: via(duplicateEvidence), posts: [{ postId: postC, externalPostId: "ext-c" }] });
+  const review = await upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: duplicate, keyring, adapter: via(duplicateEvidence), posts: [{ postId: postC, externalPostId: "ext-c" }] });
   assert.equal(review.outcome, "review_required");
   if (review.outcome !== "review_required") throw new Error("expected review");
-  const repeat = await upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: duplicate, encryptionKey, adapter: via(duplicateEvidence), posts: [{ postId: postC, externalPostId: "ext-c" }] });
+  const repeat = await upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: duplicate, keyring, adapter: via(duplicateEvidence), posts: [{ postId: postC, externalPostId: "ext-c" }] });
   assert.deepEqual(repeat, review);
   await assert.rejects(
-    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: duplicate, encryptionKey, adapter: via(duplicateEvidence), posts: [] }),
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: duplicate, keyring, adapter: via(duplicateEvidence), posts: [] }),
     (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
   );
   assert.deepEqual(await stubState(pool, duplicate), { identity_status: "UNVERIFIED", connection_status: "MANUAL_ONLY", social_profile_id: null });
@@ -488,7 +490,7 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
   const postD = await manualPost(pool, owner, workspace, third, "d", ["2"]);
   const declined = await upgradeManualAccount(pool, {
     actorUserId: owner, scopeId: workspace, accountId: third,
-    encryptionKey, adapter: via(evidence("official-1", [{ externalPostId: "ext-d", authorExternalAccountId: "official-1" }])), posts: [{ postId: postD, externalPostId: "ext-d" }],
+    keyring, adapter: via(evidence("official-1", [{ externalPostId: "ext-d", authorExternalAccountId: "official-1" }])), posts: [{ postId: postD, externalPostId: "ext-d" }],
   });
   if (declined.outcome !== "review_required") throw new Error("expected review");
   assert.deepEqual(await decideAccountReview(pool, { actorUserId: owner, scopeId: workspace, reviewId: declined.reviewId, decision: "reject" }), { status: "REJECTED", importedPosts: 0, importedSnapshots: 0 });

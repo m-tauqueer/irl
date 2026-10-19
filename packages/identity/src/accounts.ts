@@ -4,7 +4,8 @@ import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
 import { verifyDeclaredAuthorship, type IdentityEvidenceAdapter, type IdentityEvidenceCollector } from "@ca/domain";
 import { authorize } from "./access.js";
-import { decryptString, encryptString, randomToken, sha256 } from "./crypto.js";
+import { encryptString, randomToken, sha256, type CredentialKeyring } from "./crypto.js";
+import { openStoredSecret } from "./credentials.js";
 
 const INSTALLATION_ID = "00000000-0000-4000-8000-000000000001";
 const OAUTH_TTL_MS = 10 * 60 * 1000;
@@ -362,6 +363,9 @@ interface StubLogin {
   generation: number;
   credentialId: string;
   accessCiphertext: Buffer;
+  credentialVersion: number;
+  keyId: string;
+  envelopeVersion: number;
 }
 
 // The stub must hold a live provider login saved by an authorized OAuth attempt for this account.
@@ -370,8 +374,11 @@ async function lockStub(client: pg.PoolClient, input: { actorUserId: string; sco
   const account = await lockAccount(client, input.scopeId, input.accountId);
   if (account.identity_status !== "UNVERIFIED") throw new ContractError("CONFLICT");
   await assertStubPosts(client, input.scopeId, account.id, posts);
-  const login = await client.query<{ generation: number; credential_id: string; access_ciphertext: Buffer }>(
-    `SELECT scope_accounts.generation, credentials.id AS credential_id, credentials.access_ciphertext
+  const login = await client.query<{
+    generation: number; credential_id: string; access_ciphertext: Buffer; credential_version: number; encryption_key_version: string; envelope_version: number;
+  }>(
+    `SELECT scope_accounts.generation, credentials.id AS credential_id, credentials.access_ciphertext, credentials.credential_version,
+            credentials.encryption_key_version, credentials.envelope_version
      FROM scope_accounts
      JOIN collector_bindings ON collector_bindings.account_id = scope_accounts.id AND collector_bindings.scope_id = scope_accounts.scope_id
        AND collector_bindings.source_kind = 'OFFICIAL_API' AND collector_bindings.superseded_at IS NULL
@@ -383,7 +390,10 @@ async function lockStub(client: pg.PoolClient, input: { actorUserId: string; sco
   );
   const row = login.rows[0];
   if (!row) throw new ContractError("REAUTH_REQUIRED");
-  return { account, generation: row.generation, credentialId: row.credential_id, accessCiphertext: row.access_ciphertext };
+  return {
+    account, generation: row.generation, credentialId: row.credential_id, accessCiphertext: row.access_ciphertext,
+    credentialVersion: row.credential_version, keyId: row.encryption_key_version, envelopeVersion: row.envelope_version,
+  };
 }
 
 export type UpgradeOutcome =
@@ -407,7 +417,7 @@ export async function upgradeManualAccount(
     actorUserId: string;
     scopeId: string;
     accountId: string;
-    encryptionKey: string;
+    keyring: CredentialKeyring;
     adapter: IdentityEvidenceAdapter;
     posts: Array<{ postId: string; externalPostId: string }>;
   },
@@ -417,12 +427,10 @@ export async function upgradeManualAccount(
   if (new Set(posts.map((post) => post.externalPostId)).size !== posts.length) throw new ContractError("VALIDATION_ERROR");
   // Authorize and check the stub and its stored login before any provider request.
   const login = await withTransaction(pool, (client) => lockStub(client, input, posts));
-  let accessToken: string;
-  try {
-    accessToken = decryptString(input.encryptionKey, login.accessCiphertext);
-  } catch {
-    throw new ContractError("REAUTH_REQUIRED");
-  }
+  const accessToken = openStoredSecret(input.keyring, {
+    scopeId: input.scopeId, accountId: login.account.id, credentialId: login.credentialId, provider: login.account.platform,
+    credentialVersion: login.credentialVersion, field: "access",
+  }, login.accessCiphertext, { envelopeVersion: login.envelopeVersion, keyId: login.keyId });
   let collector: IdentityEvidenceCollector;
   let identity: VerifiedSocialIdentity;
   let authors: Awaited<ReturnType<IdentityEvidenceCollector["lookupPostAuthors"]>>;
@@ -451,7 +459,7 @@ export async function upgradeManualAccount(
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [profileKey(identity)]);
       const current = await lockStub(client, input, posts);
       // A disconnect, relink or replaced login while the provider answered invalidates the evidence.
-      if (current.generation !== login.generation || current.credentialId !== login.credentialId) throw new ContractError("CONFLICT");
+      if (current.generation !== login.generation || current.credentialId !== login.credentialId || current.credentialVersion !== login.credentialVersion) throw new ContractError("CONFLICT");
       const account = current.account;
       const owner = await client.query<{ id: string; account_id: string | null; scope_id: string | null }>(
         `SELECT social_profiles.id, scope_accounts.id AS account_id, scope_accounts.scope_id

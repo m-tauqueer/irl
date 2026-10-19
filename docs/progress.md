@@ -39,7 +39,7 @@ The table below preserves historical implementation evidence. Where it previousl
 | P02.S03.T01–T04 | DONE | Scope checks, role controls, and the two-tab journey passed. Evidence: `docs/evidence/p02-logic-review.md`. |
 | P00.S02.T01 | DONE | Zero-cash protocol written. No call dispatched. Evidence: `docs/evidence/x-access-protocol.md`. |
 | P03.S01.T01–T04 | DONE | 2026-12-21: T04 upgrade now verifies profile and post authorship through the stub's saved login and a provider-neutral evidence collector (fixture), records evidence, and reviews same-scope duplicates. 104/104 tests. Live evidence adapter behind P00.S02.T02. Evidence: `docs/evidence/p03-s01.md`. |
-| P03.S02.T01–T04 | IN_PROGRESS | Encrypted credentials, leased refresh, disconnect fences, and secret-free health passed. Evidence: `docs/evidence/p03-s02.md`. |
+| P03.S02.T01–T04 | DONE | 2026-12-21: T01 adds bound envelope v2, keyring rotation and the re-encryption command on top of leased refresh, fences and secret-free health. 107/107 tests. Evidence: `docs/evidence/p03-s02.md`. |
 | P03.S03.T01–T04 | IN_PROGRESS | Collector capabilities, observations, checkpoints, and failure classes passed. Evidence: `docs/evidence/p03-s03.md`. |
 | P04.S01.T01–T03 | IN_PROGRESS | Admission, coalescing, and one-time reconciliation passed without a provider call. Evidence: `docs/evidence/p04-s01.md`. |
 | P04.S02.T02 | DONE | Fixture discovery honors the cutoff and does not advance an incomplete page. Evidence: `docs/evidence/p04-s02.md`. |

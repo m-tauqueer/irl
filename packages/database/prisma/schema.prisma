@@ -321,6 +321,7 @@ model Credential {
   accessCiphertext       Bytes     @map("access_ciphertext")
   refreshCiphertext      Bytes?    @map("refresh_ciphertext")
   encryptionKeyVersion   String    @map("encryption_key_version")
+  envelopeVersion        Int       @map("envelope_version") @db.SmallInt
   credentialVersion      Int       @map("credential_version")
   expiresAt              DateTime? @map("expires_at") @db.Timestamptz(3)
   refreshLeaseOwner      String?   @map("refresh_lease_owner")

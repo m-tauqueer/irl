@@ -3,7 +3,7 @@ import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
 import { authorize, type ActorAccess } from "./access.js";
-import { decryptString, encryptString } from "./crypto.js";
+import { CREDENTIAL_ENVELOPE_VERSION, openCredential, sealCredential, type CredentialBinding, type CredentialKeyring } from "./crypto.js";
 
 const LEASE_MS = 30_000;
 
@@ -37,9 +37,10 @@ export interface AccountHealth {
   lastCollectedAt: string | null;
 }
 
-function openSecret(key: string, payload: Buffer): string {
+// Wrong key, tampering, a ciphertext moved from another row/field/version, or a retired key all fail closed.
+export function openStoredSecret(keyring: CredentialKeyring, binding: CredentialBinding, payload: Buffer, stored: { envelopeVersion: number; keyId: string }): string {
   try {
-    return decryptString(key, payload);
+    return openCredential(keyring, binding, payload, stored);
   } catch {
     throw new ContractError("REAUTH_REQUIRED");
   }
@@ -62,17 +63,16 @@ export async function storeOfficialCredential(
     accountId: string;
     accessToken: string;
     refreshToken?: string | null;
-    encryptionKey: string;
-    keyId: string;
+    keyring: CredentialKeyring;
     capabilityVersion: string;
     adapterVersion: string;
   },
 ): Promise<StoredCredential> {
-  if (!input.accessToken || !input.keyId || !input.capabilityVersion || !input.adapterVersion) throw new ContractError("VALIDATION_ERROR");
+  if (!input.accessToken || !input.capabilityVersion || !input.adapterVersion) throw new ContractError("VALIDATION_ERROR");
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "manage_connector");
-    const account = await client.query<{ identity_status: string; connection_status: string }>(
-      "SELECT identity_status, connection_status FROM scope_accounts WHERE id = $1 AND scope_id = $2 FOR UPDATE",
+    const account = await client.query<{ identity_status: string; connection_status: string; platform: string }>(
+      "SELECT identity_status, connection_status, platform FROM scope_accounts WHERE id = $1 AND scope_id = $2 FOR UPDATE",
       [input.accountId, input.scopeId],
     );
     const row = account.rows[0];
@@ -100,28 +100,30 @@ export async function storeOfficialCredential(
       [bindingId, input.scopeId, input.accountId, input.adapterVersion, input.capabilityVersion],
     );
     const credentialId = randomUUID();
+    const bound = { scopeId: input.scopeId, accountId: input.accountId, credentialId, provider: row.platform, credentialVersion: 1 };
     await client.query(
-      `INSERT INTO credentials (id, scope_id, account_id, binding_id, access_ciphertext, refresh_ciphertext, encryption_key_version, credential_version, granted_by_user_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8)`,
+      `INSERT INTO credentials (id, scope_id, account_id, binding_id, access_ciphertext, refresh_ciphertext, encryption_key_version, envelope_version, credential_version, granted_by_user_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9)`,
       [
         credentialId,
         input.scopeId,
         input.accountId,
         bindingId,
-        encryptString(input.encryptionKey, input.accessToken),
-        input.refreshToken ? encryptString(input.encryptionKey, input.refreshToken) : null,
-        input.keyId,
+        sealCredential(input.keyring, { ...bound, field: "access" }, input.accessToken),
+        input.refreshToken ? sealCredential(input.keyring, { ...bound, field: "refresh" }, input.refreshToken) : null,
+        input.keyring.activeKeyId,
+        CREDENTIAL_ENVELOPE_VERSION,
         input.actorUserId,
       ],
     );
     await audit(client, input.scopeId, input.actorUserId, "credential.store", [credentialId]);
-    return { credentialId, bindingId, credentialVersion: 1, keyVersion: input.keyId };
+    return { credentialId, bindingId, credentialVersion: 1, keyVersion: input.keyring.activeKeyId };
   });
 }
 
 export async function claimRefreshLease(
   pool: pg.Pool,
-  input: { credentialId: string; scopeId: string; workerId: string; encryptionKey: string; now?: Date },
+  input: { credentialId: string; scopeId: string; workerId: string; keyring: CredentialKeyring; now?: Date },
 ): Promise<RefreshLease> {
   const now = input.now ?? new Date();
   return withTransaction(pool, async (client) => {
@@ -131,16 +133,17 @@ export async function claimRefreshLease(
     const credential = await client.query<{
       id: string; binding_id: string; refresh_ciphertext: Buffer | null; credential_version: number;
       refresh_lease_owner: string | null; refresh_lease_epoch: number | null; refresh_lease_until: Date | null;
-      revoked_at: Date | null; account_id: string;
+      revoked_at: Date | null; account_id: string; encryption_key_version: string; envelope_version: number;
     }>(
-      `SELECT id, binding_id, refresh_ciphertext, credential_version, refresh_lease_owner, refresh_lease_epoch, refresh_lease_until, revoked_at, account_id
+      `SELECT id, binding_id, refresh_ciphertext, credential_version, refresh_lease_owner, refresh_lease_epoch, refresh_lease_until, revoked_at, account_id,
+              encryption_key_version, envelope_version
        FROM credentials WHERE id = $1 AND scope_id = $2 FOR UPDATE`,
       [input.credentialId, input.scopeId],
     );
     const row = credential.rows[0];
     if (!row || row.revoked_at || !row.refresh_ciphertext) throw new ContractError("REAUTH_REQUIRED");
-    const account = await client.query<{ generation: number; connection_status: string }>(
-      "SELECT generation, connection_status FROM scope_accounts WHERE id = $1 AND scope_id = $2 FOR UPDATE",
+    const account = await client.query<{ generation: number; connection_status: string; platform: string }>(
+      "SELECT generation, connection_status, platform FROM scope_accounts WHERE id = $1 AND scope_id = $2 FOR UPDATE",
       [row.account_id, input.scopeId],
     );
     if (!account.rows[0] || account.rows[0].connection_status !== "ACTIVE") {
@@ -149,6 +152,11 @@ export async function claimRefreshLease(
     // Expiry does not prove a one-use refresh token was never dispatched.
     // Only persistence of the captured result or reconnection can recover it.
     if (row.refresh_lease_owner) throw new ContractError(row.refresh_lease_until && row.refresh_lease_until > now ? "CONFLICT" : "REAUTH_REQUIRED");
+    // Open before taking the lease, so an unreadable secret never strands a lease.
+    const refreshToken = openStoredSecret(input.keyring, {
+      scopeId: input.scopeId, accountId: row.account_id, credentialId: row.id, provider: account.rows[0].platform,
+      credentialVersion: row.credential_version, field: "refresh",
+    }, row.refresh_ciphertext, { envelopeVersion: row.envelope_version, keyId: row.encryption_key_version });
     const leaseEpoch = (row.refresh_lease_epoch ?? 0) + 1;
     await client.query(
       `UPDATE credentials SET refresh_lease_owner = $3, refresh_lease_epoch = $4, refresh_lease_until = $5
@@ -161,7 +169,7 @@ export async function claimRefreshLease(
       leaseEpoch,
       credentialVersion: row.credential_version,
       accountGeneration: account.rows[0].generation,
-      refreshToken: openSecret(input.encryptionKey, row.refresh_ciphertext),
+      refreshToken,
     };
   });
 }
@@ -178,8 +186,7 @@ export async function commitRefresh(
     outcome: "SUCCEEDED" | "PERSIST_CAPTURED" | "REJECTED" | "UNCERTAIN";
     accessToken?: string;
     refreshToken?: string;
-    encryptionKey: string;
-    keyId: string;
+    keyring: CredentialKeyring;
   },
 ): Promise<{ applied: boolean }> {
   return withTransaction(pool, async (client) => {
@@ -196,8 +203,8 @@ export async function commitRefresh(
     );
     const row = credential.rows[0];
     if (!row) throw new ContractError("NOT_FOUND");
-    const account = await client.query<{ generation: number; connection_status: string }>(
-      "SELECT generation, connection_status FROM scope_accounts WHERE id = $1 AND scope_id = $2 FOR UPDATE",
+    const account = await client.query<{ generation: number; connection_status: string; platform: string }>(
+      "SELECT generation, connection_status, platform FROM scope_accounts WHERE id = $1 AND scope_id = $2 FOR UPDATE",
       [row.account_id, input.scopeId],
     );
     const binding = await client.query<{ superseded_at: Date | null }>(
@@ -225,11 +232,18 @@ export async function commitRefresh(
     }
     if (input.outcome === "SUCCEEDED" || input.outcome === "PERSIST_CAPTURED") {
       if (!input.accessToken || !input.refreshToken) throw new ContractError("VALIDATION_ERROR");
+      // The new secrets are bound to the version this update creates.
+      const next = { scopeId: input.scopeId, accountId: row.account_id, credentialId: row.id, provider: current.platform, credentialVersion: row.credential_version + 1 };
       await client.query(
-        `UPDATE credentials SET access_ciphertext = $3, refresh_ciphertext = $4, encryption_key_version = $5,
+        `UPDATE credentials SET access_ciphertext = $3, refresh_ciphertext = $4, encryption_key_version = $5, envelope_version = $6,
            credential_version = credential_version + 1, refresh_lease_owner = NULL, refresh_lease_until = NULL
          WHERE id = $1 AND scope_id = $2`,
-        [row.id, input.scopeId, encryptString(input.encryptionKey, input.accessToken), encryptString(input.encryptionKey, input.refreshToken), input.keyId],
+        [
+          row.id, input.scopeId,
+          sealCredential(input.keyring, { ...next, field: "access" }, input.accessToken),
+          sealCredential(input.keyring, { ...next, field: "refresh" }, input.refreshToken),
+          input.keyring.activeKeyId, CREDENTIAL_ENVELOPE_VERSION,
+        ],
       );
     } else {
       await client.query(
@@ -299,4 +313,73 @@ function healthFrom(row: {
     allowedActions: actionsFor(role),
     lastCollectedAt: row.last_collected_at ? row.last_collected_at.toISOString() : null,
   };
+}
+
+/**
+ * Re-encrypt stored credentials (operator command: `pnpm --filter @ca/worker credentials:reencrypt`) that use a legacy envelope or a non-active key, so old keys can be retired.
+ * Plaintext and credential versions are unchanged. Rows that cannot be opened are left untouched and counted.
+ * Revoked rows are included so no stored ciphertext depends on a retired key.
+ */
+export async function reencryptCredentials(
+  pool: pg.Pool,
+  input: { keyring: CredentialKeyring; workerId: string; batchSize?: number },
+): Promise<{ reencrypted: number; failed: number; remaining: number }> {
+  if (!input.workerId) throw new ContractError("UNAUTHENTICATED");
+  const batchSize = Math.min(Math.max(input.batchSize ?? 100, 1), 1000);
+  let reencrypted = 0;
+  let failed = 0;
+  let after = "00000000-0000-0000-0000-000000000000";
+  for (;;) {
+    const batch = await withTransaction(pool, async (client) => {
+      const rows = await client.query<{
+        id: string; scope_id: string; account_id: string; platform: string; credential_version: number;
+        access_ciphertext: Buffer; refresh_ciphertext: Buffer | null; encryption_key_version: string; envelope_version: number;
+      }>(
+        `SELECT credentials.id, credentials.scope_id, credentials.account_id, scope_accounts.platform, credentials.credential_version,
+                credentials.access_ciphertext, credentials.refresh_ciphertext, credentials.encryption_key_version, credentials.envelope_version
+         FROM credentials
+         JOIN scope_accounts ON scope_accounts.id = credentials.account_id AND scope_accounts.scope_id = credentials.scope_id
+         WHERE credentials.id > $1 AND (credentials.envelope_version <> $2 OR credentials.encryption_key_version <> $3)
+         ORDER BY credentials.id
+         LIMIT $4
+         FOR UPDATE OF credentials SKIP LOCKED`,
+        [after, CREDENTIAL_ENVELOPE_VERSION, input.keyring.activeKeyId, batchSize],
+      );
+      for (const row of rows.rows) {
+        const bound = { scopeId: row.scope_id, accountId: row.account_id, credentialId: row.id, provider: row.platform, credentialVersion: row.credential_version };
+        const stored = { envelopeVersion: row.envelope_version, keyId: row.encryption_key_version };
+        let access: string;
+        let refresh: string | null;
+        try {
+          access = openCredential(input.keyring, { ...bound, field: "access" }, row.access_ciphertext, stored, { allowLegacy: true });
+          refresh = row.refresh_ciphertext ? openCredential(input.keyring, { ...bound, field: "refresh" }, row.refresh_ciphertext, stored, { allowLegacy: true }) : null;
+        } catch {
+          failed += 1;
+          continue;
+        }
+        await client.query(
+          `UPDATE credentials SET access_ciphertext = $3, refresh_ciphertext = $4, encryption_key_version = $5, envelope_version = $6
+           WHERE id = $1 AND scope_id = $2`,
+          [
+            row.id, row.scope_id,
+            sealCredential(input.keyring, { ...bound, field: "access" }, access),
+            refresh === null ? null : sealCredential(input.keyring, { ...bound, field: "refresh" }, refresh),
+            input.keyring.activeKeyId, CREDENTIAL_ENVELOPE_VERSION,
+          ],
+        );
+        await insertAuditEvent(client, { scopeId: row.scope_id, workerId: input.workerId, action: "credential.reencrypt", targetIds: [row.id], operationId: randomUUID() });
+        reencrypted += 1;
+      }
+      return rows.rows;
+    });
+    if (batch.length === 0) break;
+    after = batch.at(-1)!.id;
+  }
+  // Rows skipped while a refresh held them, written by an older process, or unreadable stay counted here.
+  // A retired key may be removed only when this is 0.
+  const left = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM credentials WHERE envelope_version <> $1 OR encryption_key_version <> $2",
+    [CREDENTIAL_ENVELOPE_VERSION, input.keyring.activeKeyId],
+  );
+  return { reencrypted, failed, remaining: left.rows[0]!.count };
 }

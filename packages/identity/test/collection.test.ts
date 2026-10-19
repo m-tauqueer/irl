@@ -4,12 +4,17 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
+import { inspect } from "node:util";
+import { credentialKeyring as ring, openCredential, sealCredential, type CredentialBinding } from "../src/crypto.js";
 import { ContractError } from "@ca/contracts";
 import {
   claimRefreshLease,
   commitDiscoveryPage,
   commitRefresh,
   createWorkspace,
+  credentialKeyring,
+  encryptString,
+  reencryptCredentials,
   disconnectVerifiedAccount,
   listAccountHealth,
   recordCollectionFailure,
@@ -23,6 +28,9 @@ const databaseName = "irl_collection";
 const installationId = "00000000-0000-4000-8000-000000000001";
 const encryptionKey = Buffer.alloc(32, 9).toString("base64");
 const otherKey = Buffer.alloc(32, 4).toString("base64");
+const keyring = credentialKeyring({ activeKeyId: "local-1", activeKey: encryptionKey });
+// Same key id, different key material: a wrong key.
+const otherKeyring = credentialKeyring({ activeKeyId: "local-1", activeKey: otherKey });
 
 function databaseUrl(name: string): string {
   const url = new URL(adminUrl);
@@ -80,7 +88,7 @@ test("credentials stay encrypted, leased, and fenced", async () => {
   const accountId = await verifiedAccount(pool, scopeId);
   const stored = await storeOfficialCredential(pool, {
     actorUserId: admin, scopeId, accountId, accessToken: "access-secret", refreshToken: "refresh-secret",
-    encryptionKey, keyId: "local-1", capabilityVersion: "fixture-read-complete", adapterVersion: "fixture-1",
+    keyring, capabilityVersion: "fixture-read-complete", adapterVersion: "fixture-1",
   });
   assert.equal(stored.credentialVersion, 1);
   const raw = await pool.query("SELECT access_ciphertext, granted_by_user_id, encryption_key_version FROM credentials WHERE id = $1", [stored.credentialId]);
@@ -88,92 +96,92 @@ test("credentials stay encrypted, leased, and fenced", async () => {
   assert.equal(raw.rows[0].granted_by_user_id, admin);
   assert.equal(Buffer.from(raw.rows[0].access_ciphertext).includes(Buffer.from("access-secret")), false);
   await assert.rejects(
-    () => claimRefreshLease(pool, { credentialId: stored.credentialId, scopeId, workerId: "worker-a", encryptionKey: otherKey }),
+    () => claimRefreshLease(pool, { credentialId: stored.credentialId, scopeId, workerId: "worker-a", keyring: otherKeyring }),
     (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED" && !error.message.includes("access-secret"),
   );
   await pool.query("UPDATE credentials SET refresh_ciphertext = set_byte(refresh_ciphertext, 20, get_byte(refresh_ciphertext, 20) # 1) WHERE id = $1", [stored.credentialId]);
   await assert.rejects(
-    () => claimRefreshLease(pool, { credentialId: stored.credentialId, scopeId, workerId: "worker-a", encryptionKey }),
+    () => claimRefreshLease(pool, { credentialId: stored.credentialId, scopeId, workerId: "worker-a", keyring }),
     (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED",
   );
   const replaced = await storeOfficialCredential(pool, {
     actorUserId: admin, scopeId, accountId, accessToken: "access-secret", refreshToken: "refresh-secret",
-    encryptionKey, keyId: "local-1", capabilityVersion: "fixture-read-complete", adapterVersion: "fixture-1",
+    keyring, capabilityVersion: "fixture-read-complete", adapterVersion: "fixture-1",
   });
-  const first = await claimRefreshLease(pool, { credentialId: replaced.credentialId, scopeId, workerId: "worker-a", encryptionKey });
+  const first = await claimRefreshLease(pool, { credentialId: replaced.credentialId, scopeId, workerId: "worker-a", keyring });
   assert.equal(first.refreshToken, "refresh-secret");
   await assert.rejects(
-    () => claimRefreshLease(pool, { credentialId: replaced.credentialId, scopeId, workerId: "worker-b", encryptionKey }),
+    () => claimRefreshLease(pool, { credentialId: replaced.credentialId, scopeId, workerId: "worker-b", keyring }),
     (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
   );
   await pool.query("UPDATE credentials SET refresh_lease_until = clock_timestamp() - interval '1 minute' WHERE id = $1", [replaced.credentialId]);
-  await assert.rejects(() => claimRefreshLease(pool, { credentialId: replaced.credentialId, scopeId, workerId: "worker-b", encryptionKey }), (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED");
+  await assert.rejects(() => claimRefreshLease(pool, { credentialId: replaced.credentialId, scopeId, workerId: "worker-b", keyring }), (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED");
   const stale = await commitRefresh(pool, {
     credentialId: replaced.credentialId, scopeId, workerId: "worker-b", leaseEpoch: first.leaseEpoch + 1, credentialVersion: first.credentialVersion,
-    accountGeneration: first.accountGeneration, outcome: "SUCCEEDED", accessToken: "stale-access", refreshToken: "stale-refresh", encryptionKey, keyId: "local-1",
+    accountGeneration: first.accountGeneration, outcome: "SUCCEEDED", accessToken: "stale-access", refreshToken: "stale-refresh", keyring,
   });
   assert.equal(stale.applied, false);
   const saved = await commitRefresh(pool, {
     credentialId: replaced.credentialId, scopeId, workerId: "worker-a", leaseEpoch: first.leaseEpoch, credentialVersion: first.credentialVersion,
-    accountGeneration: first.accountGeneration, outcome: "PERSIST_CAPTURED", accessToken: "new-access", refreshToken: "new-refresh", encryptionKey, keyId: "local-1",
+    accountGeneration: first.accountGeneration, outcome: "PERSIST_CAPTURED", accessToken: "new-access", refreshToken: "new-refresh", keyring,
   });
   assert.equal(saved.applied, true);
-  const current = await claimRefreshLease(pool, { credentialId: replaced.credentialId, scopeId, workerId: "worker-c", encryptionKey });
+  const current = await claimRefreshLease(pool, { credentialId: replaced.credentialId, scopeId, workerId: "worker-c", keyring });
   assert.equal(current.refreshToken, "new-refresh");
   await assert.rejects(() => commitRefresh(pool, {
     credentialId: replaced.credentialId, scopeId, workerId: "worker-c", leaseEpoch: current.leaseEpoch, credentialVersion: current.credentialVersion,
-    accountGeneration: current.accountGeneration, outcome: "PERSIST_CAPTURED", accessToken: "captured-access", refreshToken: "captured-refresh", encryptionKey: "bad", keyId: "local-1",
+    accountGeneration: current.accountGeneration, outcome: "PERSIST_CAPTURED", accessToken: "", refreshToken: "captured-refresh", keyring,
   }));
   const retried = await commitRefresh(pool, {
     credentialId: replaced.credentialId, scopeId, workerId: "worker-c", leaseEpoch: current.leaseEpoch, credentialVersion: current.credentialVersion,
-    accountGeneration: current.accountGeneration, outcome: "PERSIST_CAPTURED", accessToken: "captured-access", refreshToken: "captured-refresh", encryptionKey, keyId: "local-1",
+    accountGeneration: current.accountGeneration, outcome: "PERSIST_CAPTURED", accessToken: "captured-access", refreshToken: "captured-refresh", keyring,
   });
   assert.equal(retried.applied, true);
 
   const uncertainAccount = await verifiedAccount(pool, scopeId);
   const uncertain = await storeOfficialCredential(pool, {
     actorUserId: owner, scopeId, accountId: uncertainAccount, accessToken: "keep-access", refreshToken: "keep-refresh",
-    encryptionKey, keyId: "local-1", capabilityVersion: "fixture-no-discovery", adapterVersion: "fixture-1",
+    keyring, capabilityVersion: "fixture-no-discovery", adapterVersion: "fixture-1",
   });
-  const uncertainLease = await claimRefreshLease(pool, { credentialId: uncertain.credentialId, scopeId, workerId: "worker-d", encryptionKey });
+  const uncertainLease = await claimRefreshLease(pool, { credentialId: uncertain.credentialId, scopeId, workerId: "worker-d", keyring });
   await commitRefresh(pool, {
     credentialId: uncertain.credentialId, scopeId, workerId: "worker-d", leaseEpoch: uncertainLease.leaseEpoch, credentialVersion: uncertainLease.credentialVersion,
-    accountGeneration: uncertainLease.accountGeneration, outcome: "UNCERTAIN", encryptionKey, keyId: "local-1",
+    accountGeneration: uncertainLease.accountGeneration, outcome: "UNCERTAIN", keyring,
   });
-  await assert.rejects(() => claimRefreshLease(pool, { credentialId: uncertain.credentialId, scopeId, workerId: "worker-e", encryptionKey }), (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED");
+  await assert.rejects(() => claimRefreshLease(pool, { credentialId: uncertain.credentialId, scopeId, workerId: "worker-e", keyring }), (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED");
   const status = await pool.query("SELECT connection_status FROM scope_accounts WHERE id = $1", [uncertainAccount]);
   assert.equal(status.rows[0].connection_status, "REAUTH_REQUIRED");
   const rejectedAccount = await verifiedAccount(pool, scopeId);
   const rejected = await storeOfficialCredential(pool, {
     actorUserId: owner, scopeId, accountId: rejectedAccount, accessToken: "reject-access", refreshToken: "reject-refresh",
-    encryptionKey, keyId: "local-1", capabilityVersion: "fixture-no-impressions", adapterVersion: "fixture-1",
+    keyring, capabilityVersion: "fixture-no-impressions", adapterVersion: "fixture-1",
   });
-  const rejectedLease = await claimRefreshLease(pool, { credentialId: rejected.credentialId, scopeId, workerId: "worker-r", encryptionKey });
+  const rejectedLease = await claimRefreshLease(pool, { credentialId: rejected.credentialId, scopeId, workerId: "worker-r", keyring });
   await commitRefresh(pool, {
     credentialId: rejected.credentialId, scopeId, workerId: "worker-r", leaseEpoch: rejectedLease.leaseEpoch, credentialVersion: rejectedLease.credentialVersion,
-    accountGeneration: rejectedLease.accountGeneration, outcome: "REJECTED", encryptionKey, keyId: "local-1",
+    accountGeneration: rejectedLease.accountGeneration, outcome: "REJECTED", keyring,
   });
-  await assert.rejects(() => claimRefreshLease(pool, { credentialId: rejected.credentialId, scopeId, workerId: "worker-r2", encryptionKey }), (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED");
+  await assert.rejects(() => claimRefreshLease(pool, { credentialId: rejected.credentialId, scopeId, workerId: "worker-r2", keyring }), (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED");
 
   const postId = randomUUID();
   await pool.query("INSERT INTO posts (id, scope_id, account_id, external_post_id, discovered_at, metadata_source) VALUES ($1, $2, $3, 'post-1', clock_timestamp(), 'OFFICIAL_API')", [postId, scopeId, accountId]);
-  const fenced = await claimRefreshLease(pool, { credentialId: replaced.credentialId, scopeId, workerId: "worker-f", encryptionKey });
+  const fenced = await claimRefreshLease(pool, { credentialId: replaced.credentialId, scopeId, workerId: "worker-f", keyring });
   await disconnectVerifiedAccount(pool, { actorUserId: owner, scopeId, accountId });
   const late = await commitRefresh(pool, {
     credentialId: replaced.credentialId, scopeId, workerId: "worker-f", leaseEpoch: fenced.leaseEpoch, credentialVersion: fenced.credentialVersion,
-    accountGeneration: fenced.accountGeneration, outcome: "SUCCEEDED", accessToken: "revived", refreshToken: "revived", encryptionKey, keyId: "local-1",
+    accountGeneration: fenced.accountGeneration, outcome: "SUCCEEDED", accessToken: "revived", refreshToken: "revived", keyring,
   });
   assert.equal(late.applied, false);
   const kept = await pool.query("SELECT connection_status, (SELECT count(*) FROM posts WHERE account_id = scope_accounts.id) AS posts FROM scope_accounts WHERE id = $1", [accountId]);
   assert.equal(kept.rows[0].connection_status, "DISCONNECTED");
   assert.equal(Number(kept.rows[0].posts), 1);
   await assert.rejects(
-    () => storeOfficialCredential(pool, { actorUserId: member, scopeId, accountId, accessToken: "no", refreshToken: "no", encryptionKey, keyId: "local-1", capabilityVersion: "fixture-read-complete", adapterVersion: "fixture-1" }),
+    () => storeOfficialCredential(pool, { actorUserId: member, scopeId, accountId, accessToken: "no", refreshToken: "no", keyring, capabilityVersion: "fixture-read-complete", adapterVersion: "fixture-1" }),
     (error: unknown) => error instanceof ContractError && error.code === "INSUFFICIENT_ROLE",
   );
   await pool.query("UPDATE memberships SET status = 'REMOVED' WHERE scope_id = $1 AND user_id = $2", [scopeId, admin]);
   await assert.rejects(
-    () => storeOfficialCredential(pool, { actorUserId: admin, scopeId, accountId, accessToken: "late", refreshToken: "late", encryptionKey, keyId: "local-1", capabilityVersion: "fixture-read-complete", adapterVersion: "fixture-1" }),
+    () => storeOfficialCredential(pool, { actorUserId: admin, scopeId, accountId, accessToken: "late", refreshToken: "late", keyring, capabilityVersion: "fixture-read-complete", adapterVersion: "fixture-1" }),
     (error: unknown) => error instanceof ContractError && error.code === "FORBIDDEN_SCOPE",
   );
   await pool.query("DELETE FROM memberships WHERE scope_id = $1 AND user_id = $2", [scopeId, admin]);
@@ -205,7 +213,7 @@ test("discovery commits are idempotent and failed collection stores no zeros", a
   const accountId = await verifiedAccount(pool, scopeId);
   const stored = await storeOfficialCredential(pool, {
     actorUserId: owner, scopeId, accountId, accessToken: "access", refreshToken: "refresh",
-    encryptionKey, keyId: "local-1", capabilityVersion: "fixture-no-impressions", adapterVersion: "fixture-1",
+    keyring, capabilityVersion: "fixture-no-impressions", adapterVersion: "fixture-1",
   });
   const observedAt = new Date("2026-10-07T01:00:00.000Z");
   const collectedAt = new Date("2026-10-07T01:00:01.000Z");
@@ -277,4 +285,127 @@ test("discovery commits are idempotent and failed collection stores no zeros", a
     (error: unknown) => error instanceof ContractError && error.code === "INSUFFICIENT_ROLE",
   );
   await pool.end();
+});
+
+test("credential ciphertext is bound to its row, field and version, and survives key rotation", async () => {
+  const pool = await recreate();
+  const owner = await user(pool, "owner-3", "owner3@example.com");
+  const scopeId = (await createWorkspace(pool, { ownerUserId: owner, name: "Gamma" })).scopeId;
+  const key1 = Buffer.alloc(32, 21).toString("base64");
+  const key2 = Buffer.alloc(32, 22).toString("base64");
+  const k1 = credentialKeyring({ activeKeyId: "k1", activeKey: key1 });
+  const rotated = credentialKeyring({ activeKeyId: "k2", activeKey: key2, previousKeys: `k1:${key1}` });
+  const k2Only = credentialKeyring({ activeKeyId: "k2", activeKey: key2 });
+  const store = async (accessToken: string, refreshToken: string) => storeOfficialCredential(pool, {
+    actorUserId: owner, scopeId, accountId: await verifiedAccount(pool, scopeId), accessToken, refreshToken,
+    keyring: k1, capabilityVersion: "fixture-read-complete", adapterVersion: "fixture-1",
+  });
+  const release = (id: string) => pool.query("UPDATE credentials SET refresh_lease_owner = NULL, refresh_lease_until = NULL WHERE id = $1", [id]);
+  const claim = (id: string, ring = k1) => claimRefreshLease(pool, { credentialId: id, scopeId, workerId: `worker-${randomUUID()}`, keyring: ring });
+  const reauth = (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED" && !error.message.includes("refresh-");
+  const one = await store("access-one", "refresh-one");
+  const two = await store("access-two", "refresh-two");
+
+  // Version read: the row names its key id, envelope and credential version; the envelope carries no plaintext.
+  const row = await pool.query("SELECT encryption_key_version, envelope_version, credential_version, access_ciphertext, refresh_ciphertext FROM credentials WHERE id = $1", [one.credentialId]);
+  assert.deepEqual([row.rows[0].encryption_key_version, row.rows[0].envelope_version, row.rows[0].credential_version], ["k1", 2, 1]);
+  assert.equal(row.rows[0].access_ciphertext[0], 2);
+  assert.equal(Buffer.from(row.rows[0].refresh_ciphertext).includes(Buffer.from("refresh-one")), false);
+  assert.equal((await claim(one.credentialId)).refreshToken, "refresh-one");
+  await release(one.credentialId);
+
+  // A ciphertext moved to another row, another field, another version, or a mislabelled envelope fails closed.
+  const original = await pool.query("SELECT refresh_ciphertext FROM credentials WHERE id = $1", [two.credentialId]);
+  await pool.query("UPDATE credentials SET refresh_ciphertext = (SELECT refresh_ciphertext FROM credentials WHERE id = $2) WHERE id = $1", [two.credentialId, one.credentialId]);
+  await assert.rejects(() => claim(two.credentialId), reauth);
+  await pool.query("UPDATE credentials SET refresh_ciphertext = $2 WHERE id = $1", [two.credentialId, original.rows[0].refresh_ciphertext]);
+  await pool.query("UPDATE credentials SET refresh_ciphertext = access_ciphertext WHERE id = $1", [one.credentialId]);
+  await assert.rejects(() => claim(one.credentialId), reauth);
+  await pool.query("UPDATE credentials SET refresh_ciphertext = $2 WHERE id = $1", [one.credentialId, row.rows[0].refresh_ciphertext]);
+  for (const [sql, undo] of [
+    ["UPDATE credentials SET credential_version = 2 WHERE id = $1", "UPDATE credentials SET credential_version = 1 WHERE id = $1"],
+    ["UPDATE credentials SET envelope_version = 1 WHERE id = $1", "UPDATE credentials SET envelope_version = 2 WHERE id = $1"],
+    ["UPDATE credentials SET encryption_key_version = 'k2' WHERE id = $1", "UPDATE credentials SET encryption_key_version = 'k1' WHERE id = $1"],
+  ] as const) {
+    await pool.query(sql, [one.credentialId]);
+    await assert.rejects(() => claim(one.credentialId, rotated), reauth);
+    await pool.query(undo, [one.credentialId]);
+  }
+  // A retired key that is no longer in the keyring cannot decrypt.
+  await assert.rejects(() => claim(one.credentialId, k2Only), reauth);
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM credentials WHERE refresh_lease_owner IS NOT NULL")).rows[0].count, 0);
+
+  // Rotation: the previous key still decrypts, the active key encrypts the refreshed secret under the next version.
+  const lease = await claim(one.credentialId, rotated);
+  assert.equal(lease.refreshToken, "refresh-one");
+  const committed = await commitRefresh(pool, {
+    credentialId: one.credentialId, scopeId, workerId: (await pool.query("SELECT refresh_lease_owner FROM credentials WHERE id = $1", [one.credentialId])).rows[0].refresh_lease_owner,
+    leaseEpoch: lease.leaseEpoch, credentialVersion: lease.credentialVersion, accountGeneration: lease.accountGeneration,
+    outcome: "SUCCEEDED", accessToken: "access-one-b", refreshToken: "refresh-one-b", keyring: rotated,
+  });
+  assert.equal(committed.applied, true);
+  const refreshed = await pool.query("SELECT encryption_key_version, credential_version FROM credentials WHERE id = $1", [one.credentialId]);
+  assert.deepEqual([refreshed.rows[0].encryption_key_version, refreshed.rows[0].credential_version], ["k2", 2]);
+  assert.equal((await claim(one.credentialId, k2Only)).refreshToken, "refresh-one-b");
+  await release(one.credentialId);
+
+  // A legacy row written before envelopes has no binding, so collectors refuse it until it is re-encrypted.
+  const legacy = await store("access-legacy", "refresh-legacy");
+  await pool.query(
+    "UPDATE credentials SET access_ciphertext = $2, refresh_ciphertext = $3, envelope_version = 1, encryption_key_version = 'k1' WHERE id = $1",
+    [legacy.credentialId, encryptString(key1, "access-legacy"), encryptString(key1, "refresh-legacy")],
+  );
+  await assert.rejects(() => claim(legacy.credentialId, rotated), reauth);
+  // A tampered row is counted and left untouched by re-encryption.
+  const tampered = await store("access-bad", "refresh-bad");
+  await pool.query("UPDATE credentials SET access_ciphertext = set_byte(access_ciphertext, 40, get_byte(access_ciphertext, 40) # 1) WHERE id = $1", [tampered.credentialId]);
+
+  // A row held by an in-flight refresh is skipped and still reported as remaining.
+  const holder = await pool.connect();
+  await holder.query("BEGIN");
+  await holder.query("SELECT id FROM credentials WHERE id = $1 FOR UPDATE", [two.credentialId]);
+  assert.deepEqual(await reencryptCredentials(pool, { keyring: rotated, workerId: "rotation", batchSize: 1 }), { reencrypted: 1, failed: 1, remaining: 2 });
+  await holder.query("COMMIT");
+  holder.release();
+  // Re-encryption moves every readable row to the active key and envelope, keeping plaintext and version.
+  const result = await reencryptCredentials(pool, { keyring: rotated, workerId: "rotation", batchSize: 1 });
+  assert.deepEqual(result, { reencrypted: 1, failed: 1, remaining: 1 });
+  const keys = await pool.query("SELECT id, encryption_key_version, envelope_version, credential_version FROM credentials ORDER BY id");
+  for (const item of keys.rows) {
+    if (item.id === tampered.credentialId) assert.deepEqual([item.encryption_key_version, item.envelope_version], ["k1", 2]);
+    else assert.deepEqual([item.encryption_key_version, item.envelope_version], ["k2", 2]);
+  }
+  assert.equal(keys.rows.find((item) => item.id === legacy.credentialId)!.credential_version, 1);
+  assert.equal((await claim(legacy.credentialId, k2Only)).refreshToken, "refresh-legacy");
+  assert.equal((await claim(two.credentialId, k2Only)).refreshToken, "refresh-two");
+  assert.deepEqual(await reencryptCredentials(pool, { keyring: rotated, workerId: "rotation" }), { reencrypted: 0, failed: 1, remaining: 1 });
+  const audited = await pool.query("SELECT count(*)::int AS count, min(worker_id) AS worker FROM audit_events WHERE action = 'credential.reencrypt'");
+  assert.deepEqual(audited.rows[0], { count: 2, worker: "rotation" });
+
+  // Key material never appears when a keyring is serialized, inspected, or rejected.
+  for (const text of [JSON.stringify(rotated), inspect(rotated), String(rotated)]) {
+    assert.equal(text.includes(key1) || text.includes(key2), false);
+  }
+  assert.throws(() => credentialKeyring({ activeKeyId: "k3", activeKey: key2, previousKeys: `k3:${key1}` }), (error: unknown) => error instanceof Error && !error.message.includes(key1));
+  assert.throws(() => credentialKeyring({ activeKeyId: "k3", activeKey: "short" }), (error: unknown) => error instanceof Error && !error.message.includes("short"));
+  await pool.end();
+});
+
+test("each bound field of a credential envelope is authenticated", () => {
+  const keyring = ring({ activeKeyId: "k1", activeKey: Buffer.alloc(32, 31).toString("base64") });
+  const binding: CredentialBinding = { scopeId: randomUUID(), accountId: randomUUID(), credentialId: randomUUID(), provider: "x", credentialVersion: 3, field: "refresh" };
+  const sealed = sealCredential(keyring, binding, "secret-value");
+  const stored = { envelopeVersion: 2, keyId: "k1" };
+  assert.equal(openCredential(keyring, binding, sealed, stored), "secret-value");
+  for (const changed of [
+    { scopeId: randomUUID() }, { accountId: randomUUID() }, { credentialId: randomUUID() }, { provider: "linkedin" }, { credentialVersion: 4 }, { field: "access" as const },
+  ]) {
+    assert.throws(() => openCredential(keyring, { ...binding, ...changed }, sealed, stored), (error: unknown) => error instanceof Error && !error.message.includes("secret-value"));
+  }
+  // Fresh nonce per seal; truncated and relabelled envelopes fail closed.
+  assert.notDeepEqual(sealCredential(keyring, binding, "secret-value"), sealed);
+  assert.throws(() => openCredential(keyring, binding, sealed.subarray(0, 20), stored));
+  assert.throws(() => openCredential(keyring, binding, sealed, { envelopeVersion: 3, keyId: "k1" }));
+  assert.throws(() => openCredential(keyring, binding, sealed, { envelopeVersion: 1, keyId: "k1" }), /re-encrypted/);
+  assert.throws(() => openCredential(keyring, binding, sealed, { envelopeVersion: 1, keyId: "k1" }, { allowLegacy: true }));
 });

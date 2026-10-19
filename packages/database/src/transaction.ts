@@ -27,17 +27,18 @@ export async function withTransaction<T>(pool: pg.Pool, work: (client: pg.PoolCl
 
 export async function insertAuditEvent(
   client: pg.PoolClient,
-  event: { scopeId?: string; actorUserId?: string; action: string; targetIds: string[]; operationId: string },
+  event: { scopeId?: string; actorUserId?: string; workerId?: string; action: string; targetIds: string[]; operationId: string },
 ): Promise<void> {
   if (event.scopeId !== undefined) {
     parseScopeId(event.scopeId);
   }
   await client.query(
-    `INSERT INTO audit_events (id, actor_user_id, scope_id, action, target_ids, metadata)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)`,
+    `INSERT INTO audit_events (id, actor_user_id, worker_id, scope_id, action, target_ids, metadata)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)`,
     [
       randomUUID(),
       event.actorUserId ?? null,
+      event.workerId ?? null,
       event.scopeId ?? null,
       event.action,
       JSON.stringify(event.targetIds),

@@ -6,17 +6,21 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "credentials:reencrypt": "node dist/reencrypt-credentials.js"
   },
   "dependencies": {
     "@ca/config": "workspace:*",
     "@ca/observability": "workspace:*",
     "@ca/queue": "workspace:*",
     "@ca/contracts": "workspace:*",
-    "@ca/domain": "workspace:*"
+    "@ca/domain": "workspace:*",
+    "@ca/identity": "workspace:*",
+    "pg": "8.16.3"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
+    "@types/pg": "8.15.5",
     "typescript": "5.9.3"
   }
 }
