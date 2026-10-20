@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
 import { inspect } from "node:util";
@@ -61,6 +61,10 @@ async function user(pool: pg.Pool, subject: string, email: string): Promise<stri
     [id, subject, email],
   );
   return id;
+}
+
+function officialKey(scopeId: string, accountId: string, key: string): string {
+  return createHash("sha256").update(JSON.stringify(["official", scopeId, accountId, key])).digest("hex");
 }
 
 async function verifiedAccount(pool: pg.Pool, scopeId: string): Promise<string> {
@@ -253,13 +257,13 @@ test("discovery commits are idempotent and failed collection stores no zeros", a
     workerId: "worker", scopeId, accountId, bindingId: stored.bindingId, generation: 1, pageCursor: "p2", nextCursor: "end",
     posts: [{ externalPostId: "two", publishedAt: null, observedAt, collectedAt, observationKey: "obs-2", metrics: [{ name: "impressions", availability: "PRESENT", quality: "APPROXIMATE", display: "1.2K" }] }],
   });
-  const approximate = await pool.query("SELECT impressions::text AS impressions, metric_metadata -> 'impressions' ->> 'display' AS display FROM post_snapshots WHERE observation_key = 'obs-2'");
+  const approximate = await pool.query("SELECT impressions::text AS impressions, metric_metadata -> 'impressions' ->> 'display' AS display FROM post_snapshots WHERE observation_key = $1", [officialKey(scopeId, accountId, "obs-2")]);
   assert.equal(approximate.rows[0].impressions, null);
   assert.equal(approximate.rows[0].display, "1.2K");
   const failure = await recordCollectionFailure(pool, { workerId: "worker", scopeId, accountId, bindingId: stored.bindingId, generation: 1, status: 429, retryAfterSeconds: 8, idempotencyKey: "fail-429" });
   assert.equal(failure.kind, "THROTTLE");
   assert.equal(failure.retryAfterMs, 8000);
-  const zeros = await pool.query("SELECT count(*)::int AS count FROM post_snapshots WHERE observation_key LIKE 'fail%'");
+  const zeros = await pool.query("SELECT count(*)::int AS count FROM post_snapshots WHERE collection_run_id IN (SELECT id FROM collection_runs WHERE state = 'FAILED')");
   assert.equal(zeros.rows[0].count, 0);
   await recordCollectionFailure(pool, { workerId: "worker", scopeId, accountId, bindingId: stored.bindingId, generation: 1, status: 404, postId, idempotencyKey: "fail-404" });
   const deleted = await pool.query("SELECT deletion_state FROM posts WHERE id = $1", [postId]);
@@ -273,7 +277,7 @@ test("discovery commits are idempotent and failed collection stores no zeros", a
     (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
   );
   assert.throws(() => rejectInvalidAttribution("manual", "OFFICIAL_API"), (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR");
-  const original = await pool.query("SELECT id, likes::text AS likes FROM post_snapshots WHERE observation_key = 'obs-1'");
+  const original = await pool.query("SELECT id, likes::text AS likes FROM post_snapshots WHERE observation_key = $1", [officialKey(scopeId, accountId, "obs-1")]);
   await assert.rejects(() => appendSnapshotCorrection(pool, {
     actorUserId: owner, scopeId, accountId, bindingId: stored.bindingId, postId, supersedesSnapshotId: original.rows[0].id,
     observedAt, collectedAt, observationKey: "obs-1-correction", metrics: [{ name: "likes", availability: "PRESENT", quality: "EXACT", value: "4" }],
@@ -408,4 +412,107 @@ test("each bound field of a credential envelope is authenticated", () => {
   assert.throws(() => openCredential(keyring, binding, sealed, { envelopeVersion: 3, keyId: "k1" }));
   assert.throws(() => openCredential(keyring, binding, sealed, { envelopeVersion: 1, keyId: "k1" }), /re-encrypted/);
   assert.throws(() => openCredential(keyring, binding, sealed, { envelopeVersion: 1, keyId: "k1" }, { allowLegacy: true }));
+});
+
+test("discovery replays, out-of-order results and duplicate source keys never duplicate or skip", async () => {
+  const pool = await recreate();
+  const owner = await user(pool, "owner-4", "owner4@example.com");
+  const scopeId = (await createWorkspace(pool, { ownerUserId: owner, name: "Delta" })).scopeId;
+  const otherScope = (await createWorkspace(pool, { ownerUserId: owner, name: "Epsilon" })).scopeId;
+  const accountId = await verifiedAccount(pool, scopeId);
+  const otherAccount = await verifiedAccount(pool, otherScope);
+  const credential = async (scope: string, account: string) => storeOfficialCredential(pool, {
+    actorUserId: owner, scopeId: scope, accountId: account, accessToken: "access", refreshToken: "refresh",
+    keyring, capabilityVersion: "fixture-read-complete", adapterVersion: "fixture-1",
+  });
+  const { bindingId } = await credential(scopeId, accountId);
+  const other = await credential(otherScope, otherAccount);
+  const at = (hour: number, minute = 0) => new Date(Date.UTC(2026, 9, 8, hour, minute));
+  const likes = (value: string) => [{ name: "likes", availability: "PRESENT" as const, quality: "EXACT" as const, value }];
+  const item = (externalPostId: string, observationKey: string, hour: number, value: string, publishedHour = 1) => ({
+    externalPostId, publishedAt: at(publishedHour) as Date | null, observedAt: at(hour), collectedAt: at(hour, 1), observationKey, metrics: likes(value),
+  });
+  const page = (pageCursor: string | null, nextCursor: string, posts: ReturnType<typeof item>[], extra: { beforeCheckpoint?: () => void } = {}) =>
+    commitDiscoveryPage(pool, { workerId: "worker", scopeId, accountId, bindingId, generation: 1, pageCursor, nextCursor, posts, ...extra });
+  const conflict = (error: unknown) => error instanceof ContractError && error.code === "CONFLICT";
+  const counts = async () => (await pool.query(
+    `SELECT (SELECT count(*)::int FROM posts WHERE account_id = $1) AS posts,
+            (SELECT count(*)::int FROM post_snapshots WHERE account_id = $1) AS snapshots,
+            (SELECT count(*)::int FROM collection_runs WHERE account_id = $1 AND trigger = 'DISCOVERY') AS runs,
+            (SELECT discovery_checkpoint ->> 'nextCursor' FROM scope_accounts WHERE id = $1) AS cursor`,
+    [accountId],
+  )).rows[0];
+
+  // Fail between fetch and write: an invalid second result rolls back the whole page, including the first post.
+  await assert.rejects(() => page(null, "p2", [item("a", "a@3", 3, "5"), { ...item("b", "b@3", 3, "1"), collectedAt: at(2) }]));
+  assert.deepEqual(await counts(), { posts: 0, snapshots: 0, runs: 0, cursor: null });
+  // Fail between write and checkpoint: nothing from the page survives.
+  await assert.rejects(() => page(null, "p2", [item("a", "a@3", 3, "5")], { beforeCheckpoint: () => { throw new Error("crash before checkpoint"); } }));
+  assert.deepEqual(await counts(), { posts: 0, snapshots: 0, runs: 0, cursor: null });
+
+  // Out-of-order pages: page 2 arriving before page 1 is refused, then accepted in order.
+  await assert.rejects(() => page("p2", "p3", [item("c", "c@4", 4, "2")]), conflict);
+  assert.deepEqual(await counts(), { posts: 0, snapshots: 0, runs: 0, cursor: null });
+  await page(null, "p2", [item("a", "a@3", 3, "5"), item("b", "b@3", 3, "1")]);
+  // Fail after checkpoint (lost acknowledgement): the retried page is refused and duplicates nothing.
+  await assert.rejects(() => page(null, "p2", [item("a", "a@3", 3, "5"), item("b", "b@3", 3, "1")]), conflict);
+  // Two workers racing the same page: one commits, one is refused.
+  const raced = await Promise.allSettled([page("p2", "p3", [item("c", "c@4", 4, "2")]), page("p2", "p3", [item("c", "c@4", 4, "2")])]);
+  assert.equal(raced.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(raced.filter((result) => result.status === "rejected" && conflict(result.reason)).length, 1);
+  assert.deepEqual(await counts(), { posts: 3, snapshots: 3, runs: 2, cursor: "p3" });
+
+  // Out-of-order observations: an older reading of post a arrives after a newer one.
+  await page("p3", "p4", [item("a", "a@5", 5, "9")]);
+  await page("p4", "p5", [item("a", "a@2", 2, "4")]);
+  const series = await pool.query(
+    "SELECT observed_at, likes::text AS likes FROM post_snapshots WHERE post_id = (SELECT id FROM posts WHERE account_id = $1 AND external_post_id = 'a') ORDER BY observed_at",
+    [accountId],
+  );
+  assert.deepEqual(series.rows.map((row) => [row.observed_at.getUTCHours(), row.likes]), [[2, "4"], [3, "5"], [5, "9"]]);
+  const discovered = await pool.query("SELECT discovered_at, published_at FROM posts WHERE account_id = $1 AND external_post_id = 'a'", [accountId]);
+  assert.equal(discovered.rows[0].discovered_at.getTime(), at(2).getTime());
+  assert.equal(discovered.rows[0].published_at.getTime(), at(1).getTime());
+
+  // Duplicate source keys: identical replays inside a page are one snapshot; a reused key with other content fails the page.
+  await page("p5", "p6", [item("d", "d@6", 6, "3"), item("d", "d@6", 6, "3")]);
+  await assert.rejects(() => page("p6", "p7", [item("e", "e@7", 7, "1"), item("e", "e@7", 7, "2")]), conflict);
+  await assert.rejects(() => page("p6", "p7", [item("a", "a@3", 3, "6")]), conflict);
+  await assert.rejects(() => page("p6", "p7", [item("b", "a@3", 3, "5")]), conflict);
+  assert.deepEqual(await counts(), { posts: 4, snapshots: 6, runs: 5, cursor: "p6" });
+  // An identical key from another account or scope is a different observation.
+  await commitDiscoveryPage(pool, { workerId: "worker", scopeId: otherScope, accountId: otherAccount, bindingId: other.bindingId, generation: 1, pageCursor: null, nextCursor: "q2", posts: [item("a", "a@3", 3, "5")] });
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM post_snapshots WHERE account_id = $1", [otherAccount])).rows[0].count, 1);
+  // A page that crosses the cutoff commits its eligible results, skips the older ones, and advances.
+  const crossing = await page("p6", "p7", [item("f", "f@8", 8, "1"), { ...item("old", "old@8", 8, "1"), publishedAt: new Date("2026-10-06T00:00:00.000Z") }]);
+  assert.equal(crossing.skippedBeforeCutoff, 1);
+  assert.deepEqual((await pool.query("SELECT result_counts FROM collection_runs WHERE id = $1", [crossing.runId])).rows[0].result_counts, { posts: 1, skippedBeforeCutoff: 1 });
+  assert.deepEqual(await counts(), { posts: 5, snapshots: 7, runs: 6, cursor: "p7" });
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM posts WHERE external_post_id = 'old'")).rows[0].count, 0);
+
+  // A missing publication time is filled later and never erased; a provider time replaces a self-reported one.
+  await page("p7", "p8", [{ ...item("g", "g@9", 9, "1"), publishedAt: null }]);
+  await page("p8", "p9", [{ ...item("g", "g@10", 10, "2"), publishedAt: at(4) }]);
+  await page("p9", "p10", [{ ...item("g", "g@11", 11, "3"), publishedAt: null }]);
+  assert.equal((await pool.query("SELECT published_at FROM posts WHERE account_id = $1 AND external_post_id = 'g'", [accountId])).rows[0].published_at.getTime(), at(4).getTime());
+  // A self-reported post that later gained this external id (for example by a reviewed import) takes the provider time,
+  // so an official observation earlier than the self-reported date is accepted instead of wedging the page.
+  await pool.query(
+    "INSERT INTO posts (id, scope_id, account_id, external_post_id, manual_dedup_key, published_at, discovered_at, metadata_source) VALUES ($1, $2, $3, 'm', 'm', $4, $4, 'MANUAL')",
+    [randomUUID(), scopeId, accountId, at(12)],
+  );
+  await page("p10", "p11", [{ ...item("m", "m@6", 6, "7"), publishedAt: at(5) }]);
+  const manual = await pool.query("SELECT published_at, discovered_at, metadata_source FROM posts WHERE account_id = $1 AND external_post_id = 'm'", [accountId]);
+  assert.deepEqual([manual.rows[0].published_at.getTime(), manual.rows[0].discovered_at.getTime(), manual.rows[0].metadata_source], [at(5).getTime(), at(6).getTime(), "MANUAL"]);
+  // An observation before a stored publication time is refused without a database error.
+  await assert.rejects(
+    () => page("p11", "p12", [{ ...item("g", "g@3", 3, "0"), publishedAt: null }]),
+    (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR",
+  );
+
+  // A provider cursor that loops back to an already committed page is a conflict, not a second run.
+  await page("p11", "p2", []);
+  await assert.rejects(() => page("p2", "p3", [item("c", "c@4", 4, "2")]), conflict);
+  assert.equal((await counts()).cursor, "p2");
+  await pool.end();
 });

@@ -230,7 +230,7 @@ Status: DONE for fixture and browser acceptance. On 2026-10-07 the full local su
 
 ## P03 — Account ownership, OAuth and collector contracts
 
-Status: partial implementation with corrected OAuth/refresh behavior and outstanding security/upgrade acceptance. Live provider exchange and live X remain operator gates. Browser confirmation of the accounts page is an owner check. Goal: secure reusable collection seams, not a publishing integration. Relevant requirements: FR-008–015/017/019–021/022A, NFR-001/003/006/009.
+Status: accepted under decision 0017 on 2026-12-21 (local PostgreSQL and fixture collectors; 108/108 automated tests). All twelve tasks are DONE locally. Open owner checks: browser review of `/scopes/[scopeId]/accounts` (mode, credential health, member vs admin actions); once, after pulling, run `pnpm --filter @ca/worker credentials:reencrypt` with the owner's own environment (or reconnect X) so a previously saved X login is moved to the bound envelope. Open external gates: live X token exchange and the live identity-evidence adapter used by the stub upgrade (P00.S02.T02); no HTTP route exposes the upgrade or review decision until that adapter exists. Previous status: partial implementation with corrected OAuth/refresh behavior and outstanding security/upgrade acceptance. Goal: secure reusable collection seams, not a publishing integration. Relevant requirements: FR-008–015/017/019–021/022A, NFR-001/003/006/009.
 
 ### P03.S01 — Account model and authorization transaction
 
@@ -300,11 +300,17 @@ Status: partial implementation with corrected OAuth/refresh behavior and outstan
 - Validate: missing vs zero, approximate counts, partial responses, correction and timestamp cases. Artifacts: ingestion mappers/contracts and validation suite.
 - Result (2026-10-08): exact zero stays zero, missing stays null, and `1.2K` stays a display. A correction appends a snapshot and leaves the original counter. A manual writer cannot claim official provenance. Evidence: `docs/evidence/p03-s03.md`.
 
-**P03.S03.T03 — Implement idempotent persistence and discovery checkpoints [IN_PROGRESS]**
+**P03.S03.T03 — Implement idempotent persistence and discovery checkpoints [DONE]**
 - Dependencies: P03.S03.T02, P01.S02.T03.
 - Accept: canonical posts/observations and checkpoints commit consistently; retry cannot duplicate effective observations or skip uncommitted discovery pages.
 - Validate: fail between page fetch/write/checkpoint, replay batches, duplicate source keys and out-of-order provider results. Artifacts: ingestion transactions and PostgreSQL replay tests.
 - Result (2026-10-08): a failure before the checkpoint rolls the page back. A repeated observation key does not create a second snapshot. A cursor that skips ahead is rejected. Evidence: `docs/evidence/p03-s03.md`.
+- Result (2026-12-21): PostgreSQL replay tests exposed and fixed four defects:
+  - Provider observation keys were stored raw in a globally unique column, so an equal key from another account or scope was silently dropped. They are now hashed with scope and account.
+  - A reused key with different content was silently ignored; it now fails the page with CONFLICT.
+  - An older result arriving later did not move `discovered_at` back. It now keeps the earliest time, and a provider publication time replaces a self-reported one without a missing time ever erasing it.
+  - A pre-cutoff result raised a raw trigger error that wedged the page. It is now skipped and counted in `result_counts`.
+  A cursor that loops back to a committed page returns CONFLICT. Evidence: `docs/evidence/p03-s03.md`.
 
 **P03.S03.T04 — Classify provider failures and bounded retries [DONE]**
 - Dependencies: P03.S03.T03, P03.S02.T03.

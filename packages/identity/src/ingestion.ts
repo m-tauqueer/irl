@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type pg from "pg";
 import { ContractError, SchemaError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
@@ -51,58 +52,87 @@ export async function commitDiscoveryPage(
     posts: DiscoveryPost[];
     beforeCheckpoint?: () => void;
   },
-): Promise<{ runId: string; postIds: string[] }> {
+): Promise<{ runId: string; postIds: string[]; skippedBeforeCutoff: number }> {
   return withTransaction(pool, async (client) => {
     await actor(client, input);
     await fence(client, input);
-    const checkpoint = await client.query<{ discovery_checkpoint: { nextCursor?: string } | null }>(
-      "SELECT discovery_checkpoint FROM scope_accounts WHERE id = $1 AND scope_id = $2",
+    const checkpoint = await client.query<{ discovery_checkpoint: { nextCursor?: string } | null; eligible_posts_since: Date }>(
+      "SELECT discovery_checkpoint, eligible_posts_since FROM scope_accounts WHERE id = $1 AND scope_id = $2",
       [input.accountId, input.scopeId],
     );
+    // Pages commit strictly in cursor order. A replayed, skipped-ahead or out-of-order page is refused.
     const expected = checkpoint.rows[0]?.discovery_checkpoint?.nextCursor ?? null;
     if (expected !== input.pageCursor) throw new ContractError("CONFLICT");
+    const eligibleSince = checkpoint.rows[0]!.eligible_posts_since;
     const runId = randomUUID();
-    await client.query(
+    const run = await client.query(
       `INSERT INTO collection_runs (id, scope_id, account_id, trigger, actor_user_id, idempotency_key, generation, state, started_at, finished_at)
-       VALUES ($1, $2, $3, 'DISCOVERY', $4, $5, $6, 'SUCCEEDED', clock_timestamp(), clock_timestamp())`,
-      [runId, input.scopeId, input.accountId, input.actorUserId ?? null, `discovery:${input.accountId}:${input.pageCursor ?? "start"}`, input.generation],
+       VALUES ($1, $2, $3, 'DISCOVERY', $4, $5, $6, 'SUCCEEDED', clock_timestamp(), clock_timestamp())
+       ON CONFLICT (scope_id, idempotency_key) DO NOTHING`,
+      [runId, input.scopeId, input.accountId, input.actorUserId ?? null, `discovery:${input.accountId}:${input.generation}:${JSON.stringify(input.pageCursor)}`, input.generation],
     );
+    // A provider cursor that revisits an already committed page is a conflict, not a second run.
+    if (run.rowCount !== 1) throw new ContractError("CONFLICT");
     const postIds: string[] = [];
+    let skippedBeforeCutoff = 0;
     for (const post of input.posts) {
       assertSourceAttribution("official", "OFFICIAL_API");
       assertObservationTime({ publishedAt: post.publishedAt, observedAt: post.observedAt, collectedAt: post.collectedAt });
-      const inserted = await client.query<{ id: string }>(
+      if (!post.observationKey) throw new ContractError("VALIDATION_ERROR");
+      // A page that crosses the cutoff still commits: older results are counted and skipped.
+      if (post.publishedAt && post.publishedAt.getTime() < eligibleSince.getTime()) {
+        skippedBeforeCutoff += 1;
+        continue;
+      }
+      // Results can arrive out of order: keep the earliest observation as the discovery time.
+      // A provider publication time replaces a self-reported one; a missing one never erases it.
+      const upserted = await client.query<{ id: string; published_at: Date | null }>(
         `INSERT INTO posts (id, scope_id, account_id, external_post_id, published_at, discovered_at, metadata_source)
          VALUES ($1, $2, $3, $4, $5, $6, 'OFFICIAL_API')
-         ON CONFLICT (account_id, external_post_id) WHERE external_post_id IS NOT NULL DO NOTHING
-         RETURNING id`,
+         ON CONFLICT (account_id, external_post_id) WHERE external_post_id IS NOT NULL
+         DO UPDATE SET discovered_at = LEAST(posts.discovered_at, EXCLUDED.discovered_at),
+                       published_at = COALESCE(EXCLUDED.published_at, posts.published_at)
+         RETURNING id, published_at`,
         [randomUUID(), input.scopeId, input.accountId, post.externalPostId, post.publishedAt, post.observedAt],
       );
-      const existing = inserted.rows[0] ?? (await client.query<{ id: string }>(
-        "SELECT id FROM posts WHERE account_id = $1 AND scope_id = $2 AND external_post_id = $3",
-        [input.accountId, input.scopeId, post.externalPostId],
-      )).rows[0];
+      const existing = upserted.rows[0];
       if (!existing) throw new ContractError("CONFLICT");
+      // An observation can never precede the stored publication time.
+      if (existing.published_at && post.observedAt.getTime() < existing.published_at.getTime()) throw new ContractError("VALIDATION_ERROR");
       postIds.push(existing.id);
       const metrics = metricColumns(post.metrics, "official", "post");
       const quality = post.metrics.some((metric) => metric.quality === "APPROXIMATE") ? "APPROXIMATE" : "EXACT";
-      await client.query(
+      // Provider observation keys are scoped to this account, so equal keys elsewhere never collide.
+      const observationKey = createHash("sha256").update(JSON.stringify(["official", input.scopeId, input.accountId, post.observationKey])).digest("hex");
+      const inserted = await client.query(
         `INSERT INTO post_snapshots (id, scope_id, account_id, post_id, binding_id, collection_run_id, observation_key, observed_at, collected_at, measurement_kind, source_kind, trust, source_version, metric_schema_version, quality, metric_metadata, impressions, likes, replies, reposts)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'LIFETIME', 'OFFICIAL_API', 'API_VERIFIED', $10, 'observation-manual-stub-v1', $16, $11::jsonb, $12, $13, $14, $15)
          ON CONFLICT (observation_key) DO NOTHING`,
         [
-          randomUUID(), input.scopeId, input.accountId, existing.id, input.bindingId, runId, post.observationKey,
+          randomUUID(), input.scopeId, input.accountId, existing.id, input.bindingId, runId, observationKey,
           post.observedAt, post.collectedAt, "official", JSON.stringify(metrics.metadata),
           metrics.columns.impressions ?? null, metrics.columns.likes ?? null, metrics.columns.replies ?? null, metrics.columns.reposts ?? null, quality,
         ],
       );
+      if (inserted.rowCount !== 1) {
+        // A replayed key is a no-op only when it describes the same observation.
+        const prior = await client.query<{ post_id: string; observed_at: Date; metric_metadata: unknown }>(
+          "SELECT post_id, observed_at, metric_metadata FROM post_snapshots WHERE observation_key = $1 AND scope_id = $2 AND account_id = $3",
+          [observationKey, input.scopeId, input.accountId],
+        );
+        const same = prior.rows[0];
+        if (!same || same.post_id !== existing.id || same.observed_at.getTime() !== post.observedAt.getTime() || !isDeepStrictEqual(same.metric_metadata, JSON.parse(JSON.stringify(metrics.metadata)))) {
+          throw new ContractError("CONFLICT");
+        }
+      }
     }
+    await client.query("UPDATE collection_runs SET result_counts = $2::jsonb WHERE id = $1", [runId, JSON.stringify({ posts: postIds.length, skippedBeforeCutoff })]);
     input.beforeCheckpoint?.();
     await client.query(
       "UPDATE scope_accounts SET discovery_checkpoint = $3::jsonb WHERE id = $1 AND scope_id = $2",
       [input.accountId, input.scopeId, JSON.stringify({ pageCursor: input.pageCursor, nextCursor: input.nextCursor })],
     );
-    return { runId, postIds };
+    return { runId, postIds, skippedBeforeCutoff };
   });
 }
 
