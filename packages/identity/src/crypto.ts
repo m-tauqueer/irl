@@ -17,8 +17,12 @@ function aesKey(keyBase64: string): Buffer {
 
 // Short-lived attempt secrets (PKCE verifiers, return paths) use the active key without a binding.
 export function encryptString(keyBase64: string, plaintext: string): Buffer {
+  return sealGcm(aesKey(keyBase64), plaintext);
+}
+
+function sealGcm(key: Buffer, plaintext: string): Buffer {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", aesKey(keyBase64), iv);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
   const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]);
 }
@@ -37,35 +41,45 @@ function openGcm(key: Buffer, payload: Buffer, associatedData: Buffer | null): s
 
 const KEY_ID = /^[A-Za-z0-9._-]{1,64}$/;
 
+// Key material lives only in this module-private map; the keyring object exposes ids, never keys.
+const KEY_MATERIAL = new WeakMap<CredentialKeyring, ReadonlyMap<string, Buffer>>();
+
+function material(keyring: CredentialKeyring): ReadonlyMap<string, Buffer> {
+  const keys = KEY_MATERIAL.get(keyring);
+  if (!keys) throw new Error("credential keyring is invalid");
+  return keys;
+}
+
 /**
  * Credential keys by id. The active key encrypts; every listed key decrypts.
- * Key material never appears in JSON, inspection or error messages.
+ * Key material never appears in JSON, inspection, error messages or a public accessor.
  */
 export class CredentialKeyring {
   readonly activeKeyId: string;
-  readonly #keys: Map<string, Buffer>;
 
-  constructor(activeKeyId: string, keys: Map<string, Buffer>) {
+  constructor(activeKeyId: string, keys: ReadonlyMap<string, Buffer>) {
+    const checked = new Map<string, Buffer>();
+    for (const [id, key] of keys) {
+      if (!KEY_ID.test(id) || Buffer.byteLength(id, "utf8") > 64 || key.length !== 32) throw new Error("credential keyring is invalid");
+      checked.set(id, Buffer.from(key));
+    }
+    if (!checked.has(activeKeyId)) throw new Error("credential keyring is invalid");
     this.activeKeyId = activeKeyId;
-    this.#keys = keys;
+    KEY_MATERIAL.set(this, checked);
   }
 
   keyIds(): string[] {
-    return [...this.#keys.keys()];
+    return [...material(this).keys()];
   }
 
-  key(keyId: string): Buffer | undefined {
-    return this.#keys.get(keyId);
+  /** Encrypt a short-lived attempt secret (PKCE verifier, return path) under the active key. */
+  sealAttemptSecret(plaintext: string): Buffer {
+    return sealGcm(material(this).get(this.activeKeyId)!, plaintext);
   }
 
-  /** Base64 active key, for short-lived attempt secrets that use encryptString. */
-  activeKeyBase64(): string {
-    return this.#keys.get(this.activeKeyId)!.toString("base64");
-  }
-
-  /** Open a short-lived attempt secret written by encryptString under the active or a previous key. */
+  /** Open a short-lived attempt secret written under the active or a previous key. */
   openAttemptSecret(payload: Buffer): string {
-    for (const key of this.#keys.values()) {
+    for (const key of material(this).values()) {
       try {
         return openGcm(key, payload, null);
       } catch {
@@ -133,8 +147,10 @@ function associatedData(binding: CredentialBinding): Buffer {
 /** Envelope v2: [2][key id length][key id][iv 12][tag 16][ciphertext]. Always uses the active key. */
 export function sealCredential(keyring: CredentialKeyring, binding: CredentialBinding, plaintext: string): Buffer {
   const keyId = Buffer.from(keyring.activeKeyId, "utf8");
+  // Key ids are at most 64 bytes, so the one-byte length cannot wrap.
+  if (keyId.length < 1 || keyId.length > 64) throw new Error("credential keyring is invalid");
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", keyring.key(keyring.activeKeyId)!, iv);
+  const cipher = createCipheriv("aes-256-gcm", material(keyring).get(keyring.activeKeyId)!, iv);
   cipher.setAAD(associatedData(binding));
   const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   return Buffer.concat([Buffer.from([CREDENTIAL_ENVELOPE_VERSION, keyId.length]), keyId, iv, cipher.getAuthTag(), ciphertext]);
@@ -153,7 +169,7 @@ export function openCredential(
 ): string {
   if (stored.envelopeVersion === 1) {
     if (!options.allowLegacy) throw new Error("legacy credential must be re-encrypted");
-    const legacy = keyring.key(stored.keyId);
+    const legacy = material(keyring).get(stored.keyId);
     if (!legacy) throw new Error("credential key is unavailable");
     return openGcm(legacy, payload, null);
   }
@@ -163,7 +179,7 @@ export function openCredential(
   const keyIdLength = payload[1]!;
   const keyId = payload.subarray(2, 2 + keyIdLength).toString("utf8");
   if (keyId !== stored.keyId) throw new Error("credential key id does not match");
-  const key = keyring.key(keyId);
+  const key = material(keyring).get(keyId);
   if (!key) throw new Error("credential key is unavailable");
   return openGcm(key, payload.subarray(2 + keyIdLength), associatedData(binding));
 }

@@ -230,7 +230,7 @@ Status: DONE for fixture and browser acceptance. On 2026-10-07 the full local su
 
 ## P03 — Account ownership, OAuth and collector contracts
 
-Status: accepted under decision 0017 on 2026-12-21 (local PostgreSQL and fixture collectors; 108/108 automated tests). All twelve tasks are DONE locally. Open owner checks: browser review of `/scopes/[scopeId]/accounts` (mode, credential health, member vs admin actions); once, after pulling, run `pnpm --filter @ca/worker credentials:reencrypt` with the owner's own environment (or reconnect X) so a previously saved X login is moved to the bound envelope. Open external gates: live X token exchange and the live identity-evidence adapter used by the stub upgrade (P00.S02.T02); no HTTP route exposes the upgrade or review decision until that adapter exists. Previous status: partial implementation with corrected OAuth/refresh behavior and outstanding security/upgrade acceptance. Goal: secure reusable collection seams, not a publishing integration. Relevant requirements: FR-008–015/017/019–021/022A, NFR-001/003/006/009.
+Status: accepted under decision 0017 on 2026-12-21 (local PostgreSQL and fixture collectors; 109/109 automated tests after review fixes). All twelve tasks are DONE locally. Open owner checks: browser review of `/scopes/[scopeId]/accounts` (mode, credential health, member vs admin actions); once, after pulling, run `pnpm --filter @ca/worker credentials:reencrypt` with the owner's own environment (or reconnect X) so a previously saved X login is moved to the bound envelope. Open external gates: live X token exchange and the live identity-evidence adapter used by the stub upgrade (P00.S02.T02); no HTTP route exposes the upgrade or review decision until that adapter exists. Previous status: partial implementation with corrected OAuth/refresh behavior and outstanding security/upgrade acceptance. Goal: secure reusable collection seams, not a publishing integration. Relevant requirements: FR-008–015/017/019–021/022A, NFR-001/003/006/009.
 
 ### P03.S01 — Account model and authorization transaction
 
@@ -257,7 +257,7 @@ Status: accepted under decision 0017 on 2026-12-21 (local PostgreSQL and fixture
 - Accept: transaction verifies profile claim/post authorship and preserves manual lineage; same-scope duplicates require explicit review; foreign ownership returns generic conflict.
 - Validate: invalid declared author, competing verified claim, same-scope duplicate, rollback and accepted matching-post import. Artifacts: upgrade/reconciliation workflow and auditable identity evidence.
 - Result (2026-10-07): a failed upgrade leaves the stub unverified. A matching post keeps its manual source. A same-scope duplicate is not merged. Evidence: `docs/evidence/p03-s01.md`.
-- Result (2026-12-21): the upgrade no longer trusts caller-declared ids. The server opens the stub's own saved provider login and asks a provider-neutral `IdentityEvidenceCollector` for the authenticated profile and the author of each declared post. A wrong author or an unreturned post is rejected and recorded as evidence. A foreign owner gets the generic conflict. A same-scope owner opens a PENDING review; an owner/admin approves (copies verified posts with their self-reported observations and lineage) or rejects. Accepted on a fixture collector in PostgreSQL; a live X evidence adapter is still behind P00.S02.T02. Evidence: `docs/evidence/p03-s01.md`.
+- Result (2026-12-21): the upgrade no longer trusts caller-declared ids. The server opens the stub's own saved provider login and asks a provider-neutral `IdentityEvidenceCollector` for the authenticated profile and the author of each declared post. A wrong author or an unreturned post is rejected and recorded as evidence. A foreign owner gets the generic conflict. A same-scope owner opens a PENDING review; an owner/admin approves (copies verified posts with their self-reported observations and lineage) or rejects. Accepted on a fixture collector in PostgreSQL; a live X evidence adapter is still behind P00.S02.T02. Review fixes (same day): approval merges into an existing same-key manual post, or returns CONFLICT if that post has another provider id. Either decision retires the stub's provider login. Production refuses fixture evidence by object identity. Evidence: `docs/evidence/p03-s01.md`.
 
 ### P03.S02 — Credential refresh and connector lifecycle
 
@@ -310,7 +310,12 @@ Status: accepted under decision 0017 on 2026-12-21 (local PostgreSQL and fixture
   - A reused key with different content was silently ignored; it now fails the page with CONFLICT.
   - An older result arriving later did not move `discovered_at` back. It now keeps the earliest time, and a provider publication time replaces a self-reported one without a missing time ever erasing it.
   - A pre-cutoff result raised a raw trigger error that wedged the page. It is now skipped and counted in `result_counts`.
-  A cursor that loops back to a committed page returns CONFLICT. Evidence: `docs/evidence/p03-s03.md`.
+  A cursor that loops back to a committed page returns CONFLICT. Review fixes (same day):
+  - Migration `20261221120000_official_observation_keys` rewrites raw official keys to the hashed form.
+  - Results for DELETED/MERGED posts are counted as `skippedInactive` and get no snapshot.
+  - A provider publication time never moves past a stored observation.
+  - `resetDiscoveryCheckpoint` starts a new pass in the same generation; scheduling it is left to P04.
+  Evidence: `docs/evidence/p03-s03.md`.
 
 **P03.S03.T04 — Classify provider failures and bounded retries [DONE]**
 - Dependencies: P03.S03.T03, P03.S02.T03.

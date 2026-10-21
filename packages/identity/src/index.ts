@@ -17,6 +17,7 @@ export {
   commitDiscoveryPage,
   recordCollectionFailure,
   rejectInvalidAttribution,
+  resetDiscoveryCheckpoint,
 } from "./ingestion.js";
 export { exchangeXCode, saveXLogin, xAuthorizationUrl } from "./x-oauth.js";
 export {

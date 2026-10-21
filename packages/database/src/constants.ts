@@ -8,4 +8,5 @@ export const REQUIRED_MIGRATIONS = [
   "20261008110000_credential_grantor",
   "20261221100000_account_identity_evidence",
   "20261221110000_credential_envelope",
+  "20261221120000_official_observation_keys",
 ] as const;

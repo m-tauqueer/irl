@@ -422,7 +422,7 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
   // Same-scope duplicate: a second stub for the same profile opens a review instead of merging.
   const duplicate = (await createManualStub(pool, { actorUserId: owner, scopeId: workspace, platform: "x", displayHandle: "@mine-again" })).accountId;
   await saveLogin(pool, owner, workspace, duplicate);
-  const postC = await manualPost(pool, owner, workspace, duplicate, "a", ["9"]);
+  const postC = await manualPost(pool, owner, workspace, duplicate, "c", ["9"]);
   const original = await pool.query("SELECT id, binding_id, observed_at FROM post_snapshots WHERE post_id = $1", [postC]);
   const firstCorrection = await appendSnapshotCorrection(pool, {
     actorUserId: owner, scopeId: workspace, accountId: duplicate, bindingId: original.rows[0].binding_id, postId: postC,
@@ -462,7 +462,7 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
     [stub],
   );
   assert.equal(imported.rows[0].metadata_source, "MANUAL");
-  assert.equal(imported.rows[0].manual_dedup_key, null);
+  assert.equal(imported.rows[0].manual_dedup_key, "c");
   assert.deepEqual(imported.rows[0].lineage, { accountId: duplicate, postId: postC, reviewId: review.reviewId });
   // Each copy keeps its value, provenance and observation time, and its correction chain stays inside the copied post.
   const copies = await pool.query(
@@ -483,6 +483,55 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
     () => decideAccountReview(pool, { actorUserId: owner, scopeId: workspace, reviewId: review.reviewId, decision: "approve" }),
     (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
   );
+  // The stub's provider login is retired once the profile is known to belong to the other account.
+  const retired = async (accountId: string) => (await pool.query(
+    `SELECT (SELECT count(*)::int FROM collector_bindings WHERE account_id = $1 AND source_kind = 'OFFICIAL_API' AND superseded_at IS NULL) AS bindings,
+            (SELECT count(*)::int FROM credentials WHERE account_id = $1 AND revoked_at IS NULL) AS credentials`,
+    [accountId],
+  )).rows[0];
+  assert.deepEqual(await retired(duplicate), { bindings: 0, credentials: 0 });
+  await assert.rejects(
+    () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: duplicate, keyring, adapter: via(duplicateEvidence), posts: [] }),
+    (error: unknown) => error instanceof ContractError && error.code === "REAUTH_REQUIRED",
+  );
+
+  // The owning account already tracks the same manual key without a provider id: approval merges into that post
+  // instead of creating a second active post for the same content.
+  const tracked = await manualPost(pool, owner, workspace, stub, "shared", ["3"]);
+  const fourth = (await createManualStub(pool, { actorUserId: owner, scopeId: workspace, platform: "x" })).accountId;
+  await saveLogin(pool, owner, workspace, fourth);
+  const postS = await manualPost(pool, owner, workspace, fourth, "shared", ["4"]);
+  const sharedReview = await upgradeManualAccount(pool, {
+    actorUserId: owner, scopeId: workspace, accountId: fourth,
+    keyring, adapter: via(evidence("official-1", [{ externalPostId: "ext-s", authorExternalAccountId: "official-1" }])), posts: [{ postId: postS, externalPostId: "ext-s" }],
+  });
+  if (sharedReview.outcome !== "review_required") throw new Error("expected review");
+  assert.deepEqual(await decideAccountReview(pool, { actorUserId: owner, scopeId: workspace, reviewId: sharedReview.reviewId, decision: "approve" }), { status: "APPROVED", importedPosts: 1, importedSnapshots: 1 });
+  const merged = await pool.query(
+    `SELECT id, external_post_id, content_metadata -> 'importedFrom' ->> 'postId' AS source, (SELECT count(*)::int FROM post_snapshots WHERE post_id = posts.id) AS snapshots
+     FROM posts WHERE account_id = $1 AND manual_dedup_key = 'shared' AND deletion_state = 'ACTIVE'`,
+    [stub],
+  );
+  assert.deepEqual(merged.rows, [{ id: tracked, external_post_id: "ext-s", source: postS, snapshots: 2 }]);
+  const activeShared = await pool.query("SELECT count(*)::int AS count FROM posts WHERE scope_id = $1 AND manual_dedup_key = 'shared' AND deletion_state = 'ACTIVE'", [workspace]);
+  assert.equal(activeShared.rows[0].count, 1);
+  // The same manual key already bound to a different provider id needs a person: approval is a conflict and changes nothing.
+  const fifth = (await createManualStub(pool, { actorUserId: owner, scopeId: workspace, platform: "x" })).accountId;
+  await saveLogin(pool, owner, workspace, fifth);
+  const postZ = await manualPost(pool, owner, workspace, fifth, "a", ["1"]);
+  const clash = await upgradeManualAccount(pool, {
+    actorUserId: owner, scopeId: workspace, accountId: fifth,
+    keyring, adapter: via(evidence("official-1", [{ externalPostId: "ext-z", authorExternalAccountId: "official-1" }])), posts: [{ postId: postZ, externalPostId: "ext-z" }],
+  });
+  if (clash.outcome !== "review_required") throw new Error("expected review");
+  await assert.rejects(
+    () => decideAccountReview(pool, { actorUserId: owner, scopeId: workspace, reviewId: clash.reviewId, decision: "approve" }),
+    (error: unknown) => error instanceof ContractError && error.code === "CONFLICT",
+  );
+  assert.equal((await pool.query("SELECT review_status FROM account_identity_evidence WHERE id = $1", [clash.reviewId])).rows[0].review_status, "PENDING");
+  assert.equal((await pool.query("SELECT deletion_state FROM posts WHERE id = $1", [postZ])).rows[0].deletion_state, "ACTIVE");
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM posts WHERE external_post_id = 'ext-z'")).rows[0].count, 0);
+  assert.deepEqual(await retired(fifth), { bindings: 1, credentials: 1 });
 
   // A rejected review imports nothing and leaves the stub usable.
   const third = (await createManualStub(pool, { actorUserId: owner, scopeId: workspace, platform: "x" })).accountId;
@@ -496,6 +545,25 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
   assert.deepEqual(await decideAccountReview(pool, { actorUserId: owner, scopeId: workspace, reviewId: declined.reviewId, decision: "reject" }), { status: "REJECTED", importedPosts: 0, importedSnapshots: 0 });
   assert.equal((await pool.query("SELECT deletion_state FROM posts WHERE id = $1", [postD])).rows[0].deletion_state, "ACTIVE");
   assert.equal((await pool.query("SELECT count(*)::int AS count FROM posts WHERE external_post_id = 'ext-d'")).rows[0].count, 0);
+  assert.deepEqual(await retired(third), { bindings: 0, credentials: 0 });
+
+  // Production refuses fixture evidence by identity; renaming the fixture does not get past the check.
+  const sixth = (await createManualStub(pool, { actorUserId: owner, scopeId: workspace, platform: "x" })).accountId;
+  await saveLogin(pool, owner, workspace, sixth);
+  const disguised = evidence("someone-new");
+  (disguised as { collectorId: string }).collectorId = "x-live-v1";
+  const environment = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  try {
+    await assert.rejects(
+      () => upgradeManualAccount(pool, { actorUserId: owner, scopeId: workspace, accountId: sixth, keyring, adapter: via(disguised), posts: [] }),
+      (error: unknown) => error instanceof ContractError && error.code === "CAPABILITY_UNAVAILABLE",
+    );
+  } finally {
+    if (environment === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = environment;
+  }
+  assert.equal((await stubState(pool, sixth)).identity_status, "UNVERIFIED");
   const audits = await pool.query("SELECT action FROM audit_events WHERE scope_id = $1 AND action LIKE 'account.%' ORDER BY created_at", [workspace]);
   const actions = audits.rows.map((row) => row.action);
   for (const action of ["account.identity_evidence.author_mismatch", "account.identity_evidence.ownership_conflict", "account.upgrade", "account.identity_evidence.review_required", "account.review_import", "account.review_reject"]) {

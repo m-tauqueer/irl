@@ -3,6 +3,7 @@ export {
   FIXTURE_COLLECTORS,
   collectorById,
   fixtureIdentityEvidence,
+  isFixtureEvidence,
   isFullyCapable,
   missingCapabilities,
   registerCollector,

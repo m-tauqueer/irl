@@ -5,12 +5,14 @@ import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
 import { inspect } from "node:util";
-import { credentialKeyring as ring, openCredential, sealCredential, type CredentialBinding } from "../src/crypto.js";
+import { readFileSync } from "node:fs";
+import { CredentialKeyring, credentialKeyring as ring, openCredential, sealCredential, type CredentialBinding } from "../src/crypto.js";
 import { ContractError } from "@ca/contracts";
 import {
   claimRefreshLease,
   commitDiscoveryPage,
   commitRefresh,
+  resetDiscoveryCheckpoint,
   createWorkspace,
   credentialKeyring,
   encryptString,
@@ -412,6 +414,20 @@ test("each bound field of a credential envelope is authenticated", () => {
   assert.throws(() => openCredential(keyring, binding, sealed, { envelopeVersion: 3, keyId: "k1" }));
   assert.throws(() => openCredential(keyring, binding, sealed, { envelopeVersion: 1, keyId: "k1" }), /re-encrypted/);
   assert.throws(() => openCredential(keyring, binding, sealed, { envelopeVersion: 1, keyId: "k1" }, { allowLegacy: true }));
+  // The constructor validates ids and key length itself, and exposes no key accessor.
+  const key = Buffer.alloc(32, 32);
+  for (const [id, material] of [["bad id", key], ["x".repeat(65), key], ["short", Buffer.alloc(16)]] as const) {
+    assert.throws(() => new CredentialKeyring(id, new Map([[id, material]])), /keyring is invalid/);
+  }
+  assert.throws(() => new CredentialKeyring("missing", new Map([["k1", key]])), /keyring is invalid/);
+  assert.equal("key" in keyring, false);
+  assert.equal(Object.values(keyring).some((value) => Buffer.isBuffer(value)), false);
+  // Short-lived attempt secrets sealed before a rotation still open afterwards.
+  const before = ring({ activeKeyId: "old", activeKey: Buffer.alloc(32, 41).toString("base64") });
+  const attempt = before.sealAttemptSecret("pkce-verifier");
+  const after = ring({ activeKeyId: "new", activeKey: Buffer.alloc(32, 42).toString("base64"), previousKeys: `old:${Buffer.alloc(32, 41).toString("base64")}` });
+  assert.equal(after.openAttemptSecret(attempt), "pkce-verifier");
+  assert.throws(() => ring({ activeKeyId: "new", activeKey: Buffer.alloc(32, 42).toString("base64") }).openAttemptSecret(attempt), /cannot be opened/);
 });
 
 test("discovery replays, out-of-order results and duplicate source keys never duplicate or skip", async () => {
@@ -486,7 +502,7 @@ test("discovery replays, out-of-order results and duplicate source keys never du
   // A page that crosses the cutoff commits its eligible results, skips the older ones, and advances.
   const crossing = await page("p6", "p7", [item("f", "f@8", 8, "1"), { ...item("old", "old@8", 8, "1"), publishedAt: new Date("2026-10-06T00:00:00.000Z") }]);
   assert.equal(crossing.skippedBeforeCutoff, 1);
-  assert.deepEqual((await pool.query("SELECT result_counts FROM collection_runs WHERE id = $1", [crossing.runId])).rows[0].result_counts, { posts: 1, skippedBeforeCutoff: 1 });
+  assert.deepEqual((await pool.query("SELECT result_counts FROM collection_runs WHERE id = $1", [crossing.runId])).rows[0].result_counts, { posts: 1, skippedBeforeCutoff: 1, skippedInactive: 0 });
   assert.deepEqual(await counts(), { posts: 5, snapshots: 7, runs: 6, cursor: "p7" });
   assert.equal((await pool.query("SELECT count(*)::int AS count FROM posts WHERE external_post_id = 'old'")).rows[0].count, 0);
 
@@ -514,5 +530,72 @@ test("discovery replays, out-of-order results and duplicate source keys never du
   await page("p11", "p2", []);
   await assert.rejects(() => page("p2", "p3", [item("c", "c@4", 4, "2")]), conflict);
   assert.equal((await counts()).cursor, "p2");
+
+  // A later provider publication time never moves past an observation already stored for the post.
+  await pool.query("UPDATE scope_accounts SET discovery_checkpoint = jsonb_set(discovery_checkpoint, '{nextCursor}', '\"p12\"') WHERE id = $1", [accountId]);
+  await page("p12", "p13", [{ ...item("h", "h@3", 3, "1"), publishedAt: null }]);
+  await page("p13", "p14", [{ ...item("h", "h@6", 6, "2"), publishedAt: at(5) }]);
+  assert.equal((await pool.query("SELECT published_at FROM posts WHERE account_id = $1 AND external_post_id = 'h'", [accountId])).rows[0].published_at, null);
+
+  // DELETED and MERGED posts keep their history and get no new observations; they are counted, deterministically.
+  await pool.query("UPDATE posts SET deletion_state = 'DELETED' WHERE account_id = $1 AND external_post_id = 'b'", [accountId]);
+  await pool.query("UPDATE posts SET deletion_state = 'MERGED' WHERE account_id = $1 AND external_post_id = 'c'", [accountId]);
+  const before = await counts();
+  const inactive = await page("p14", "p15", [item("b", "b@9", 9, "8"), item("c", "c@9", 9, "8"), item("d", "d@9", 9, "8")]);
+  assert.deepEqual([inactive.skippedInactive, inactive.postIds.length], [2, 1]);
+  assert.equal((await counts()).snapshots, before.snapshots + 1);
+
+  // A new pass from the top of the list in the same generation gets fresh run keys; replayed results add nothing.
+  const restarted = await resetDiscoveryCheckpoint(pool, { workerId: "worker", scopeId, accountId, bindingId, generation: 1 });
+  assert.equal(restarted.pass, 1);
+  const beforePass = await counts();
+  await page(null, "p2", [item("a", "a@3", 3, "5"), item("i", "i@9", 9, "1")]);
+  const afterPass = await counts();
+  assert.deepEqual([afterPass.posts, afterPass.snapshots, afterPass.runs, afterPass.cursor], [beforePass.posts + 1, beforePass.snapshots + 1, beforePass.runs + 1, "p2"]);
+  await assert.rejects(() => page(null, "p2", [item("a", "a@3", 3, "5")]), conflict);
+  await pool.end();
+});
+
+test("the official key backfill migration matches the runtime key function", async () => {
+  const pool = await recreate();
+  const owner = await user(pool, "owner-5", "owner5@example.com");
+  const scopeId = (await createWorkspace(pool, { ownerUserId: owner, name: "Zeta" })).scopeId;
+  const accountId = await verifiedAccount(pool, scopeId);
+  const { bindingId } = await storeOfficialCredential(pool, {
+    actorUserId: owner, scopeId, accountId, accessToken: "access", refreshToken: "refresh",
+    keyring, capabilityVersion: "fixture-read-complete", adapterVersion: "fixture-1",
+  });
+  const observedAt = new Date("2026-10-08T03:00:00.000Z");
+  const collectedAt = new Date("2026-10-08T03:01:00.000Z");
+  const posts = (key: string) => [{ externalPostId: "raw", publishedAt: null, observedAt, collectedAt, observationKey: key, metrics: [{ name: "likes", availability: "PRESENT" as const, quality: "EXACT" as const, value: "1" }] }];
+  await commitDiscoveryPage(pool, { workerId: "worker", scopeId, accountId, bindingId, generation: 1, pageCursor: null, nextCursor: "p2", posts: posts("seed") });
+  // Simulate rows written before keys were scoped: raw provider keys, including characters JSON escapes.
+  const rawKeys = ["tweet:1:2026-10-08T03:00Z", "quote\"and\\slash/é", "line\nbreak\ttab\u0001"];
+  const seed = await pool.query("SELECT * FROM post_snapshots WHERE account_id = $1", [accountId]);
+  for (const [index, key] of rawKeys.entries()) {
+    await pool.query(
+      `INSERT INTO post_snapshots (id, scope_id, account_id, post_id, binding_id, collection_run_id, observation_key, observed_at, collected_at, measurement_kind, source_kind, trust, source_version, metric_schema_version, quality, metric_metadata, likes)
+       SELECT $1, scope_id, account_id, post_id, binding_id, collection_run_id, $2, observed_at + make_interval(mins => $3), collected_at + make_interval(mins => $3), measurement_kind, source_kind, trust, source_version, metric_schema_version, quality, metric_metadata, likes
+       FROM post_snapshots WHERE id = $4`,
+      [randomUUID(), key, index + 1, seed.rows[0].id],
+    );
+  }
+  // A raw row whose hashed twin already exists is left as is instead of failing the migration.
+  await pool.query(
+    `INSERT INTO post_snapshots (id, scope_id, account_id, post_id, binding_id, collection_run_id, observation_key, observed_at, collected_at, measurement_kind, source_kind, trust, source_version, metric_schema_version, quality, metric_metadata, likes)
+     SELECT $1, scope_id, account_id, post_id, binding_id, collection_run_id, 'seed', observed_at, collected_at, measurement_kind, source_kind, trust, source_version, metric_schema_version, quality, metric_metadata, likes
+     FROM post_snapshots WHERE id = $2`,
+    [randomUUID(), seed.rows[0].id],
+  );
+  const migration = readFileSync(fileURLToPath(new URL("../../../database/prisma/migrations/20261221120000_official_observation_keys/migration.sql", import.meta.url)), "utf8");
+  await pool.query(migration);
+  for (const key of rawKeys) {
+    assert.equal((await pool.query("SELECT count(*)::int AS count FROM post_snapshots WHERE observation_key = $1", [officialKey(scopeId, accountId, key)])).rows[0].count, 1, JSON.stringify(key));
+  }
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM post_snapshots WHERE observation_key = 'seed'")).rows[0].count, 1);
+  // After the backfill a replayed result matches the migrated row instead of inserting a duplicate.
+  const before = (await pool.query("SELECT count(*)::int AS count FROM post_snapshots")).rows[0].count;
+  await commitDiscoveryPage(pool, { workerId: "worker", scopeId, accountId, bindingId, generation: 1, pageCursor: "p2", nextCursor: "p3", posts: [{ ...posts(rawKeys[0]!)[0]!, observedAt: new Date(observedAt.getTime() + 60_000), collectedAt: new Date(collectedAt.getTime() + 60_000) }] });
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM post_snapshots")).rows[0].count, before);
   await pool.end();
 });

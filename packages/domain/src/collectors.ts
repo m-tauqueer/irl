@@ -110,13 +110,22 @@ export interface IdentityEvidenceCollector {
 // The server builds a collector from the stub's own stored provider login; callers never supply evidence directly.
 export type IdentityEvidenceAdapter = (session: { accessToken: string }) => IdentityEvidenceCollector;
 
+// Fixture collectors are recognised by object identity, not by name, so renaming cannot bypass the production refusal.
+const FIXTURE_EVIDENCE = new WeakSet<IdentityEvidenceCollector>();
+
+export function isFixtureEvidence(collector: IdentityEvidenceCollector): boolean {
+  return FIXTURE_EVIDENCE.has(collector);
+}
+
 export function fixtureIdentityEvidence(input: { profile: ProviderProfileEvidence; posts: ProviderPostAuthorship[] }): IdentityEvidenceCollector {
-  return {
+  const collector: IdentityEvidenceCollector = {
     collectorId: "fixture-identity-evidence",
     adapterVersion: "fixture-1",
     resolveAuthenticatedProfile: async () => ({ ...input.profile }),
     lookupPostAuthors: async (externalPostIds) => input.posts.filter((post) => externalPostIds.includes(post.externalPostId)).map((post) => ({ ...post })),
   };
+  FIXTURE_EVIDENCE.add(collector);
+  return collector;
 }
 
 // A declared post is verified only when the provider returned it with the authenticated profile as author.

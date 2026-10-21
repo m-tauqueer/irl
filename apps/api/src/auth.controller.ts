@@ -6,8 +6,7 @@ import {
   assertSameOrigin,
   bootstrapPersonalScope,
   rotateSession,
-  decryptString,
-  encryptString,
+  credentialKeyring,
   exchangeAuthorizationCode,
   googleAuthorizationUrl,
   randomToken,
@@ -23,6 +22,14 @@ import { readCookie } from "./http-contract.js";
 
 const LOGIN_STATE_COOKIE = "irl_login_state";
 
+function keyringFor(config: ReturnType<typeof loadOperatorConfig>) {
+  return credentialKeyring({
+    activeKeyId: config.credentialEncryptionKeyId,
+    activeKey: config.credentialEncryptionKey,
+    previousKeys: config.credentialEncryptionPreviousKeys ?? null,
+  });
+}
+
 @Controller()
 export class AuthController {
   constructor(private readonly database: ApiDatabase) {}
@@ -37,7 +44,7 @@ export class AuthController {
     await database.query(
       `INSERT INTO login_attempts (id, state_hash, nonce_hash, code_verifier_ciphertext, return_path_ciphertext, expires_at)
        VALUES ($1, $2, $3, $4, $5, clock_timestamp() + interval '10 minutes')`,
-      [randomUUID(), sha256(state), sha256(nonce), encryptString(config.credentialEncryptionKey, verifier), safeReturnPath(returnTo) ? encryptString(config.credentialEncryptionKey, returnTo!) : null],
+      [randomUUID(), sha256(state), sha256(nonce), keyringFor(config).sealAttemptSecret(verifier), safeReturnPath(returnTo) ? keyringFor(config).sealAttemptSecret(returnTo!) : null],
     );
     const redirectUri = `${config.appBaseUrl}/api/v1/auth/google/callback`;
     const url = googleAuthorizationUrl({
@@ -83,8 +90,10 @@ export class AuthController {
         return;
       }
       nonceHash = row.nonce_hash;
-      verifier = decryptString(config.credentialEncryptionKey, row.code_verifier_ciphertext);
-      returnPath = row.return_path_ciphertext ? safeReturnPath(decryptString(config.credentialEncryptionKey, row.return_path_ciphertext)) : undefined;
+      // Attempts opened before a key rotation still complete under the previous key.
+      const keyring = keyringFor(config);
+      verifier = keyring.openAttemptSecret(row.code_verifier_ciphertext);
+      returnPath = row.return_path_ciphertext ? safeReturnPath(keyring.openAttemptSecret(row.return_path_ciphertext)) : undefined;
       await client.query("UPDATE login_attempts SET consumed_at = clock_timestamp() WHERE state_hash = $1", [sha256(state)]);
       await client.query("COMMIT");
     } catch (error) {

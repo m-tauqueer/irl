@@ -38,6 +38,38 @@ async function actor(client: pg.PoolClient, input: { actorUserId?: string; worke
   if (!input.workerId) throw new ContractError("UNAUTHENTICATED");
 }
 
+interface DiscoveryCheckpoint {
+  pass?: number;
+  pageCursor?: string | null;
+  nextCursor?: string | null;
+}
+
+/**
+ * Start a new discovery pass from the top of the provider's list within the current generation.
+ * The checkpoint keeps an increasing pass number, so the new pass's pages get fresh run keys, while
+ * scoped observation keys keep replayed results from duplicating snapshots. Scheduling when to start
+ * a pass belongs to P04 polling; this is only the checkpoint contract.
+ */
+export async function resetDiscoveryCheckpoint(
+  pool: pg.Pool,
+  input: { actorUserId?: string; workerId?: string; scopeId: string; accountId: string; bindingId: string; generation: number },
+): Promise<{ pass: number }> {
+  return withTransaction(pool, async (client) => {
+    await actor(client, input);
+    await fence(client, input);
+    const current = await client.query<{ discovery_checkpoint: DiscoveryCheckpoint | null }>(
+      "SELECT discovery_checkpoint FROM scope_accounts WHERE id = $1 AND scope_id = $2",
+      [input.accountId, input.scopeId],
+    );
+    const pass = (current.rows[0]?.discovery_checkpoint?.pass ?? 0) + 1;
+    await client.query(
+      "UPDATE scope_accounts SET discovery_checkpoint = $3::jsonb WHERE id = $1 AND scope_id = $2",
+      [input.accountId, input.scopeId, JSON.stringify({ pass, pageCursor: null, nextCursor: null })],
+    );
+    return { pass };
+  });
+}
+
 export async function commitDiscoveryPage(
   pool: pg.Pool,
   input: {
@@ -52,11 +84,11 @@ export async function commitDiscoveryPage(
     posts: DiscoveryPost[];
     beforeCheckpoint?: () => void;
   },
-): Promise<{ runId: string; postIds: string[]; skippedBeforeCutoff: number }> {
+): Promise<{ runId: string; postIds: string[]; skippedBeforeCutoff: number; skippedInactive: number }> {
   return withTransaction(pool, async (client) => {
     await actor(client, input);
     await fence(client, input);
-    const checkpoint = await client.query<{ discovery_checkpoint: { nextCursor?: string } | null; eligible_posts_since: Date }>(
+    const checkpoint = await client.query<{ discovery_checkpoint: DiscoveryCheckpoint | null; eligible_posts_since: Date }>(
       "SELECT discovery_checkpoint, eligible_posts_since FROM scope_accounts WHERE id = $1 AND scope_id = $2",
       [input.accountId, input.scopeId],
     );
@@ -64,17 +96,19 @@ export async function commitDiscoveryPage(
     const expected = checkpoint.rows[0]?.discovery_checkpoint?.nextCursor ?? null;
     if (expected !== input.pageCursor) throw new ContractError("CONFLICT");
     const eligibleSince = checkpoint.rows[0]!.eligible_posts_since;
+    const pass = checkpoint.rows[0]?.discovery_checkpoint?.pass ?? 0;
     const runId = randomUUID();
     const run = await client.query(
       `INSERT INTO collection_runs (id, scope_id, account_id, trigger, actor_user_id, idempotency_key, generation, state, started_at, finished_at)
        VALUES ($1, $2, $3, 'DISCOVERY', $4, $5, $6, 'SUCCEEDED', clock_timestamp(), clock_timestamp())
        ON CONFLICT (scope_id, idempotency_key) DO NOTHING`,
-      [runId, input.scopeId, input.accountId, input.actorUserId ?? null, `discovery:${input.accountId}:${input.generation}:${JSON.stringify(input.pageCursor)}`, input.generation],
+      [runId, input.scopeId, input.accountId, input.actorUserId ?? null, `discovery:${input.accountId}:${input.generation}:${pass}:${JSON.stringify(input.pageCursor)}`, input.generation],
     );
     // A provider cursor that revisits an already committed page is a conflict, not a second run.
     if (run.rowCount !== 1) throw new ContractError("CONFLICT");
     const postIds: string[] = [];
     let skippedBeforeCutoff = 0;
+    let skippedInactive = 0;
     for (const post of input.posts) {
       assertSourceAttribution("official", "OFFICIAL_API");
       assertObservationTime({ publishedAt: post.publishedAt, observedAt: post.observedAt, collectedAt: post.collectedAt });
@@ -85,18 +119,29 @@ export async function commitDiscoveryPage(
         continue;
       }
       // Results can arrive out of order: keep the earliest observation as the discovery time.
-      // A provider publication time replaces a self-reported one; a missing one never erases it.
-      const upserted = await client.query<{ id: string; published_at: Date | null }>(
+      // A provider publication time replaces a self-reported one; a missing one never erases it, and a
+      // later time never moves past an observation already stored for the post.
+      const upserted = await client.query<{ id: string; published_at: Date | null; deletion_state: string }>(
         `INSERT INTO posts (id, scope_id, account_id, external_post_id, published_at, discovered_at, metadata_source)
          VALUES ($1, $2, $3, $4, $5, $6, 'OFFICIAL_API')
          ON CONFLICT (account_id, external_post_id) WHERE external_post_id IS NOT NULL
          DO UPDATE SET discovered_at = LEAST(posts.discovered_at, EXCLUDED.discovered_at),
-                       published_at = COALESCE(EXCLUDED.published_at, posts.published_at)
-         RETURNING id, published_at`,
+                       published_at = CASE
+                         WHEN EXCLUDED.published_at IS NULL THEN posts.published_at
+                         WHEN EXISTS (SELECT 1 FROM post_snapshots WHERE post_snapshots.post_id = posts.id AND post_snapshots.observed_at < EXCLUDED.published_at)
+                           THEN posts.published_at
+                         ELSE EXCLUDED.published_at
+                       END
+         RETURNING id, published_at, deletion_state`,
         [randomUUID(), input.scopeId, input.accountId, post.externalPostId, post.publishedAt, post.observedAt],
       );
       const existing = upserted.rows[0];
       if (!existing) throw new ContractError("CONFLICT");
+      // A post already marked DELETED or MERGED keeps its history but receives no new observations.
+      if (existing.deletion_state !== "ACTIVE") {
+        skippedInactive += 1;
+        continue;
+      }
       // An observation can never precede the stored publication time.
       if (existing.published_at && post.observedAt.getTime() < existing.published_at.getTime()) throw new ContractError("VALIDATION_ERROR");
       postIds.push(existing.id);
@@ -126,13 +171,13 @@ export async function commitDiscoveryPage(
         }
       }
     }
-    await client.query("UPDATE collection_runs SET result_counts = $2::jsonb WHERE id = $1", [runId, JSON.stringify({ posts: postIds.length, skippedBeforeCutoff })]);
+    await client.query("UPDATE collection_runs SET result_counts = $2::jsonb WHERE id = $1", [runId, JSON.stringify({ posts: postIds.length, skippedBeforeCutoff, skippedInactive })]);
     input.beforeCheckpoint?.();
     await client.query(
       "UPDATE scope_accounts SET discovery_checkpoint = $3::jsonb WHERE id = $1 AND scope_id = $2",
-      [input.accountId, input.scopeId, JSON.stringify({ pageCursor: input.pageCursor, nextCursor: input.nextCursor })],
+      [input.accountId, input.scopeId, JSON.stringify({ pass, pageCursor: input.pageCursor, nextCursor: input.nextCursor })],
     );
-    return { runId, postIds, skippedBeforeCutoff };
+    return { runId, postIds, skippedBeforeCutoff, skippedInactive };
   });
 }
 

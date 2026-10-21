@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
-import { verifyDeclaredAuthorship, type IdentityEvidenceAdapter, type IdentityEvidenceCollector } from "@ca/domain";
+import { isFixtureEvidence, verifyDeclaredAuthorship, type IdentityEvidenceAdapter, type IdentityEvidenceCollector } from "@ca/domain";
 import { authorize } from "./access.js";
 import { encryptString, randomToken, sha256, type CredentialKeyring } from "./crypto.js";
 import { openStoredSecret } from "./credentials.js";
@@ -436,7 +436,7 @@ export async function upgradeManualAccount(
   let authors: Awaited<ReturnType<IdentityEvidenceCollector["lookupPostAuthors"]>>;
   try {
     collector = input.adapter({ accessToken });
-    if (process.env.NODE_ENV === "production" && collector.collectorId.startsWith("fixture-")) throw new ContractError("CAPABILITY_UNAVAILABLE");
+    if (process.env.NODE_ENV === "production" && isFixtureEvidence(collector)) throw new ContractError("CAPABILITY_UNAVAILABLE");
     identity = identityOf(await collector.resolveAuthenticatedProfile());
     authors = posts.length > 0 ? await collector.lookupPostAuthors(posts.map((post) => post.externalPostId)) : [];
   } catch (error) {
@@ -546,6 +546,21 @@ async function manualBinding(client: pg.PoolClient, scopeId: string, accountId: 
   return id;
 }
 
+async function retireStubLogin(client: pg.PoolClient, scopeId: string, accountId: string): Promise<void> {
+  await client.query("UPDATE scope_accounts SET generation = generation + 1 WHERE id = $1 AND scope_id = $2", [accountId, scopeId]);
+  await client.query("UPDATE oauth_attempts SET consumed_at = clock_timestamp() WHERE intended_account_id = $1 AND scope_id = $2 AND consumed_at IS NULL", [accountId, scopeId]);
+  await client.query(
+    `UPDATE collector_bindings SET status = 'SUPERSEDED', superseded_at = clock_timestamp()
+     WHERE account_id = $1 AND scope_id = $2 AND source_kind = 'OFFICIAL_API' AND superseded_at IS NULL`,
+    [accountId, scopeId],
+  );
+  await client.query(
+    `UPDATE credentials SET revoked_at = clock_timestamp(), refresh_lease_owner = NULL, refresh_lease_until = NULL
+     WHERE account_id = $1 AND scope_id = $2 AND revoked_at IS NULL`,
+    [accountId, scopeId],
+  );
+}
+
 /**
  * Decide a same-scope duplicate review. Approval imports only provider-verified posts into the
  * account that owns the profile. Copies keep their self-reported provenance and observation times;
@@ -576,6 +591,8 @@ export async function decideAccountReview(
     if (review.review_status !== "PENDING") throw new ContractError("CONFLICT");
     const stub = await lockAccount(client, input.scopeId, review.account_id);
     const target = await lockAccount(client, input.scopeId, review.target_account_id);
+    // Either way the stub's provider login belongs to a profile another account owns: retire it, as disconnect does.
+    await retireStubLogin(client, input.scopeId, stub.id);
     if (input.decision === "reject") {
       await client.query(
         "UPDATE account_identity_evidence SET review_status = 'REJECTED', decided_by_user_id = $2, decided_at = clock_timestamp() WHERE id = $1",
@@ -608,24 +625,46 @@ export async function decideAccountReview(
         [target.id, input.scopeId, declared.externalPostId],
       );
       if (existing.rows[0] && existing.rows[0].deletion_state !== "ACTIVE") throw new ContractError("CONFLICT");
+      const lineage = { importedFrom: { accountId: stub.id, postId: declared.postId, reviewId: review.id } };
       let targetPostId = existing.rows[0]?.id;
-      if (!targetPostId) {
+      if (!targetPostId && post.manual_dedup_key !== null) {
+        // The owning account may already track this post manually under the same key: merge into it,
+        // never create a second active post for the same content.
+        const same = await client.query<{ id: string; external_post_id: string | null; deletion_state: string }>(
+          "SELECT id, external_post_id, deletion_state FROM posts WHERE account_id = $1 AND scope_id = $2 AND manual_dedup_key = $3 FOR UPDATE",
+          [target.id, input.scopeId, post.manual_dedup_key],
+        );
+        const match = same.rows[0];
+        if (match) {
+          // A different provider id or a removed post needs a person to resolve it.
+          if (match.deletion_state !== "ACTIVE" || (match.external_post_id !== null && match.external_post_id !== declared.externalPostId)) throw new ContractError("CONFLICT");
+          targetPostId = match.id;
+        }
+      }
+      if (targetPostId) {
+        await client.query(
+          `UPDATE posts SET external_post_id = $3, content_metadata = content_metadata || $4::jsonb WHERE id = $1 AND account_id = $2`,
+          [targetPostId, target.id, declared.externalPostId, JSON.stringify(lineage)],
+        );
+      } else {
         if (post.published_at && post.published_at.getTime() < generation.rows[0]!.eligible_posts_since.getTime()) throw new ContractError("CONFLICT");
         targetPostId = randomUUID();
-        const dedupTaken = post.manual_dedup_key === null || (await client.query(
-          "SELECT 1 FROM posts WHERE account_id = $1 AND scope_id = $2 AND manual_dedup_key = $3", [target.id, input.scopeId, post.manual_dedup_key],
-        )).rowCount !== 0;
         await client.query(
           `INSERT INTO posts (id, scope_id, account_id, external_post_id, manual_dedup_key, canonical_url, published_at, discovered_at, content_metadata, metadata_source)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)`,
           [
-            targetPostId, input.scopeId, target.id, declared.externalPostId, dedupTaken ? null : post.manual_dedup_key, post.canonical_url,
-            post.published_at, post.discovered_at,
-            JSON.stringify({ ...post.content_metadata, importedFrom: { accountId: stub.id, postId: declared.postId, reviewId: review.id } }),
-            post.metadata_source,
+            targetPostId, input.scopeId, target.id, declared.externalPostId, post.manual_dedup_key, post.canonical_url,
+            post.published_at, post.discovered_at, JSON.stringify({ ...post.content_metadata, ...lineage }), post.metadata_source,
           ],
         );
       }
+      // Copied observations must not precede the target post's publication time.
+      const timing = await client.query<{ conflict: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM post_snapshots, posts WHERE posts.id = $1 AND post_snapshots.post_id = $2 AND posts.published_at IS NOT NULL
+           AND post_snapshots.observed_at < posts.published_at) AS conflict`,
+        [targetPostId, declared.postId],
+      );
+      if (timing.rows[0]!.conflict) throw new ContractError("CONFLICT");
       const snapshots = await client.query<SnapshotRow>(
         `SELECT id, observation_key, source_kind, trust, supersedes_snapshot_id FROM post_snapshots
          WHERE post_id = $1 AND account_id = $2 AND scope_id = $3
