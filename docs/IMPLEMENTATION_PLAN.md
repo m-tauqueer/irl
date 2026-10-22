@@ -329,23 +329,26 @@ Status: partial fixture/manual implementation; complete metering, scheduling and
 
 ### P04.S01 — Cost admission and manual refresh
 
-**P04.S01.T01 — Implement atomic shared reservations and usage ledger [IN_PROGRESS]**
+**P04.S01.T01 — Implement atomic shared reservations and usage ledger [DONE]**
 - Dependencies: P02.S03.T03, P01.S02.T03, P03.S03.T01.
 - Accept: before every outbound attempt, including retries, reserve installation, scope, and requester allowance and enforce account cooldown/concurrency plus provider allowance in that same admission; zero/unset paid allowance blocks paid calls; uncertain dispatch stays reserved until reconciliation; report external vs estimated usage separately.
 - Validate: concurrent requests, nested caps, rollback and provider price/capability changes with real PostgreSQL fixtures. Artifacts: budget domain/ledger and admission race tests.
 - Result (2026-10-08): one request identity reserves once. Paid calls are blocked while paid collection is off. Uncertain usage stays reserved, then confirms once. Evidence: `docs/evidence/p04-s01.md`.
+- Result (2026-12-21): `admitProviderAttempt` now enforces, in one transaction, every check before an outbound attempt, retries included: installation, scope and requester provider-unit caps; account retry-after, one-in-flight and per-purpose cooldown; and a fundable, unexpired provider allowance. Zero or unset allowance admits nothing, and paid allowance needs paid collection switched on. Price, capability and generation changes are conflicts. `markReservationDispatched` re-checks them all before the call. The ledger keeps estimated and provider-reported usage apart. Tests on real PostgreSQL cover concurrent admissions (12 against a cap of 5 gives 5; 6 on one account gives 1), nested caps, rollback, and price and capability changes. Evidence: `docs/evidence/p04-s01.md`.
 
-**P04.S01.T02 — Admit/coalesce user refresh requests [IN_PROGRESS]**
+**P04.S01.T02 — Admit/coalesce user refresh requests [DONE]**
 - Dependencies: P04.S01.T01, P03.S03.T04, P01.S02.T01.
 - Accept: Personal owners and workspace members may request refresh under shared limits; identical in-flight work coalesces, unauthorized connector changes remain denied.
 - Validate: two members/tabs, stale membership, replay operation and zero allowance without external calls. Artifacts: refresh endpoints/job acknowledgments and admission integration checks.
 - Result (2026-10-08): a second request for the same identity coalesces. The admission result says it was not dispatched. Zero allowance creates no reservation. Evidence: `docs/evidence/p04-s01.md`.
+- Result (2026-12-21): `POST /scopes/:scopeId/accounts/:accountId/refresh` admits a member or Personal-owner refresh under shared limits. It queues one job, and identical in-flight work coalesces. A dead queue job frees the slot, and a replay returns the same operation. Unavailable collectors, holds, zero limits and exhausted or expired allowances are refused before anything is counted or queued. Production can only resolve the refusing live X collector, so the route returns CAPABILITY_UNAVAILABLE until the real X gate passes. Tests cover two members and two tabs, stale membership, replay and zero allowance, with no outbound call. Evidence: `docs/evidence/p04-s01.md`.
 
 **P04.S01.T03 — Reconcile retry, credit expiry and uncertain requests [IN_PROGRESS]**
 - Dependencies: P04.S01.T02.
 - Accept: usage reconciliation handles known success/failure and uncertain remote outcomes conservatively; retries receive admission; expiry/exhaustion stops automation without auto-recharge or collector substitution.
 - Validate: timeout after dispatch, retry-after, expired allowance and multiple worker races; no double release of reservations. Artifacts: reconciliation/recovery policy and budget evidence.
 - Result (2026-10-08): confirming a reservation twice is rejected. A released or confirmed reservation cannot be released again. Evidence: `docs/evidence/p04-s01.md`.
+- Result (2026-12-21, admission layer): these are covered: a timeout after dispatch stays UNCERTAIN; a retry needs new admission and cannot resume a sent attempt; a 429 releases with provider evidence and its hold blocks retries; an expired allowance admits and dispatches nothing; concurrent settlements and recovery sweeps change each row once. Worker wiring is completed and verified in P04.S03. Evidence: `docs/evidence/p04-s01.md`.
 
 ### P04.S02 — Official X activation and discovery
 

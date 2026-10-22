@@ -8,11 +8,57 @@ import { authorize } from "@ca/identity";
 import { classifyOperationalError, writeLog } from "@ca/observability";
 import { COMMAND_QUEUE, PermanentJobError, parseJobCommand, type JobCommand, type JobKind } from "./command.js";
 
+const RETRY_LIMIT = 3;
+
+export interface JobContext {
+  /** pg-boss retry count for this delivery; 0 on the first delivery. */
+  retryCount: number;
+  retryLimit: number;
+  signal: AbortSignal;
+}
+
+export type JobHandler = (command: JobCommand, context: JobContext) => Promise<void>;
+
 export interface QueueRuntime {
   shutdown(options?: { graceful?: boolean }): Promise<void>;
 }
 
-export async function enqueueCommand(databaseUrl: string, command: JobCommand, options?: { expireInSeconds?: number }): Promise<void> {
+export interface EnqueueOptions {
+  expireInSeconds?: number;
+  /** In-flight jobs with the same key in a scope coalesce; see application_jobs_inflight_coalesce_key. */
+  coalesceKey?: string;
+  startAfter?: Date;
+}
+
+/**
+ * Records the application job and sends the queue row in the caller's transaction, so both commit or
+ * neither does. Returns false when the operation already succeeded and nothing was sent.
+ */
+export async function enqueueWithin(boss: PgBoss, client: pg.PoolClient, command: JobCommand, options?: EnqueueOptions): Promise<boolean> {
+  const parsed = parseJobCommand(command);
+  await client.query(
+    `INSERT INTO application_jobs (id, scope_id, kind, subject_ids, idempotency_key, state, coalesce_key)
+     VALUES ($1, $2, $3, $4::jsonb, $5, 'PENDING', $6)
+     ON CONFLICT (scope_id, idempotency_key) DO NOTHING`,
+    [randomUUID(), parsed.scopeId, parsed.kind, JSON.stringify(subjectIds(parsed)), parsed.operationId, options?.coalesceKey ?? null],
+  );
+  const stored = await client.query<{ kind: string; subject_ids: Record<string, string | number>; state: string }>(
+    "SELECT kind, subject_ids, state FROM application_jobs WHERE scope_id = $1 AND idempotency_key = $2 FOR UPDATE", [parsed.scopeId, parsed.operationId],
+  );
+  if (stored.rows[0]?.kind !== parsed.kind || !isDeepStrictEqual(stored.rows[0]?.subject_ids, subjectIds(parsed))) throw new ContractError("CONFLICT");
+  if (stored.rows[0].state === "SUCCEEDED") return false;
+  // The queue row and application acknowledgement share one transaction.
+  await boss.send(COMMAND_QUEUE, parsed, {
+    db: { executeSql: (sql, values) => client.query(sql, values) },
+    singletonKey: `${parsed.scopeId}:${parsed.operationId}`,
+    // Bounded exponential backoff with jitter for transient failures; every retry is admitted again.
+    retryLimit: RETRY_LIMIT, retryDelay: 1, retryBackoff: true, retryDelayMax: 60, expireInSeconds: options?.expireInSeconds ?? 30,
+    ...(options?.startAfter ? { startAfter: options.startAfter } : {}),
+  });
+  return true;
+}
+
+export async function enqueueCommand(databaseUrl: string, command: JobCommand, options?: EnqueueOptions): Promise<void> {
   const parsed = parseJobCommand(command);
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
   const boss = new PgBoss({ connectionString: databaseUrl, schema: "pgboss" });
@@ -24,23 +70,7 @@ export async function enqueueCommand(databaseUrl: string, command: JobCommand, o
         if (result.rowCount !== 1) throw new ContractError("FORBIDDEN_SCOPE");
       });
       if (parsed.actorUserId) await authorize(client, parsed.actorUserId, parsed.scopeId, actionFor(parsed));
-      await client.query(
-        `INSERT INTO application_jobs (id, scope_id, kind, subject_ids, idempotency_key, state)
-         VALUES ($1, $2, $3, $4::jsonb, $5, 'PENDING')
-         ON CONFLICT (scope_id, idempotency_key) DO NOTHING`,
-        [randomUUID(), parsed.scopeId, parsed.kind, JSON.stringify(subjectIds(parsed)), parsed.operationId],
-      );
-      const stored = await client.query<{ kind: string; subject_ids: Record<string, string | number>; state: string }>(
-        "SELECT kind, subject_ids, state FROM application_jobs WHERE scope_id = $1 AND idempotency_key = $2 FOR UPDATE", [parsed.scopeId, parsed.operationId],
-      );
-      if (stored.rows[0]?.kind !== parsed.kind || !isDeepStrictEqual(stored.rows[0]?.subject_ids, subjectIds(parsed))) throw new ContractError("CONFLICT");
-      if (stored.rows[0].state === "SUCCEEDED") return;
-      // The queue row and application acknowledgement share one transaction.
-      await boss.send(COMMAND_QUEUE, parsed, {
-        db: { executeSql: (sql, values) => client.query(sql, values) },
-        singletonKey: `${parsed.scopeId}:${parsed.operationId}`,
-        retryLimit: 3, retryDelay: 1, expireInSeconds: options?.expireInSeconds ?? 30,
-      });
+      await enqueueWithin(boss, client, parsed, options);
     });
   } finally {
     await boss.stop({ graceful: true, timeout: 5000 }).catch(() => undefined);
@@ -48,15 +78,29 @@ export async function enqueueCommand(databaseUrl: string, command: JobCommand, o
   }
 }
 
+export interface QueueSender {
+  readonly boss: PgBoss;
+  stop(): Promise<void>;
+}
+
+/** A long-lived queue producer for the API and scheduler. */
+export async function startQueueSender(databaseUrl: string): Promise<QueueSender> {
+  // A producer only: queue maintenance and schedules belong to the worker process.
+  const boss = new PgBoss({ connectionString: databaseUrl, schema: "pgboss", supervise: false, schedule: false });
+  await boss.start();
+  await boss.createQueue(COMMAND_QUEUE, { policy: "exclusive" });
+  return { boss, stop: () => boss.stop({ graceful: true, timeout: 5000 }) };
+}
+
 export async function startCommandWorker(
   databaseUrl: string,
-  options?: { beforeApply?: (command: JobCommand) => Promise<void>; allowedHostedDomains?: string[]; handlers?: Partial<Record<JobKind, (command: JobCommand) => Promise<void>>> },
+  options?: { beforeApply?: (command: JobCommand) => Promise<void>; allowedHostedDomains?: string[]; handlers?: Partial<Record<JobKind, JobHandler>> },
 ): Promise<QueueRuntime> {
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 4 });
   const boss = new PgBoss({ connectionString: databaseUrl, schema: "pgboss" });
   await boss.start();
   await boss.createQueue(COMMAND_QUEUE, { policy: "exclusive" });
-  const workOptions = { batchSize: 1, pollingIntervalSeconds: 0.5, perJobResults: true } as const;
+  const workOptions = { batchSize: 1, pollingIntervalSeconds: 0.5, perJobResults: true, includeMetadata: true } as const;
   await boss.work(COMMAND_QUEUE, workOptions, async (jobs) => {
     const results = [];
     for (const job of jobs) {
@@ -79,7 +123,8 @@ export async function startCommandWorker(
           await options.beforeApply(command);
           await checkAccess(pool, command, options.allowedHostedDomains);
         }
-        await handler(command);
+        await pool.query("UPDATE application_jobs SET state = 'RUNNING', updated_at = clock_timestamp() WHERE scope_id = $1 AND idempotency_key = $2 AND state = 'PENDING'", [command.scopeId, command.operationId]);
+        await handler(command, { retryCount: job.retryCount, retryLimit: job.retryLimit, signal: job.signal });
         await withTransaction(pool, async (client) => {
           if (command.actorUserId) {
             await authorize(client, command.actorUserId, command.scopeId, actionFor(command), options?.allowedHostedDomains);
@@ -91,7 +136,7 @@ export async function startCommandWorker(
             `INSERT INTO application_jobs (id, scope_id, kind, subject_ids, idempotency_key, state)
              VALUES ($1, $2, $3, $4::jsonb, $5, 'SUCCEEDED')
              ON CONFLICT (scope_id, idempotency_key)
-             DO UPDATE SET state = 'SUCCEEDED'`,
+             DO UPDATE SET state = 'SUCCEEDED', updated_at = clock_timestamp()`,
             [randomUUID(), command.scopeId, command.kind, JSON.stringify(subjectIds(command)), command.operationId],
           );
         });
@@ -115,14 +160,14 @@ export async function startCommandWorker(
           errorClass,
           message: error instanceof Error ? error.name : "Error",
         });
-        if (error instanceof SchemaError || error instanceof ContractError || error instanceof PermanentJobError) {
-          if (parsedCommand) {
-            await pool.query("UPDATE application_jobs SET state = 'FAILED' WHERE scope_id = $1 AND idempotency_key = $2 AND state <> 'SUCCEEDED'", [parsedCommand.scopeId, operationId]);
-          }
-          results.push({ id: job.id, status: "deadletter" as const });
-        } else {
-          results.push({ id: job.id, status: "failed" as const });
+        const permanent = error instanceof SchemaError || error instanceof ContractError || error instanceof PermanentJobError;
+        // The last retry is final too: free the in-flight slot so later collection is not wedged.
+        if (parsedCommand && (permanent || job.retryCount >= job.retryLimit)) {
+          await pool.query("UPDATE application_jobs SET state = 'FAILED', updated_at = clock_timestamp() WHERE scope_id = $1 AND idempotency_key = $2 AND state <> 'SUCCEEDED'", [parsedCommand.scopeId, operationId]);
+        } else if (parsedCommand) {
+          await pool.query("UPDATE application_jobs SET state = 'PENDING', updated_at = clock_timestamp() WHERE scope_id = $1 AND idempotency_key = $2 AND state = 'RUNNING'", [parsedCommand.scopeId, operationId]);
         }
+        results.push({ id: job.id, status: permanent ? "deadletter" as const : "failed" as const });
       }
     }
     return results;
@@ -157,4 +202,25 @@ async function checkAccess(pool: pg.Pool, command: JobCommand, allowedHostedDoma
       if (result.rowCount !== 1) throw new ContractError("FORBIDDEN_SCOPE");
     }
   } finally { client.release(); }
+}
+
+/**
+ * Marks collection jobs FAILED when their queue job is gone (completed, failed, cancelled or never sent), so a
+ * dead job never holds the in-flight slot that new refreshes and schedules coalesce onto.
+ */
+export async function releaseDeadJobs(client: pg.PoolClient, input: { scopeId?: string; coalesceKey?: string } = {}): Promise<number> {
+  const queue = await client.query<{ present: string | null }>("SELECT to_regclass('pgboss.job')::text AS present");
+  if (!queue.rows[0]?.present) return 0;
+  const released = await client.query(
+    `UPDATE application_jobs SET state = 'FAILED', updated_at = clock_timestamp()
+     WHERE coalesce_key IS NOT NULL AND state IN ('PENDING', 'RUNNING')
+       AND ($1::uuid IS NULL OR scope_id = $1) AND ($2::text IS NULL OR coalesce_key = $2)
+       AND NOT EXISTS (
+         SELECT 1 FROM pgboss.job
+         WHERE job.name = $3 AND job.singleton_key = application_jobs.scope_id::text || ':' || application_jobs.idempotency_key
+           AND job.state IN ('created', 'retry', 'active')
+       )`,
+    [input.scopeId ?? null, input.coalesceKey ?? null, COMMAND_QUEUE],
+  );
+  return released.rowCount ?? 0;
 }

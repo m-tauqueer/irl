@@ -280,6 +280,7 @@ model ScopeAccount {
   eligiblePostsSince  DateTime         @map("eligible_posts_since") @db.Timestamptz(3)
   trackingStartedAt   DateTime?        @map("tracking_started_at") @db.Timestamptz(3)
   discoveryCheckpoint Json?            @map("discovery_checkpoint") @db.JsonB
+  collectionNotBefore DateTime?        @map("collection_not_before") @db.Timestamptz(3)
   createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   scope               Scope            @relation(fields: [scopeId], references: [id])
   socialProfile       SocialProfile?   @relation(fields: [socialProfileId], references: [id])
@@ -536,6 +537,7 @@ model UsagePolicy {
   enabledCollectors Json    @map("enabled_collectors") @db.JsonB
   manualCooldown   String   @map("manual_cooldown")
   refreshRequestLimit Int   @default(0) @map("refresh_request_limit")
+  providerUnitLimit BigInt  @default(0) @map("provider_unit_limit")
   aiRequestLimit   Int      @map("ai_request_limit")
   aiTokenLimit     Int      @map("ai_token_limit")
   effectiveVersion Int      @map("effective_version")
@@ -556,16 +558,44 @@ model BudgetReservation {
   estimateVersion Int              @map("estimate_version")
   createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime         @default(now()) @map("updated_at") @db.Timestamptz(3)
+  providerAllowanceId String?      @map("provider_allowance_id") @db.Uuid
+  purpose         String?
+  operationId     String?          @map("operation_id")
+  attempt         Int?
+  pricingVersion  String?          @map("pricing_version")
+  capabilityVersion String?        @map("capability_version")
+  leaseUntil      DateTime?        @map("lease_until") @db.Timestamptz(3)
+  dispatchedAt    DateTime?        @map("dispatched_at") @db.Timestamptz(3)
+  requestAttemptId String?         @map("request_attempt_id") @db.Uuid
+  generation      Int?
   ledgerEntries   UsageLedgerEntry[]
+  providerAllowance ProviderAllowance? @relation(fields: [providerAllowanceId], references: [id], map: "budget_reservations_provider_allowance_fkey")
 
   @@unique([scopeId, requestIdentity])
   @@map("budget_reservations")
 }
 
+// Operator-recorded provider allowance. Shape checks live in migration SQL; nothing in the app tops it up.
+model ProviderAllowance {
+  id             String    @id @db.Uuid
+  provider       String
+  funding        String
+  totalUnits     BigInt    @map("total_units")
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(3)
+  pricingVersion String    @map("pricing_version")
+  evidenceSource String    @map("evidence_source")
+  disabledAt     DateTime? @map("disabled_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  reservations   BudgetReservation[]
+
+  @@index([provider, disabledAt])
+  @@map("provider_allowances")
+}
+
 model UsageLedgerEntry {
   id               String            @id @db.Uuid
   attemptId        String?           @map("attempt_id") @db.Uuid
-  reservationId    String            @map("reservation_id") @db.Uuid
+  reservationId    String            @unique(map: "usage_ledger_entries_reservation_key") @map("reservation_id") @db.Uuid
   scopeId          String            @map("scope_id") @db.Uuid
   accountId        String            @map("account_id") @db.Uuid
   estimatedUsage   BigInt            @map("estimated_usage")
@@ -610,7 +640,9 @@ model ApplicationJob {
   subjectIds     Json     @map("subject_ids") @db.JsonB
   idempotencyKey String   @map("idempotency_key")
   state          JobState
+  coalesceKey    String?  @map("coalesce_key")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
   scope          Scope    @relation(fields: [scopeId], references: [id])
 
   @@unique([scopeId, idempotencyKey])

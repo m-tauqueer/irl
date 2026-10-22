@@ -61,51 +61,61 @@ export async function authorize(client: pg.PoolClient, userId: string, scopeId: 
   return { userId, scopeId, role: member.role };
 }
 
-// Phase 2 command admission only. Provider/token/cost budgets and account
-// cooldowns are separate Phase 4/7 gates; this function authorizes no dispatch.
+export const COMMAND_ADMISSION_LOCK = "irl.command-admission";
+
+// Command admission counts requests only. Outbound provider units, account cooldown/concurrency and
+// provider allowance are checked again for every attempt by admitProviderAttempt (budgets.ts).
 export async function admitMeteredAction(pool: pg.Pool, input: { userId: string; scopeId: string; action: "refresh" | "generate_ai"; requestIdentity: string }): Promise<boolean> {
-  if (typeof input.requestIdentity !== "string" || !input.requestIdentity.trim() || input.requestIdentity.length > 128) throw new ContractError("VALIDATION_ERROR");
   return withTransaction(pool, async (client) => {
     // Serialize the complete installation/scope/requester reservation decision,
     // including idempotency lookup. Never upgrade a shared scope lock to write.
-    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('irl.command-admission', 0))");
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [COMMAND_ADMISSION_LOCK]);
     await authorize(client, input.userId, input.scopeId, input.action);
-    const existing = await client.query<{ actor_user_id: string; allowance_type: string; state: string }>(
-      "SELECT actor_user_id, allowance_type, state FROM budget_reservations WHERE scope_id = $1 AND request_identity = $2", [input.scopeId, input.requestIdentity],
-    );
-    if (existing.rows[0]) {
-      if (existing.rows[0].actor_user_id !== input.userId || existing.rows[0].allowance_type !== input.action || existing.rows[0].state === "RELEASED") throw new ContractError("CONFLICT");
-      return false;
-    }
-    const limits = await client.query<{ scope_id: string | null; user_id: string | null; refresh_request_limit: number; ai_request_limit: number; effective_version: number }>(
-      `SELECT scope_id, user_id, refresh_request_limit, ai_request_limit, effective_version FROM usage_policies
-       WHERE (scope_id IS NULL OR scope_id = $1) AND (user_id IS NULL OR user_id = $2)
-       ORDER BY effective_version DESC, id`, [input.scopeId, input.userId],
-    );
-    const installation = limits.rows.find((row) => row.scope_id === null && row.user_id === null);
-    if (!installation) throw new ContractError("BUDGET_EXHAUSTED");
-    // Local policies tighten the global ceiling. Each policy constrains the
-    // aggregate for its dimension; actor-specific rows are never global rows.
-    const policies = [installation, ...limits.rows.filter((row, index, rows) =>
-      (row.scope_id !== null || row.user_id !== null) && rows.findIndex((item) => item.scope_id === row.scope_id && item.user_id === row.user_id) === index,
-    )];
-    for (const policy of policies) {
-      const limit = input.action === "refresh" ? policy.refresh_request_limit : policy.ai_request_limit;
-      const used = await client.query<{ used: string }>(
-        `SELECT COALESCE(sum(reserved_quantity), 0)::text AS used FROM budget_reservations
-         WHERE allowance_type = $1 AND state IN ('PENDING', 'CONFIRMED', 'UNCERTAIN')
-           AND ($2::uuid IS NULL OR scope_id = $2) AND ($3::uuid IS NULL OR actor_user_id = $3)`,
-        [input.action, policy.scope_id, policy.user_id],
-      );
-      if (limit <= 0 || BigInt(used.rows[0]?.used ?? "0") >= BigInt(limit)) throw new ContractError("BUDGET_EXHAUSTED");
-    }
-    await client.query(
-      `INSERT INTO budget_reservations (id, request_identity, scope_id, actor_user_id, allowance_type, reserved_quantity, state, estimate_version)
-       VALUES ($1, $2, $3, $4, $5, 1, 'PENDING', $6)`,
-      [randomUUID(), input.requestIdentity, input.scopeId, input.userId, input.action, installation.effective_version],
-    );
-    return true;
+    return reserveCommandWith(client, input);
   });
+}
+
+/**
+ * The reservation step of admitMeteredAction for a caller that already holds COMMAND_ADMISSION_LOCK and
+ * authorized the action in the same transaction. Returns false for a replay of the same request identity.
+ */
+export async function reserveCommandWith(client: pg.PoolClient, input: { userId: string; scopeId: string; action: "refresh" | "generate_ai"; requestIdentity: string }): Promise<boolean> {
+  if (typeof input.requestIdentity !== "string" || !input.requestIdentity.trim() || input.requestIdentity.length > 128) throw new ContractError("VALIDATION_ERROR");
+  const existing = await client.query<{ actor_user_id: string; allowance_type: string; state: string }>(
+    "SELECT actor_user_id, allowance_type, state FROM budget_reservations WHERE scope_id = $1 AND request_identity = $2", [input.scopeId, input.requestIdentity],
+  );
+  if (existing.rows[0]) {
+    if (existing.rows[0].actor_user_id !== input.userId || existing.rows[0].allowance_type !== input.action || existing.rows[0].state === "RELEASED") throw new ContractError("CONFLICT");
+    return false;
+  }
+  const limits = await client.query<{ scope_id: string | null; user_id: string | null; refresh_request_limit: number; ai_request_limit: number; effective_version: number }>(
+    `SELECT scope_id, user_id, refresh_request_limit, ai_request_limit, effective_version FROM usage_policies
+     WHERE (scope_id IS NULL OR scope_id = $1) AND (user_id IS NULL OR user_id = $2)
+     ORDER BY effective_version DESC, id`, [input.scopeId, input.userId],
+  );
+  const installation = limits.rows.find((row) => row.scope_id === null && row.user_id === null);
+  if (!installation) throw new ContractError("BUDGET_EXHAUSTED");
+  // Local policies tighten the global ceiling. Each policy constrains the
+  // aggregate for its dimension; actor-specific rows are never global rows.
+  const policies = [installation, ...limits.rows.filter((row, index, rows) =>
+    (row.scope_id !== null || row.user_id !== null) && rows.findIndex((item) => item.scope_id === row.scope_id && item.user_id === row.user_id) === index,
+  )];
+  for (const policy of policies) {
+    const limit = input.action === "refresh" ? policy.refresh_request_limit : policy.ai_request_limit;
+    const used = await client.query<{ used: string }>(
+      `SELECT COALESCE(sum(reserved_quantity), 0)::text AS used FROM budget_reservations
+       WHERE allowance_type = $1 AND state IN ('PENDING', 'CONFIRMED', 'UNCERTAIN')
+         AND ($2::uuid IS NULL OR scope_id = $2) AND ($3::uuid IS NULL OR actor_user_id = $3)`,
+      [input.action, policy.scope_id, policy.user_id],
+    );
+    if (limit <= 0 || BigInt(used.rows[0]?.used ?? "0") >= BigInt(limit)) throw new ContractError("BUDGET_EXHAUSTED");
+  }
+  await client.query(
+    `INSERT INTO budget_reservations (id, request_identity, scope_id, actor_user_id, allowance_type, reserved_quantity, state, estimate_version)
+     VALUES ($1, $2, $3, $4, $5, 1, 'PENDING', $6)`,
+    [randomUUID(), input.requestIdentity, input.scopeId, input.userId, input.action, installation.effective_version],
+  );
+  return true;
 }
 
 export async function createInvite(pool: pg.Pool, input: { actorUserId: string; scopeId: string; email: string; role: "ADMIN" | "MEMBER" }): Promise<{ inviteId: string; token: string }> {

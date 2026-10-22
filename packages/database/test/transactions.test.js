@@ -66,13 +66,18 @@ test("transactions roll back, claims are exclusive, and pages stay bounded", asy
 
   const claimed = await Promise.all([
     withTransaction(pool, (client) =>
-      claimReservation(client, { scopeId, requestIdentity: "same-request", allowanceType: "provider", reservedQuantity: 1n }),
+      claimReservation(client, { scopeId, requestIdentity: "same-request", allowanceType: "refresh", reservedQuantity: 1n }),
     ),
     withTransaction(pool, (client) =>
-      claimReservation(client, { scopeId, requestIdentity: "same-request", allowanceType: "provider", reservedQuantity: 1n }),
+      claimReservation(client, { scopeId, requestIdentity: "same-request", allowanceType: "refresh", reservedQuantity: 1n }),
     ),
   ]);
   assert.equal(claimed.filter(Boolean).length, 1);
+  // A provider reservation needs its account, allowance, purpose, operation and lease; only admission writes one.
+  await assert.rejects(
+    () => withTransaction(pool, (client) => claimReservation(client, { scopeId, requestIdentity: "bare-provider", allowanceType: "provider", reservedQuantity: 1n })),
+    (error) => error.code === "23514",
+  );
 
   const operationIds = [createOperationId(), createOperationId(), createOperationId()];
   for (const operationId of operationIds) {

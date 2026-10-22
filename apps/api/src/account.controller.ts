@@ -1,7 +1,9 @@
 import { Controller, Get, Param, Post, Query, Req, Res } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { authorize, addManualObservation, beginOAuthAttempt, createManualPost, createManualStub, credentialKeyring, disconnectVerifiedAccount, listAccountHealth, listScopePosts, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
+import { addManualObservation, beginOAuthAttempt, createManualPost, createManualStub, credentialKeyring, disconnectVerifiedAccount, listAccountHealth, listScopePosts, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
+import { productionCollectorRegistry } from "@ca/domain";
+import { requestAccountRefresh } from "@ca/queue";
 import { ApiDatabase } from "./database.service.js";
 import { authenticatedSession, authenticatedUser, textField, uuid, type ApiRequest } from "./http-contract.js";
 
@@ -89,15 +91,13 @@ export class AccountController {
   async refresh(@Param("scopeId") id: string, @Param("accountId") accountId: string, @Req() request: ApiRequest) {
     const pool = this.database.getPool();
     const actorUserId = await authenticatedUser(pool, request, true);
-    const scopeId = uuid(id);
-    const targetId = uuid(accountId);
-    const client = await pool.connect();
-    try {
-      await authorize(client, actorUserId, scopeId, "refresh");
-      const account = await client.query("SELECT 1 FROM scope_accounts WHERE id = $1 AND scope_id = $2", [targetId, scopeId]);
-      if (account.rowCount !== 1) throw new ContractError("NOT_FOUND");
-    } finally { client.release(); }
-    throw new ContractError("CAPABILITY_UNAVAILABLE");
+    const config = loadOperatorConfig();
+    // Production wiring can only resolve the live X collector, which refuses until the real X gate passes.
+    const registry = productionCollectorRegistry();
+    return requestAccountRefresh(pool, async () => (await this.database.getQueue()).boss, {
+      actorUserId, scopeId: uuid(id), accountId: uuid(accountId), requestIdentity: textField(request.body?.requestIdentity, 96),
+      registry, paidCollectionEnabled: config.paidCollectionEnabled,
+    });
   }
 
   @Post("scopes/:scopeId/accounts/:accountId/posts")

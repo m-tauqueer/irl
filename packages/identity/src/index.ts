@@ -1,4 +1,19 @@
-export { admitCollectionAttempt, reconcileReservation, type Admission } from "./budgets.js";
+export {
+  admitProviderAttempt,
+  holdAccountCollection,
+  markReservationDispatched,
+  providerAllowanceState,
+  providerLimitsOpen,
+  providerRequestIdentity,
+  providerUsageSummary,
+  reconcileReservation,
+  recoverStaleReservations,
+  type Admission,
+  type AllowanceState,
+  type ProviderAdmissionInput,
+  type ProviderEstimate,
+  type ReconcileOutcome,
+} from "./budgets.js";
 export { audienceChange, loadPostAnalytics, overviewTotals, readAnalysisReport, saveAnalysisReport, assertAnalyticsRange } from "./analytics.js";
 export { exportScopeFacts, listScopeReports, liveReportTransport, refusingReportTransport, requestPostReport, type ReportTransport } from "./reports.js";
 export { addManualObservation, commitImport, createManualPost, listScopePosts, postSeries, previewImport, type ImportRow } from "./manual.js";
@@ -38,7 +53,9 @@ export {
   accessCode,
   admitMeteredAction,
   authorize,
+  COMMAND_ADMISSION_LOCK,
   createInvite,
+  reserveCommandWith,
   createWorkspace,
   leaveWorkspace,
   listAuthorizedScopes,
