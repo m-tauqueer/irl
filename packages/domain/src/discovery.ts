@@ -43,6 +43,69 @@ export function planPoll(input: {
   return { due: true, postIds, nextRunAt: new Date(input.now.getTime() + input.cadenceMs) };
 }
 
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+/**
+ * Target polling frequencies (TRD §9). They are configurable targets, not delivery guarantees or free reads.
+ * Posts older than maxPostAgeMs are not polled at all; discovery and follower counts have their own cadence.
+ */
+export interface PollingPolicy {
+  postCadence: Array<{ maxAgeMs: number; everyMs: number }>;
+  oldPostEveryMs: number;
+  maxPostAgeMs: number;
+  discoveryEveryMs: number;
+  accountMetricsEveryMs: number;
+  maxPostsPerRun: number;
+  maxAccountsPerTick: number;
+  /** Retry delay for an account whose collection is already in flight. */
+  busyRetryMs: number;
+}
+
+export const DEFAULT_POLLING_POLICY: PollingPolicy = Object.freeze({
+  postCadence: [
+    { maxAgeMs: DAY, everyMs: HOUR },
+    { maxAgeMs: 7 * DAY, everyMs: 4 * HOUR },
+    { maxAgeMs: 30 * DAY, everyMs: DAY },
+  ],
+  oldPostEveryMs: 7 * DAY,
+  maxPostAgeMs: 90 * DAY,
+  discoveryEveryMs: 4 * HOUR,
+  accountMetricsEveryMs: DAY,
+  maxPostsPerRun: 100,
+  maxAccountsPerTick: 50,
+  busyRetryMs: 15 * 60 * 1000,
+});
+
+/** The target cadence for a post of this age, or null when it is past the polling bound or has no known publication time. */
+export function postCadenceMs(policy: PollingPolicy, input: { publishedAt: Date | null; now: Date }): number | null {
+  if (!input.publishedAt) return null;
+  const age = input.now.getTime() - input.publishedAt.getTime();
+  if (age < 0 || age > policy.maxPostAgeMs) return null;
+  return policy.postCadence.find((band) => age <= band.maxAgeMs)?.everyMs ?? policy.oldPostEveryMs;
+}
+
+/**
+ * Posts due for collection: younger posts first, bounded per run. A post is due when it has no successful
+ * observation yet or its last one is older than its age band's cadence.
+ */
+export function duePosts<T extends { id: string; publishedAt: Date | null; lastObservedAt: Date | null }>(policy: PollingPolicy, input: { now: Date; posts: T[]; limit?: number }): T[] {
+  return input.posts
+    .filter((post) => {
+      const cadence = postCadenceMs(policy, { publishedAt: post.publishedAt, now: input.now });
+      return cadence !== null && (!post.lastObservedAt || input.now.getTime() - post.lastObservedAt.getTime() >= cadence);
+    })
+    .sort((left, right) => right.publishedAt!.getTime() - left.publishedAt!.getTime() || left.id.localeCompare(right.id))
+    .slice(0, input.limit ?? policy.maxPostsPerRun);
+}
+
+/** The cadence at which a purpose is planned for an account. Post metrics are re-checked at the shortest band. */
+export function purposeCadenceMs(policy: PollingPolicy, purpose: "DISCOVERY" | "POST_METRICS" | "ACCOUNT_METRICS"): number {
+  if (purpose === "DISCOVERY") return policy.discoveryEveryMs;
+  if (purpose === "ACCOUNT_METRICS") return policy.accountMetricsEveryMs;
+  return Math.min(...policy.postCadence.map((band) => band.everyMs), policy.oldPostEveryMs);
+}
+
 export const X_READ_ADAPTER = {
   platform: "x" as const,
   autoRecharge: false,

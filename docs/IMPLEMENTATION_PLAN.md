@@ -343,12 +343,18 @@ Status: partial fixture/manual implementation; complete metering, scheduling and
 - Result (2026-10-08): a second request for the same identity coalesces. The admission result says it was not dispatched. Zero allowance creates no reservation. Evidence: `docs/evidence/p04-s01.md`.
 - Result (2026-12-21): `POST /scopes/:scopeId/accounts/:accountId/refresh` admits a member or Personal-owner refresh under shared limits. It queues one job, and identical in-flight work coalesces. A dead queue job frees the slot, and a replay returns the same operation. Unavailable collectors, holds, zero limits and exhausted or expired allowances are refused before anything is counted or queued. Production can only resolve the refusing live X collector, so the route returns CAPABILITY_UNAVAILABLE until the real X gate passes. Tests cover two members and two tabs, stale membership, replay and zero allowance, with no outbound call. Evidence: `docs/evidence/p04-s01.md`.
 
-**P04.S01.T03 — Reconcile retry, credit expiry and uncertain requests [IN_PROGRESS]**
+**P04.S01.T03 — Reconcile retry, credit expiry and uncertain requests [DONE]**
 - Dependencies: P04.S01.T02.
 - Accept: usage reconciliation handles known success/failure and uncertain remote outcomes conservatively; retries receive admission; expiry/exhaustion stops automation without auto-recharge or collector substitution.
 - Validate: timeout after dispatch, retry-after, expired allowance and multiple worker races; no double release of reservations. Artifacts: reconciliation/recovery policy and budget evidence.
 - Result (2026-10-08): confirming a reservation twice is rejected. A released or confirmed reservation cannot be released again. Evidence: `docs/evidence/p04-s01.md`.
 - Result (2026-12-21, admission layer): these are covered: a timeout after dispatch stays UNCERTAIN; a retry needs new admission and cannot resume a sent attempt; a 429 releases with provider evidence and its hold blocks retries; an expired allowance admits and dispatches nothing; concurrent settlements and recovery sweeps change each row once. Worker wiring is completed and verified in P04.S03. Evidence: `docs/evidence/p04-s01.md`.
+- Result (2026-12-21, worker): the durable handlers admit every attempt, retries included, through `admitProviderAttempt`. Behaviour:
+  - a timeout or 5xx after dispatch stays UNCERTAIN;
+  - a 429 releases the reservation with provider evidence and holds the account;
+  - a dead delivery's sent attempt becomes UNCERTAIN only after its lease lapses;
+  - an expired or exhausted allowance stops scheduled and requested collection, with no other collector and no recharge.
+  Evidence: `docs/evidence/p04-s03.md`.
 
 ### P04.S02 — Official X activation and discovery
 
@@ -372,17 +378,30 @@ Status: partial fixture/manual implementation; complete metering, scheduling and
 
 ### P04.S03 — Durable collection and observation lifecycle
 
-**P04.S03.T01 — Implement bounded age-aware polling schedule [IN_PROGRESS]**
+**P04.S03.T01 — Implement bounded age-aware polling schedule [DONE]**
 - Dependencies: P03.S03.T04, P01.S02.T01, P04.S01.T03.
 - Accept: configured every-few-hours cadence prioritizes eligible post ages, bounds old-post work and avoids overlapping collection; restart retains next work and cutoff.
 - Validate: clock-controlled jobs, two schedulers, missed run, old posts and disabled source using fixtures. Artifacts: scheduler policy and queue integration tests.
 - Result (2026-10-08): younger posts are chosen first. In-flight posts and posts older than the age bound are skipped. A second scheduler does not start during the cadence. Evidence: `docs/evidence/p04-s03.md`.
+- Result (2026-12-21): the worker now starts a database-backed scheduler.
+  - Posts are polled hourly to 1 day old, every 4 h to 7 days, daily to 30 days, then weekly up to 90 days; older posts are never polled. Discovery and followers run on their own cadences.
+  - Work is bounded per tick, with one purpose per account per tick and no overlap with in-flight work.
+  - A second scheduler does nothing, a restart resumes, and a missed run is planned once.
+  - Disabled sources, unavailable collectors, paused budgets and holds plan nothing.
+  - The scheduler starts each new discovery pass and restarts a stuck one.
+  Tests are clock-controlled, with two schedulers and a real worker crash and restart. Evidence: `docs/evidence/p04-s03.md`.
 
-**P04.S03.T02 — Persist post/account snapshots and run health [IN_PROGRESS]**
+**P04.S03.T02 — Persist post/account snapshots and run health [DONE]**
 - Dependencies: P04.S03.T01, P03.S03.T03.
 - Accept: observations append with real time; partial/failure/correction states remain truthful; follower snapshots are separate, freshness distinguishes attempts from success, and private-field age limits do not stop otherwise available public counters.
 - Validate: repeated runs, field-specific age boundary, timeout/partial responses, clock ordering and worker crash tests; live observations remain gated. Artifacts: snapshot collection domain and run/status APIs.
 - Result (2026-10-08): stored observations stay in observed-time order. A failed run between them adds no zero. Live X snapshots were not collected. Evidence: `docs/evidence/p04-s03.md`.
+- Result (2026-12-21): durable handlers persist post and follower snapshots separately, at the provider's observation time.
+  - Partial, failed, empty and unstorable responses are recorded truthfully, never as zero.
+  - Private fields older than 30 days are recorded as `WINDOW_EXPIRED` while public counters continue.
+  - Captured responses are never re-fetched.
+  - `GET /scopes/:scopeId/collection-status` reports last attempt separately from last success, along with holds, next runs, in-flight work and usage.
+  Fixture collectors are injected through the registry; production can only resolve the refusing live X collector. Evidence: `docs/evidence/p04-s03.md`.
 
 ### P04.S04 — Permanent manual ingestion and minimal chart
 

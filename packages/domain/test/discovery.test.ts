@@ -39,3 +39,28 @@ test("polling prefers younger posts and does not overlap or pass the age bound",
   const disabled = planPoll({ now, cadenceMs: 1, maxAgeMs: 1, posts, inFlight: [], enabled: false, lastRunAt: null });
   assert.deepEqual(disabled.postIds, []);
 });
+
+test("age-aware polling chooses band cadences, bounds old posts and serves younger posts first", async () => {
+  const { DEFAULT_POLLING_POLICY: policy, duePosts, postCadenceMs, purposeCadenceMs } = await import("../src/index.js");
+  const now = new Date("2026-12-21T12:00:00.000Z");
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const hour = 3_600_000;
+  const day = 24 * hour;
+  assert.equal(postCadenceMs(policy, { publishedAt: ago(2 * hour), now }), hour);
+  assert.equal(postCadenceMs(policy, { publishedAt: ago(3 * day), now }), 4 * hour);
+  assert.equal(postCadenceMs(policy, { publishedAt: ago(20 * day), now }), day);
+  assert.equal(postCadenceMs(policy, { publishedAt: ago(60 * day), now }), 7 * day);
+  assert.equal(postCadenceMs(policy, { publishedAt: ago(91 * day), now }), null);
+  assert.equal(postCadenceMs(policy, { publishedAt: null, now }), null);
+  const posts = [
+    { id: "old-fresh", publishedAt: ago(60 * day), lastObservedAt: ago(day) },
+    { id: "young", publishedAt: ago(2 * hour), lastObservedAt: ago(2 * hour) },
+    { id: "mid-recent", publishedAt: ago(3 * day), lastObservedAt: ago(hour) },
+    { id: "never", publishedAt: ago(10 * day), lastObservedAt: null },
+    { id: "beyond", publishedAt: ago(100 * day), lastObservedAt: null },
+  ];
+  assert.deepEqual(duePosts(policy, { now, posts }).map((post) => post.id), ["young", "never"]);
+  assert.deepEqual(duePosts(policy, { now, posts, limit: 1 }).map((post) => post.id), ["young"]);
+  assert.equal(purposeCadenceMs(policy, "POST_METRICS"), hour);
+  assert.equal(purposeCadenceMs(policy, "DISCOVERY"), 4 * hour);
+});

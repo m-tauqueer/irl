@@ -429,6 +429,7 @@ model CollectionRun {
   finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
   resultCounts   Json      @default("{}") @map("result_counts") @db.JsonB
   failureReason  String?   @map("failure_reason")
+  purpose        String?
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   account        ScopeAccount @relation(fields: [accountId, scopeId], references: [id, scopeId])
   attempts       RequestAttempt[]
@@ -439,6 +440,22 @@ model CollectionRun {
   @@unique([scopeId, idempotencyKey])
   @@index([accountId, state, createdAt])
   @@map("collection_runs")
+}
+
+// One row per account and purpose; checks and the account foreign key live in migration SQL.
+model CollectionSchedule {
+  accountId       String    @map("account_id") @db.Uuid
+  scopeId         String    @map("scope_id") @db.Uuid
+  purpose         String
+  nextRunAt       DateTime  @map("next_run_at") @db.Timestamptz(3)
+  lastPlannedAt   DateTime? @map("last_planned_at") @db.Timestamptz(3)
+  lastOperationId String?   @map("last_operation_id")
+  lastOutcome     String?   @map("last_outcome")
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@id([accountId, purpose])
+  @@index([nextRunAt], map: "collection_schedules_due_idx")
+  @@map("collection_schedules")
 }
 
 model PostSnapshot {

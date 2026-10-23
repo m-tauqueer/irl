@@ -285,7 +285,7 @@ test("timeout after dispatch stays reserved; retries need fresh admission, honor
 
 test("expired leases recover once across workers, cooldown separates new operations, and stale membership stops dispatch", async () => {
   const pool = await recreate();
-  const { member, scopeId } = await fixture(pool);
+  const { owner, member, scopeId } = await fixture(pool);
   await policy(pool, { units: 10, cooldown: "15 minutes" });
   await allowance(pool, { units: 10 });
   const [sent, unsent, cooling] = await Promise.all([activeAccount(pool, scopeId), activeAccount(pool, scopeId), activeAccount(pool, scopeId)]);
@@ -311,10 +311,15 @@ test("expired leases recover once across workers, cooldown separates new operati
   const again = await admitProviderAttempt(pool, attempt({ scopeId, accountId: cooling! }, { now: minutes(4) }));
   await markReservationDispatched(pool, { reservationId: again.reservationId, runId: confirmedRun, endpointFamily: "post_metrics", generation: 1, paidCollectionEnabled: false, now: minutes(4) });
   await reconcileReservation(pool, { reservationId: again.reservationId, outcome: "SUCCEEDED", evidenceSource: "ESTIMATE", now: minutes(5) });
-  await assert.rejects(() => admitProviderAttempt(pool, attempt({ scopeId, accountId: cooling! }, { now: minutes(10) })), rejects("COOLDOWN_ACTIVE"));
-  const discovery = await admitProviderAttempt(pool, attempt({ scopeId, accountId: cooling! }, { now: minutes(10), purpose: "DISCOVERY" }));
+  // The manual cooldown applies to a user's new operation even after scheduled work; scheduled work is paced
+  // by its cadence instead.
+  const asOwner = { actorUserId: owner, workerId: undefined };
+  await assert.rejects(() => admitProviderAttempt(pool, attempt({ scopeId, accountId: cooling! }, { ...asOwner, now: minutes(10) })), rejects("COOLDOWN_ACTIVE"));
+  const discovery = await admitProviderAttempt(pool, attempt({ scopeId, accountId: cooling! }, { ...asOwner, now: minutes(10), purpose: "DISCOVERY" }));
   await reconcileReservation(pool, { reservationId: discovery.reservationId, outcome: "FAILED", evidenceSource: "ESTIMATE", now: minutes(10) });
-  await admitProviderAttempt(pool, attempt({ scopeId, accountId: cooling! }, { now: minutes(20) })).then((admission) =>
+  const scheduled = await admitProviderAttempt(pool, attempt({ scopeId, accountId: cooling! }, { now: minutes(11) }));
+  await reconcileReservation(pool, { reservationId: scheduled.reservationId, outcome: "FAILED", evidenceSource: "ESTIMATE", now: minutes(11) });
+  await admitProviderAttempt(pool, attempt({ scopeId, accountId: cooling! }, { ...asOwner, now: minutes(20) })).then((admission) =>
     reconcileReservation(pool, { reservationId: admission.reservationId, outcome: "FAILED", evidenceSource: "ESTIMATE", now: minutes(20) }));
 
   // Membership removed after admission: the dispatch is refused and the lease later releases unsent.

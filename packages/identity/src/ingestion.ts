@@ -42,6 +42,8 @@ interface DiscoveryCheckpoint {
   pass?: number;
   pageCursor?: string | null;
   nextCursor?: string | null;
+  /** True once a page with no next cursor committed: the pass reached the end of the provider list. */
+  complete?: boolean;
 }
 
 /**
@@ -54,20 +56,26 @@ export async function resetDiscoveryCheckpoint(
   pool: pg.Pool,
   input: { actorUserId?: string; workerId?: string; scopeId: string; accountId: string; bindingId: string; generation: number },
 ): Promise<{ pass: number }> {
-  return withTransaction(pool, async (client) => {
-    await actor(client, input);
-    await fence(client, input);
-    const current = await client.query<{ discovery_checkpoint: DiscoveryCheckpoint | null }>(
-      "SELECT discovery_checkpoint FROM scope_accounts WHERE id = $1 AND scope_id = $2",
-      [input.accountId, input.scopeId],
-    );
-    const pass = (current.rows[0]?.discovery_checkpoint?.pass ?? 0) + 1;
-    await client.query(
-      "UPDATE scope_accounts SET discovery_checkpoint = $3::jsonb WHERE id = $1 AND scope_id = $2",
-      [input.accountId, input.scopeId, JSON.stringify({ pass, pageCursor: null, nextCursor: null })],
-    );
-    return { pass };
-  });
+  return withTransaction(pool, (client) => resetDiscoveryCheckpointWith(client, input));
+}
+
+/** resetDiscoveryCheckpoint inside the caller's transaction (the scheduler's tick). */
+export async function resetDiscoveryCheckpointWith(
+  client: pg.PoolClient,
+  input: { actorUserId?: string; workerId?: string; scopeId: string; accountId: string; bindingId: string; generation: number },
+): Promise<{ pass: number }> {
+  await actor(client, input);
+  await fence(client, input);
+  const current = await client.query<{ discovery_checkpoint: DiscoveryCheckpoint | null }>(
+    "SELECT discovery_checkpoint FROM scope_accounts WHERE id = $1 AND scope_id = $2",
+    [input.accountId, input.scopeId],
+  );
+  const pass = (current.rows[0]?.discovery_checkpoint?.pass ?? 0) + 1;
+  await client.query(
+    "UPDATE scope_accounts SET discovery_checkpoint = $3::jsonb WHERE id = $1 AND scope_id = $2",
+    [input.accountId, input.scopeId, JSON.stringify({ pass, pageCursor: null, nextCursor: null, complete: false })],
+  );
+  return { pass };
 }
 
 export async function commitDiscoveryPage(
@@ -80,7 +88,8 @@ export async function commitDiscoveryPage(
     bindingId: string;
     generation: number;
     pageCursor: string | null;
-    nextCursor: string;
+    /** Null on the last page of a pass. */
+    nextCursor: string | null;
     posts: DiscoveryPost[];
     beforeCheckpoint?: () => void;
   },
@@ -92,7 +101,9 @@ export async function commitDiscoveryPage(
       "SELECT discovery_checkpoint, eligible_posts_since FROM scope_accounts WHERE id = $1 AND scope_id = $2",
       [input.accountId, input.scopeId],
     );
-    // Pages commit strictly in cursor order. A replayed, skipped-ahead or out-of-order page is refused.
+    // Pages commit strictly in cursor order. A replayed, skipped-ahead or out-of-order page is refused,
+    // and a completed pass accepts no further page until resetDiscoveryCheckpoint starts the next pass.
+    if (checkpoint.rows[0]?.discovery_checkpoint?.complete) throw new ContractError("CONFLICT");
     const expected = checkpoint.rows[0]?.discovery_checkpoint?.nextCursor ?? null;
     if (expected !== input.pageCursor) throw new ContractError("CONFLICT");
     const eligibleSince = checkpoint.rows[0]!.eligible_posts_since;
@@ -175,7 +186,7 @@ export async function commitDiscoveryPage(
     input.beforeCheckpoint?.();
     await client.query(
       "UPDATE scope_accounts SET discovery_checkpoint = $3::jsonb WHERE id = $1 AND scope_id = $2",
-      [input.accountId, input.scopeId, JSON.stringify({ pass, pageCursor: input.pageCursor, nextCursor: input.nextCursor })],
+      [input.accountId, input.scopeId, JSON.stringify({ pass, pageCursor: input.pageCursor, nextCursor: input.nextCursor, complete: input.nextCursor === null })],
     );
     return { runId, postIds, skippedBeforeCutoff, skippedInactive };
   });

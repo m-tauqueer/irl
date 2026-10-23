@@ -42,11 +42,11 @@ The table below preserves historical implementation evidence. Where it previousl
 | P03.S02.T01–T04 | DONE | 2026-12-21: T01 adds bound envelope v2, keyring rotation and the re-encryption command on top of leased refresh, fences and secret-free health. 109/109 tests after review fixes. Evidence: `docs/evidence/p03-s02.md`. |
 | P03.S03.T01–T04 | DONE | 2026-12-21: T03 replay tests (fail between fetch/write/checkpoint, replayed and out-of-order pages, racing workers, duplicate and cross-scope source keys, older results, cutoff-crossing pages) fixed four persistence defects; the review added a key backfill migration, inactive-post skips and pass-based restarts. 109/109 tests. P03 accepted under decision 0017. Evidence: `docs/evidence/p03-s03.md`. |
 | P04.S01.T01–T02 | DONE | 2026-12-21: one transactional provider admission covers caps, cooldown, concurrency, retry-after and allowance expiry or price; dispatch re-checks them. The refresh endpoint coalesces in-flight work and refuses unavailable or exhausted collection before counting. 118/118 tests. Evidence: `docs/evidence/p04-s01.md`. |
-| P04.S01.T03 | IN_PROGRESS | 2026-12-21: admission-level reconciliation, retry, expiry and race tests pass. Worker wiring is verified in P04.S03. Evidence: `docs/evidence/p04-s01.md`. |
+| P04.S01.T03 | DONE | 2026-12-21: reconciliation, retry, expiry and race tests pass at the admission layer and through the durable worker. Evidence: `docs/evidence/p04-s01.md`, `docs/evidence/p04-s03.md`. |
 | P04.S02.T02 | DONE | Fixture discovery honors the cutoff and does not advance an incomplete page. Evidence: `docs/evidence/p04-s02.md`. |
 | P04.S02.T01 | BLOCKED | No live X connection. Evidence: `docs/evidence/x-timeseries.md`. |
 | P04.S02.T03 | BLOCKED | No real X posts were discovered. Evidence: `docs/evidence/x-timeseries.md`. |
-| P04.S03.T01–T02 | IN_PROGRESS | Age-aware polling and ordered snapshots passed on fixtures. Evidence: `docs/evidence/p04-s03.md`. |
+| P04.S03.T01–T02 | DONE | 2026-12-21: a database-backed age-aware scheduler and durable collection handlers run through admission. Post and follower snapshots, run health and truthful partial/failure states are recorded. Tests are clock-controlled and include two schedulers and a real worker crash. 125/125 tests. Live X stays refusing. Evidence: `docs/evidence/p04-s03.md`. |
 | P04.S04.T01–T03 | IN_PROGRESS | Manual posts, import replay, and the 10:00/12:30 series passed. Evidence: `docs/evidence/p04-s04.md`. |
 | P04.S04.T04 | BLOCKED | No repeated real X collection. Evidence: `docs/evidence/x-timeseries.md`. |
 | P05.S01–S03 | IN_PROGRESS | Hand-calculated velocity, cohorts, and saved-report replay passed. Evidence: `docs/evidence/p05.md`. |

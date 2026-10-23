@@ -162,10 +162,12 @@ export async function startCommandWorker(
         });
         const permanent = error instanceof SchemaError || error instanceof ContractError || error instanceof PermanentJobError;
         // The last retry is final too: free the in-flight slot so later collection is not wedged.
+        // Bookkeeping failures (for example after shutdown) never escape the queue loop; a job left behind is
+        // released later by releaseDeadJobs.
         if (parsedCommand && (permanent || job.retryCount >= job.retryLimit)) {
-          await pool.query("UPDATE application_jobs SET state = 'FAILED', updated_at = clock_timestamp() WHERE scope_id = $1 AND idempotency_key = $2 AND state <> 'SUCCEEDED'", [parsedCommand.scopeId, operationId]);
+          await pool.query("UPDATE application_jobs SET state = 'FAILED', updated_at = clock_timestamp() WHERE scope_id = $1 AND idempotency_key = $2 AND state <> 'SUCCEEDED'", [parsedCommand.scopeId, operationId]).catch(() => undefined);
         } else if (parsedCommand) {
-          await pool.query("UPDATE application_jobs SET state = 'PENDING', updated_at = clock_timestamp() WHERE scope_id = $1 AND idempotency_key = $2 AND state = 'RUNNING'", [parsedCommand.scopeId, operationId]);
+          await pool.query("UPDATE application_jobs SET state = 'PENDING', updated_at = clock_timestamp() WHERE scope_id = $1 AND idempotency_key = $2 AND state = 'RUNNING'", [parsedCommand.scopeId, operationId]).catch(() => undefined);
         }
         results.push({ id: job.id, status: permanent ? "deadletter" as const : "failed" as const });
       }

@@ -37,7 +37,7 @@ export {
 } from "./collectors.js";
 export { assertObservationTime, assertSourceAttribution, metricColumns, normalizeMetric, type MetricDraft, type NormalizedMetric } from "./observations.js";
 export { classifyProviderFailure, type ClassifiedFailure, type ProviderFailureKind } from "./failures.js";
-export { X_READ_ADAPTER, discoverEligiblePage, planPoll, type DiscoveredPost } from "./discovery.js";
+export { DEFAULT_POLLING_POLICY, X_READ_ADAPTER, discoverEligiblePage, duePosts, planPoll, postCadenceMs, purposeCadenceMs, type DiscoveredPost, type PollingPolicy } from "./discovery.js";
 export {
   ANALYTICS_ALGORITHM,
   ANALYTICS_SCHEMA,

@@ -1,4 +1,5 @@
 export {
+  AccountBusyError,
   admitProviderAttempt,
   holdAccountCollection,
   markReservationDispatched,
@@ -33,6 +34,7 @@ export {
   recordCollectionFailure,
   rejectInvalidAttribution,
   resetDiscoveryCheckpoint,
+  resetDiscoveryCheckpointWith,
 } from "./ingestion.js";
 export { exchangeXCode, saveXLogin, xAuthorizationUrl } from "./x-oauth.js";
 export {
@@ -98,3 +100,24 @@ export {
   sessionCookie,
   type SessionRecord,
 } from "./session.js";
+export {
+  captureCollectionResponse,
+  collectionStatus,
+  commitAccountMetrics,
+  commitPostMetrics,
+  failCollectionRun,
+  finishDiscoveryRun,
+  finishIdleRun,
+  listPollCandidates,
+  loadCollectionTarget,
+  openCollectionRun,
+  type AccountCollectionStatus,
+  type CollectedPost,
+  type CollectionTarget,
+  type DuePostCandidate,
+  type LoadedTarget,
+  type OpenRun,
+  type PostMetricsCommit,
+  type PostMetricsResult,
+  type PurposeHealth,
+} from "./collection.js";

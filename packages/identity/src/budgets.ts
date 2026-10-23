@@ -10,6 +10,14 @@ const ADMISSION_LOCK = "irl.provider-admission";
 const DEFAULT_LEASE_MS = 5 * 60 * 1000;
 const PURPOSES = new Set<CollectionPurpose>(["DISCOVERY", "POST_METRICS", "ACCOUNT_METRICS"]);
 
+/** COOLDOWN_ACTIVE because another attempt for the account is in flight; worth retrying shortly. */
+export class AccountBusyError extends ContractError {
+  constructor() {
+    super("COOLDOWN_ACTIVE");
+    this.name = "AccountBusyError";
+  }
+}
+
 export interface ProviderEstimate {
   units: bigint;
   pricingVersion: string;
@@ -169,7 +177,7 @@ export async function admitProviderAttempt(pool: pg.Pool, input: ProviderAdmissi
       "SELECT 1 FROM budget_reservations WHERE allowance_type = 'provider' AND account_id = $1 AND state = 'PENDING' AND lease_until > $2 LIMIT 1",
       [input.accountId, now],
     );
-    if ((inFlight.rowCount ?? 0) > 0) throw new ContractError("COOLDOWN_ACTIVE");
+    if ((inFlight.rowCount ?? 0) > 0) throw new AccountBusyError();
 
     const policies = await client.query<{ scope_id: string | null; user_id: string | null; provider_unit_limit: string; manual_cooldown: string; effective_version: number }>(
       `SELECT scope_id, user_id, provider_unit_limit::text, manual_cooldown, effective_version FROM usage_policies
@@ -184,8 +192,9 @@ export async function admitProviderAttempt(pool: pg.Pool, input: ProviderAdmissi
       (row.scope_id !== null || row.user_id !== null) && rows.findIndex((item) => item.scope_id === row.scope_id && item.user_id === row.user_id) === index,
     )];
 
-    // A new operation waits out the account cooldown for its purpose. Retries of the same operation do not,
-    // but they still need every allowance below.
+    // A user's new operation waits out the manual cooldown for the account and purpose, whoever ran the last
+    // one. Scheduled work is paced by its cadence and the one-in-flight rule instead. Retries of the same
+    // operation skip the cooldown but still need every allowance below.
     if (input.attempt > 1) {
       // A retry must follow an earlier attempt of the same operation; a new operation cannot start at attempt 2.
       const earlier = await client.query(
@@ -193,7 +202,7 @@ export async function admitProviderAttempt(pool: pg.Pool, input: ProviderAdmissi
         [input.scopeId, input.accountId, input.purpose, input.operationId, input.attempt - 1],
       );
       if (earlier.rowCount !== 1) throw new ContractError("CONFLICT");
-    } else {
+    } else if (input.actorUserId) {
       const latest = await client.query<{ created_at: Date }>(
         `SELECT created_at FROM budget_reservations
          WHERE allowance_type = 'provider' AND account_id = $1 AND purpose = $2 AND state IN ('PENDING', 'CONFIRMED', 'UNCERTAIN')

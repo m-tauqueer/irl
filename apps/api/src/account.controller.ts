@@ -1,7 +1,7 @@
 import { Controller, Get, Param, Post, Query, Req, Res } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { addManualObservation, beginOAuthAttempt, createManualPost, createManualStub, credentialKeyring, disconnectVerifiedAccount, listAccountHealth, listScopePosts, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
+import { collectionStatus, providerAllowanceState, providerUsageSummary, addManualObservation, beginOAuthAttempt, createManualPost, createManualStub, credentialKeyring, disconnectVerifiedAccount, listAccountHealth, listScopePosts, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
 import { productionCollectorRegistry } from "@ca/domain";
 import { requestAccountRefresh } from "@ca/queue";
 import { ApiDatabase } from "./database.service.js";
@@ -98,6 +98,19 @@ export class AccountController {
       actorUserId, scopeId: uuid(id), accountId: uuid(accountId), requestIdentity: textField(request.body?.requestIdentity, 96),
       registry, paidCollectionEnabled: config.paidCollectionEnabled,
     });
+  }
+
+  @Get("scopes/:scopeId/collection-status")
+  async collection(@Param("scopeId") id: string, @Req() request: ApiRequest) {
+    const pool = this.database.getPool();
+    const actorUserId = await authenticatedUser(pool, request);
+    const scopeId = uuid(id);
+    // Attempt and success freshness, holds, schedules, in-flight work and usage. Estimated and
+    // provider-reported usage stay separate; allowance state is installation-wide and carries no scope data.
+    const accounts = await collectionStatus(pool, { actorUserId, scopeId });
+    const usage = await providerUsageSummary(pool, { actorUserId, scopeId });
+    const allowance = await providerAllowanceState(pool, { provider: "x", paidCollectionEnabled: loadOperatorConfig().paidCollectionEnabled });
+    return { accounts, usage, allowance: { x: allowance } };
   }
 
   @Post("scopes/:scopeId/accounts/:accountId/posts")
