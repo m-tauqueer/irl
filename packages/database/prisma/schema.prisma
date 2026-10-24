@@ -458,6 +458,27 @@ model CollectionSchedule {
   @@map("collection_schedules")
 }
 
+// A reviewed import preview and its one commit. Checks and foreign keys live in migration SQL.
+model ImportBatch {
+  id                String    @id @db.Uuid
+  scopeId           String    @map("scope_id") @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  formatVersion     String    @map("format_version")
+  contentHash       String    @map("content_hash")
+  requestedByUserId String    @map("requested_by_user_id") @db.Uuid
+  state             String
+  rows              Json      @db.JsonB
+  summary           Json      @db.JsonB
+  result            Json?     @db.JsonB
+  committedByUserId String?   @map("committed_by_user_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(3)
+  committedAt       DateTime? @map("committed_at") @db.Timestamptz(3)
+
+  @@index([scopeId, createdAt], map: "import_batches_scope_created_idx")
+  @@map("import_batches")
+}
+
 model PostSnapshot {
   id                    String            @id @db.Uuid
   scopeId               String            @map("scope_id") @db.Uuid

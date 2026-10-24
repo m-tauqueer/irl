@@ -1,39 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
-import { ContractError, SchemaError } from "@ca/contracts";
+import { ContractError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
 import { assertObservationTime, metricColumns, type MetricDraft } from "@ca/domain";
 import { authorize } from "./access.js";
-
-export interface ImportRow {
-  externalKey: string;
-  observedAt: string;
-  metrics: MetricDraft[];
-}
-
-export function previewImport(rows: ImportRow[], cutoff: string): { accepted: ImportRow[]; rejected: Array<{ externalKey: string; reason: string }> } {
-  const accepted: ImportRow[] = [];
-  const rejected: Array<{ externalKey: string; reason: string }> = [];
-  const seen = new Set<string>();
-  for (const row of rows) {
-    const hash = createHash("sha256").update(JSON.stringify(row)).digest("hex");
-    if (!row.externalKey || seen.has(row.externalKey) || !Number.isFinite(Date.parse(cutoff)) || Date.parse(row.observedAt) < Date.parse(cutoff)) {
-      rejected.push({ externalKey: row.externalKey || "blank", reason: seen.has(row.externalKey) ? "duplicate" : "invalid" });
-      continue;
-    }
-    try {
-      metricColumns(row.metrics, "manual", "post");
-      assertObservationTime({ observedAt: new Date(row.observedAt), collectedAt: new Date(row.observedAt) });
-      seen.add(row.externalKey);
-      accepted.push({ ...row, externalKey: `${row.externalKey}:${hash}` });
-    } catch (error) {
-      if (error instanceof SchemaError) rejected.push({ externalKey: row.externalKey, reason: "metric" });
-      else throw error;
-    }
-  }
-  return { accepted, rejected };
-}
 
 export async function createManualPost(
   pool: pg.Pool,
@@ -110,28 +81,6 @@ export async function addManualObservation(
     );
     return { snapshotId, created: (inserted.rowCount ?? 0) === 1 };
   });
-}
-
-export async function commitImport(
-  pool: pg.Pool,
-  input: { actorUserId: string; scopeId: string; accountId: string; postId: string; rows: ImportRow[] },
-): Promise<{ inserted: number }> {
-  let inserted = 0;
-  for (const row of input.rows) {
-    const result = await addManualObservation(pool, {
-      actorUserId: input.actorUserId,
-      scopeId: input.scopeId,
-      accountId: input.accountId,
-      postId: input.postId,
-      observedAt: row.observedAt,
-      collectedAt: new Date().toISOString(),
-      metrics: row.metrics,
-      observationKey: row.externalKey,
-      sourceKind: "IMPORT",
-    });
-    if (result.created) inserted += 1;
-  }
-  return { inserted };
 }
 
 export async function listScopePosts(

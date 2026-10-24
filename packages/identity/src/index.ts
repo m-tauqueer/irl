@@ -17,7 +17,21 @@ export {
 } from "./budgets.js";
 export { audienceChange, loadPostAnalytics, overviewTotals, readAnalysisReport, saveAnalysisReport, assertAnalyticsRange } from "./analytics.js";
 export { exportScopeFacts, listScopeReports, liveReportTransport, refusingReportTransport, requestPostReport, type ReportTransport } from "./reports.js";
-export { addManualObservation, commitImport, createManualPost, listScopePosts, postSeries, previewImport, type ImportRow } from "./manual.js";
+export { addManualObservation, createManualPost, listScopePosts, postSeries } from "./manual.js";
+export {
+  IMPORT_COLUMNS,
+  IMPORT_FORMAT,
+  IMPORT_LIMITS,
+  commitImportBatch,
+  parseImportCount,
+  parseImportCsv,
+  parseImportInstant,
+  previewImportBatch,
+  type ImportCommitResult,
+  type ImportExclusion,
+  type ImportPreview,
+  type ImportSummary,
+} from "./imports.js";
 export {
   claimRefreshLease,
   commitRefresh,

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
 import { ContractError } from "@ca/contracts";
-import { addManualObservation, commitImport, createManualPost, createWorkspace, appendSnapshotCorrection, loadPostAnalytics, postSeries, previewImport } from "../src/index.js";
+import { addManualObservation, createManualPost, createWorkspace, appendSnapshotCorrection, loadPostAnalytics, postSeries } from "../src/index.js";
 
 const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://irl:irl_local_test@127.0.0.1:5433/postgres";
 const databaseName = "irl_manual";
@@ -53,17 +53,6 @@ test("manual observations keep real times and imports do not duplicate or cross 
   assert.deepEqual(series.map((point) => point.observedAt), ["2026-10-07T10:00:00.000Z", "2026-10-07T12:30:00.000Z"]);
   assert.deepEqual(series.map((point) => point.likes), ["1", "4"]);
   await assert.rejects(() => postSeries(pool, { actorUserId: owner, scopeId: otherScope, postId: post.postId }), (error: unknown) => error instanceof ContractError && error.code === "NOT_FOUND");
-  const preview = previewImport([
-    { externalKey: "row-1", observedAt: "2026-10-07T13:00:00.000Z", metrics: likes("5") },
-    { externalKey: "row-1", observedAt: "2026-10-07T13:00:00.000Z", metrics: likes("5") },
-    { externalKey: "bad", observedAt: "2026-10-07T13:00:00.000Z", metrics: [{ name: "likes", availability: "PRESENT", quality: "EXACT", value: "1.2" }] },
-  ], "2026-10-07T00:00:00.000Z");
-  assert.equal(preview.accepted.length, 1);
-  assert.equal(preview.rejected.length, 2);
-  const first = await commitImport(pool, { actorUserId: owner, scopeId, accountId, postId: post.postId, rows: preview.accepted });
-  const replay = await commitImport(pool, { actorUserId: owner, scopeId, accountId, postId: post.postId, rows: preview.accepted });
-  assert.equal(first.inserted, 1);
-  assert.equal(replay.inserted, 0);
   const profiles = await pool.query("SELECT count(*)::int AS count FROM social_profiles");
   assert.equal(profiles.rows[0].count, 0);
   // An offset timestamp must be compared as an instant, not lexically.

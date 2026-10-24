@@ -325,7 +325,13 @@ Status: accepted under decision 0017 on 2026-12-21 (local PostgreSQL and fixture
 
 ## P04 — X collection, snapshots, budgets and first growth chart
 
-Status: partial fixture/manual implementation; complete metering, scheduling and import acceptance remains open. Live X activation, real discovery, and repeated real collection stay blocked on P00.S02.T02. Goal: deliver real X time-series when permitted and a permanent honest manual route. Relevant requirements: FR-016–026/035–037, NFR-003/005. Manual tasks deliberately do not depend on the real-X gate.
+Status (2026-12-21): accepted under decision 0017 for the local/manual-pilot scope. S01 (admission, refresh, reconciliation), S02.T02, S03 (scheduler, durable collection, run health) and S04.T01–T03 are DONE. Commits: 8794038, 182a252 and the S04.T02 commit. Live X activation (S02.T01), real discovery (S02.T03) and repeated real collection (S04.T04) stay BLOCKED on P00.S02.T02. Production wiring resolves only the refusing live X collector. Open owner checks:
+- the import screen and the accounts and posts pages in a browser;
+- the X credential and an evidenced allowance for P00.S02.T02;
+- recording an operator provider allowance (none exists, so automation plans nothing);
+- whether imports and manual entries should be allowed into accounts that also have an official binding (they are allowed today and stay labelled SELF_REPORTED).
+
+Previously: partial fixture/manual implementation; complete metering, scheduling and import acceptance remains open. Live X activation, real discovery, and repeated real collection stay blocked on P00.S02.T02. Goal: deliver real X time-series when permitted and a permanent honest manual route. Relevant requirements: FR-016–026/035–037, NFR-003/005. Manual tasks deliberately do not depend on the real-X gate.
 
 ### P04.S01 — Cost admission and manual refresh
 
@@ -363,6 +369,11 @@ Status: partial fixture/manual implementation; complete metering, scheduling and
 - Accept: reviewed X adapter connects verified identity with minimal read permissions, confirms allowable metrics/allowance and keeps auto-recharge off; no unapproved cash calls.
 - Validate: owner-authorized real connection and sanitized permission/billing evidence; verify adapter differs from publishing-first Postiz behavior. Artifacts: X binding/adapter and updated access evidence.
 - Result (2026-10-08): the read adapter has no publishing method and refuses a live call. Auto-recharge stays off. Real authorization remains blocked. Evidence: `docs/evidence/x-timeseries.md`.
+- Blocker (2026-12-21): still BLOCKED on P00.S02.T02, which needs a real authorized X credential and evidenced allowance. Local prerequisites are ready:
+  - P04.S01.T03 admission and reconciliation;
+  - provider allowances recorded by the operator (no purchase, no recharge);
+  - the collector registry, where `LIVE_X_COLLECTOR` is the only production entry and is `available: false`.
+  Activation needs a reviewed live runtime with credential access through the server-created context, and an operator-recorded allowance. Evidence: `docs/evidence/x-timeseries.md`.
 
 **P04.S02.T02 — Implement bounded eligible-post discovery [DONE]**
 - Dependencies: P03.S03.T03.
@@ -375,6 +386,7 @@ Status: partial fixture/manual implementation; complete metering, scheduling and
 - Accept: real own posts persist with verified account authorship; any prior manual stub upgrades only through reviewed identity reconciliation and preserves manual observations.
 - Validate: real eligible post sample, retry/reconnect and source-lineage inspection. Artifacts: real-X discovery/upgrade evidence and capability corrections.
 - Result (2026-10-08): blocked with P00.S02.T02. No live posts were requested. Evidence: `docs/evidence/x-timeseries.md`.
+- Blocker (2026-12-21): still BLOCKED on P04.S02.T01 / P00.S02.T02. The scheduler, the one-page-per-job discovery handler, pass restarts and the reviewed stub upgrade (P03.S01.T04) are ready and fixture-tested. Evidence: `docs/evidence/p04-s03.md`.
 
 ### P04.S03 — Durable collection and observation lifecycle
 
@@ -411,11 +423,19 @@ Status: partial fixture/manual implementation; complete metering, scheduling and
 - Validate: member denial, foreign account/scope, invalid time/count, cutoff and handle-squatting cases. Artifacts: manual domain/endpoints and basic entry UI.
 - Result (2026-10-08): members cannot create posts. A manual post does not create a verified profile. The accounts page can add a manual post. Evidence: `docs/evidence/p04-s04.md`.
 
-**P04.S04.T02 — Implement import preview and idempotent commit [IN_PROGRESS]**
+**P04.S04.T02 — Implement import preview and idempotent commit [DONE]**
 - Dependencies: P04.S04.T01, P03.S03.T03.
 - Accept: bounded versioned imports preview errors/source identity and commit valid approved rows atomically or with explicitly reviewed partial semantics; re-import preserves uniqueness and source lineage.
 - Validate: mixed valid/invalid rows, duplicates, missing/approximate values, import replay and cross-scope IDs. Artifacts: import parser/preview/commit flow and fixtures.
 - Result (2026-10-08): preview separates valid and invalid rows. Replaying the accepted row does not add a second snapshot. Evidence: `docs/evidence/p04-s04.md`.
+- Result (2026-12-21): the versioned `irl-import-csv-v1` format is bounded to 256 KiB and 1,000 rows, with a fixed column set.
+  - Preview (`POST /scopes/:scopeId/imports/preview`) lists additions, rows already imported, and each excluded row with its reason. Another scope's post or account reads as unknown or not found.
+  - Commit (`POST /scopes/:scopeId/imports/:importId/commit`) writes exactly the previewed rows in one transaction. It needs the reviewed count and an explicit acceptance of excluded rows, and is replay-safe and audited.
+  - Lineage is IMPORT / SELF_REPORTED with its own key namespace, and the ingestion time is the commit time.
+  - Personal owners and workspace owners or admins only; members are refused.
+  - The accounts page has a basic preview/commit panel.
+  - Tests cover mixed valid and invalid rows, duplicates, missing and approximate values, replay, cross-scope ids, member denial, oversize input and impossible dates.
+  The panel was not browser-checked. Evidence: `docs/evidence/p04-s04.md`.
 
 **P04.S04.T03 — Deliver first timestamp growth and source-health screen [DONE]**
 - Dependencies: P04.S04.T02, P04.S03.T02, P02.S03.T02.
@@ -428,6 +448,7 @@ Status: partial fixture/manual implementation; complete metering, scheduling and
 - Accept: collect at least two real dated observations under bounded allowed usage; verify worker restart and a rejected/limited request preserve history and allowance.
 - Validate: real profile/post timestamps, counters/provenance, sanitized usage reconciliation and no duplicate effective observations. Artifacts: `docs/evidence/x-timeseries.md` and owner growth journey evidence.
 - Result (2026-10-08): blocked. No real X observation was collected. Evidence: `docs/evidence/x-timeseries.md`.
+- Blocker (2026-12-21): still BLOCKED on P04.S02.T03 / P00.S02.T02. The repeated-collection path is ready and was tested only with fixtures: durable handlers, a worker crash and restart, rejected or limited requests that preserve history and allowance, and usage reconciliation. Evidence: `docs/evidence/p04-s03.md`.
 
 P04 manual-pilot acceptance can be handed off through S04 while official S01/S02 real checks remain blocked. Full P04 automated X close requires those real checks; describe the two states separately.
 

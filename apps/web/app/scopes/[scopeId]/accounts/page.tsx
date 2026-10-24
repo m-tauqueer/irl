@@ -1,5 +1,6 @@
 import { apiFetch, type ScopeDetail } from "../../../../lib/api";
 import { ActionForm } from "../../../action-form";
+import { ImportPanel } from "./import-panel";
 
 interface AccountHealth {
   accountId: string;
@@ -37,6 +38,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
       {canManage && (account.identityStatus === "VERIFIED" || account.credentialHealth === "USABLE") && <ActionForm endpoint={`/api/v1/scopes/${scopeId}/accounts/${account.accountId}/disconnect`} label="Disconnect" />}
       {canManage && account.collectionMode === "manual" && <ActionForm endpoint={`/api/v1/scopes/${scopeId}/accounts/${account.accountId}/posts`} label="Add post"><label>Local key<input name="dedupKey" required /></label><label>Published at<input name="publishedAt" required placeholder="2026-10-07T09:00:00.000Z" /></label></ActionForm>}
     </li>)}</ul>
+    {canManage && accounts.length > 0 && <ImportPanel scopeId={scopeId} accounts={accounts.map((account) => ({ accountId: account.accountId, label: account.displayHandle ?? account.displayName ?? account.platform }))} />}
     {canManage && <section className="card" id="add-account"><h2>Add by hand</h2><p className="muted">Use this only when X is not connected. It does not download posts.</p><ActionForm endpoint={`/api/v1/scopes/${scopeId}/accounts`} label="Add manual account">
       <label>Platform<input name="platform" required defaultValue="x" /></label>
       <label>Handle<input name="displayHandle" required /></label>
