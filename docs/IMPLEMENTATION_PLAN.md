@@ -325,7 +325,7 @@ Status: accepted under decision 0017 on 2026-12-21 (local PostgreSQL and fixture
 
 ## P04 — X collection, snapshots, budgets and first growth chart
 
-Status (2026-12-21): accepted under decision 0017 for the local/manual-pilot scope. S01 (admission, refresh, reconciliation), S02.T02, S03 (scheduler, durable collection, run health) and S04.T01–T03 are DONE. Commits: 8794038, 182a252 and the S04.T02 commit. Live X activation (S02.T01), real discovery (S02.T03) and repeated real collection (S04.T04) stay BLOCKED on P00.S02.T02. Production wiring resolves only the refusing live X collector. Open owner checks:
+Status (2026-12-21): accepted under decision 0017 for the local/manual-pilot scope. S01 (admission, refresh, reconciliation), S02.T02, S03 (scheduler, durable collection, run health) and S04.T01–T03 are DONE. Commits: 8794038 (S01), 182a252 (S03), 265c1b2 (S04.T02). Live X activation (S02.T01), real discovery (S02.T03) and repeated real collection (S04.T04) stay BLOCKED on P00.S02.T02. Production wiring resolves only the refusing live X collector. Open owner checks:
 - the import screen and the accounts and posts pages in a browser;
 - the X credential and an evidenced allowance for P00.S02.T02;
 - recording an operator provider allowance (none exists, so automation plans nothing);
