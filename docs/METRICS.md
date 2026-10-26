@@ -268,3 +268,18 @@ Assert the numerical result, availability state, evidence IDs, and eligibility e
 ## analytics-v2 correction
 
 The 2026-10-09 review fixes effective revision selection, per-metric exactness, source/trust boundaries and large-integer subtraction before computing current velocity. Raw large counters and large aggregate integer results remain decimal strings. Existing saved report outputs are not recomputed. Cohort API integration and complete large-count cohort validation remain open.
+
+## cohort-v1 implementation notes (2026-12-21)
+
+Section 7 is implemented as `cohort-v1`, with no change to analytics-v2 post formulas. The as-of time for reference visibility is the current post's target observation; a later request `asOf` does not let references use data observed after it.
+
+Compatibility segments are explicit:
+
+- Official observations match on adapter source version and metric schema.
+- Self-reported manual entries, CSV imports and their corrections form one segment per metric schema. This keeps a manual correction of an imported value comparable with the import it replaces.
+- analytics-v2 velocity intervals keep their stricter source-version rule.
+
+No ingestion path classifies post kind yet, so posts are `unclassified` and pooled; X discovery keeps originals and quotes together. A chosen reference count below an earlier count of the same post is a counter decrease and is excluded.
+
+Deletion, merge and a replaced publication time are current state, not versioned by knowledge time. A recomputation after one of them can therefore differ from a saved report, which keeps its original facts and evidence ids.
+

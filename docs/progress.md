@@ -50,7 +50,9 @@ The table below preserves historical implementation evidence. Where it previousl
 | P04.S04.T01–T03 | DONE | 2026-12-21: T02 adds a bounded, versioned CSV import with a reviewed preview and an atomic, audited, replay-safe commit (IMPORT lineage, own key namespace), API routes and a basic accounts-page panel. 128/128 tests. The panel was not browser-checked (owner check). Evidence: `docs/evidence/p04-s04.md`. |
 | P04.S04.T04 | BLOCKED | No repeated real X collection. 2026-12-21: the local path is ready (scheduler and durable handlers) and tested with fixtures only; it waits on P00.S02.T02. Evidence: `docs/evidence/x-timeseries.md`. |
 | P04 | ACCEPTED (decision 0017, local/manual pilot) | 2026-12-21: S01, S03 and S04.T01–T03 are DONE. S02.T01, S02.T03 and S04.T04 are BLOCKED on P00.S02.T02. Owner checks: browser review of the import and accounts screens, the X credential and allowance, and recording an operator allowance. |
-| P05.S01–S03 | IN_PROGRESS | Hand-calculated velocity, cohorts, and saved-report replay passed. Evidence: `docs/evidence/p05.md`. |
+| P05.S01.T01–T02 | DONE | Hand-calculated velocity and acceleration evidence. Evidence: `docs/evidence/p05.md`. |
+| P05.S01.T03 | DONE | 2026-12-21: database-backed same-age cohorts (`cohort-v1`) pin the target observation and the knowledge cutoff. A later backdated import stays out of the original report and its recomputation. Statistics are exact for large counts. 136/136 tests. Evidence: `docs/evidence/p05.md`. |
+| P05.S02–S03 | IN_PROGRESS | Overview, audience, endpoints and the reference dataset are open. Evidence: `docs/evidence/p05.md`. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
 | P01.S03.T04 | DONE | 2026-12-21. Next.js 16.4.6, NestJS 12.7.3, Prisma 7.10.1 and same-major overrides. `pnpm audit` clean; 102/102 tests. Evidence: `docs/evidence/p01-s03-t04.md`. |
 

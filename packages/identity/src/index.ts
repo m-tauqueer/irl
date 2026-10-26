@@ -15,7 +15,8 @@ export {
   type ProviderEstimate,
   type ReconcileOutcome,
 } from "./budgets.js";
-export { audienceChange, loadPostAnalytics, overviewTotals, readAnalysisReport, saveAnalysisReport, assertAnalyticsRange } from "./analytics.js";
+export { audienceChange, loadPostAnalytics, loadPostCohort, overviewTotals, readAnalysisReport, saveAnalysisReport, assertAnalyticsRange } from "./analytics.js";
+export { POST_METRICS, parsePostMetric, type PostMetric } from "./analytics-points.js";
 export { exportScopeFacts, listScopeReports, liveReportTransport, refusingReportTransport, requestPostReport, type ReportTransport } from "./reports.js";
 export { addManualObservation, createManualPost, listScopePosts, postSeries } from "./manual.js";
 export {

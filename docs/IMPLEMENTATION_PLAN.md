@@ -468,10 +468,20 @@ Status: partial fixture implementation, corrected during the 2026-10-09 review. 
 - Accept: consecutive valid intervals produce versioned rates/acceleration with interval metadata; gaps and corrections follow documented exclusions rather than smoothing into invented facts.
 - Validate: 100→250 over 2.5h gives 60/hour; unequal adjacent interval and counter-correction fixtures. Artifacts: rate evidence types and deterministic fixtures.
 
-**P05.S01.T03 — Build eligible same-age benchmark cohorts [IN_PROGRESS]**
+**P05.S01.T03 — Build eligible same-age benchmark cohorts [DONE]**
 - Dependencies: P05.S01.T02, P03.S03.T03.
 - Accept: choose same account/post kind/metric semantics, measured exact data and comparable ages; pin observation asOf and ingestion knowledgeCutoffAt so replay excludes later-learned backdated imports; use METRICS defaults without interpolation v1.
 - Validate: older lifetime count, future data, later backdated imports, original-report replay, incompatible source, insufficient coverage and small cohorts. Artifacts: cohort selection/query module and eligibility evidence.
+- Result (2026-12-21): database-backed same-age cohorts (`cohort-v1`) for impressions, likes, replies, reposts and X core engagements.
+  - Candidates are the 100 most recent earlier posts from the same scope, account and post kind that were known by the knowledge cutoff. At most 30 references are used, and fewer than 10 returns `BASELINE_INSUFFICIENT`.
+  - Each reference uses its exact observation nearest the current age, within the METRICS tolerance. There is no interpolation and no negative age. References observed after the current observation or learned after the cutoff are excluded.
+  - Source segments: official observations by adapter and schema version; self-reported manual entries, imports and their corrections by schema version.
+  - Counter decreases are excluded. Count statistics use exact integers, and the median is kept as an exact decimal string.
+  - Saved reports now keep every reference snapshot id as evidence.
+  - `loadPostCohort` returns the full reference list. Post analytics carries a per-metric cohort summary.
+  - Tests use real PostgreSQL and cover: an older lifetime count, future data, a later backdated import (through the real import path), original-report replay and recomputation, an incompatible source, approximate values, no publication time, insufficient and small cohorts, the 100/30/10 bounds, a corrected import, and counts above 2^53.
+  - Known v1 limit: deletion, merge and a replaced publication time are current state, so a recomputation after them can differ. Saved reports keep their facts.
+  Evidence: `docs/evidence/p05.md`.
 
 ### P05.S02 — Comparative and aggregate results
 

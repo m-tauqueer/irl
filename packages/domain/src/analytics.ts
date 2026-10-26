@@ -92,77 +92,253 @@ export function ageToleranceMs(ageMs: number): number {
   return Math.max(5 * 60 * 1000, Math.min(2 * HOUR_MS, 0.1 * ageMs));
 }
 
-export interface CohortCandidate {
+/** Versioned cohort defaults (METRICS.md section 7). Changing any value requires a new version. */
+export const COHORT_VERSION = "cohort-v1";
+export const COHORT_DEFAULTS = {
+  version: COHORT_VERSION,
+  lookbackPosts: COHORT_LOOKBACK,
+  samplePosts: COHORT_LIMIT,
+  minimumPosts: MIN_COHORT,
+  ageTolerance: "max(5 minutes, min(2 hours, 0.10 * age))",
+  velocityDurationTolerance: 0.2,
+  interpolation: false,
+} as const;
+
+export type CohortExclusion = "NO_OBSERVATION_AT_AGE" | "INCOMPATIBLE_SOURCE" | "COUNTER_DECREASE" | "INTERVAL_MISMATCH";
+export type CohortStatus = "AVAILABLE" | "BASELINE_INSUFFICIENT" | "UNAVAILABLE";
+
+/** One post and its stored observations of one metric. Points carry their own trust/source segment. */
+export interface CohortPost {
   id: string;
-  accountId: string;
-  platform: string;
-  kind: string;
-  metric: string;
-  trust: "API_VERIFIED" | "SELF_REPORTED";
   publishedAt: Date;
   points: CountPoint[];
 }
 
-function nearestAtAge(points: CountPoint[], publishedAt: Date, ageMs: number, knowledgeCutoffAt: Date): CountPoint | undefined {
+export interface CohortReference {
+  postId: string;
+  startSnapshotId: string | null;
+  snapshotId: string;
+  /** Decimal string for counts; a rounded rate per hour for velocity. */
+  value: string | number;
+  ageDifferenceMs: number;
+}
+
+export interface SameAgeCohort {
+  version: typeof COHORT_VERSION;
+  kind: "count" | "velocity";
+  status: CohortStatus;
+  reason: string | null;
+  current: { startSnapshotId: string | null; snapshotId: string; value: string | number; ageMs: number; intervalMs: number | null; segment: string } | null;
+  toleranceMs: number | null;
+  /** Velocity only: tolerance at the interval start age (toleranceMs is at the end age). */
+  startToleranceMs: number | null;
+  candidateCount: number;
+  examined: number;
+  excluded: Record<CohortExclusion, number>;
+  references: CohortReference[];
+}
+
+/**
+ * Compatibility segment for cohorts. CountPoint.sourceVersion is "<source_version>:<metric_schema_version>".
+ * Official observations are segmented by adapter source version and metric schema. Self-reported manual
+ * entries, CSV imports and their corrections are one explicitly mapped segment per metric schema, so a
+ * correction (always written as manual) stays comparable with the imported value it replaces.
+ */
+export function sourceSegment(point: CountPoint): string {
+  const version = point.sourceVersion ?? "";
+  if (point.trust === "SELF_REPORTED") return `SELF_REPORTED|self-reported:${version.includes(":") ? version.slice(version.indexOf(":") + 1) : version}`;
+  return `${point.trust}|${version}`;
+}
+
+function exactBig(point: CountPoint): bigint {
+  return point.exactValue != null ? BigInt(point.exactValue) : BigInt(point.value!);
+}
+
+function exactText(point: CountPoint): string {
+  return point.exactValue ?? String(point.value);
+}
+
+/** Nearest compatible point to the target age within tolerance; ties go to the earlier observation. No interpolation; negative ages are never used. */
+function nearestAtAge(points: CountPoint[], publishedAt: Date, ageMs: number): CountPoint | undefined {
   const target = publishedAt.getTime() + ageMs;
   const tolerance = ageToleranceMs(ageMs);
-  return visiblePoints(points, new Date(target + tolerance), knowledgeCutoffAt)
-    .filter((point) => Math.abs(point.observedAt.getTime() - target) <= tolerance)
-    .sort((left, right) => Math.abs(left.observedAt.getTime() - target) - Math.abs(right.observedAt.getTime() - target) || left.observedAt.getTime() - right.observedAt.getTime())[0];
+  return points
+    .filter((point) => point.observedAt.getTime() >= publishedAt.getTime() && Math.abs(point.observedAt.getTime() - target) <= tolerance)
+    .sort((left, right) => Math.abs(left.observedAt.getTime() - target) - Math.abs(right.observedAt.getTime() - target)
+      || left.observedAt.getTime() - right.observedAt.getTime()
+      || right.collectedAt.getTime() - left.collectedAt.getTime()
+      || left.id.localeCompare(right.id))[0];
 }
 
-function decreased(points: CountPoint[], chosen: CountPoint, knowledgeCutoffAt: Date): boolean {
-  const prior = visiblePoints(points, chosen.observedAt, knowledgeCutoffAt).filter((point) => point.observedAt.getTime() < chosen.observedAt.getTime());
-  const previous = prior.at(-1);
-  return previous?.value != null && chosen.value != null && chosen.value < previous.value;
+/** True when the chosen observation is below any earlier compatible observation (a flagged counter decrease or correction). */
+function isDecreasePoint(points: CountPoint[], chosen: CountPoint): boolean {
+  const value = exactBig(chosen);
+  return points.some((point) => point.observedAt.getTime() < chosen.observedAt.getTime() && exactBig(point) > value);
 }
 
-function compatibleReferences(current: CohortCandidate, references: CohortCandidate[]): CohortCandidate[] {
+/** True when any observation in (start, end] is below an observation earlier than it in [start, end]; such an interval is not positive growth. */
+function intervalHasDecrease(points: CountPoint[], start: CountPoint, end: CountPoint): boolean {
+  const window = points.filter((point) => point.observedAt.getTime() >= start.observedAt.getTime() && point.observedAt.getTime() <= end.observedAt.getTime());
+  if (exactBig(end) < exactBig(start)) return true;
+  return window.some((later) => window.some((earlier) => earlier.observedAt.getTime() < later.observedAt.getTime() && exactBig(earlier) > exactBig(later)));
+}
+
+/** The latest point; at an equal observation time the later-learned one, then the id, so the choice never depends on trust order. */
+function latestPoint(points: CountPoint[]): CountPoint | undefined {
+  return [...points].sort((left, right) => right.observedAt.getTime() - left.observedAt.getTime() || right.collectedAt.getTime() - left.collectedAt.getTime() || right.id.localeCompare(left.id))[0];
+}
+
+function emptyExclusions(): Record<CohortExclusion, number> {
+  return { NO_OBSERVATION_AT_AGE: 0, INCOMPATIBLE_SOURCE: 0, COUNTER_DECREASE: 0, INTERVAL_MISMATCH: 0 };
+}
+
+function earlierCandidates(current: CohortPost, references: CohortPost[]): CohortPost[] {
   return references
-    .filter((post) => post.id !== current.id && post.accountId === current.accountId && post.platform === current.platform && post.kind === current.kind && post.metric === current.metric && post.trust === current.trust && post.publishedAt < current.publishedAt)
-    .sort((left, right) => right.publishedAt.getTime() - left.publishedAt.getTime())
+    .filter((post) => post.id !== current.id && post.publishedAt.getTime() < current.publishedAt.getTime())
+    .sort((left, right) => right.publishedAt.getTime() - left.publishedAt.getTime() || right.id.localeCompare(left.id))
     .slice(0, COHORT_LOOKBACK);
 }
 
-export function selectCohort(current: CohortCandidate, references: CohortCandidate[], asOf: Date, knowledgeCutoffAt: Date): { status: FactStatus; sample: number[]; candidateCount: number; excluded: number; referenceAgeMs: number } {
-  const ageMs = asOf.getTime() - current.publishedAt.getTime();
-  const earlier = compatibleReferences(current, references);
-  const sample: number[] = [];
-  let excluded = 0;
-  for (const post of earlier) {
-    if (sample.length >= COHORT_LIMIT) break;
-    const chosen = nearestAtAge(post.points, post.publishedAt, ageMs, knowledgeCutoffAt);
-    if (!chosen || chosen.value === null || decreased(post.points, chosen, knowledgeCutoffAt)) excluded += 1;
-    else sample.push(chosen.value);
-  }
-  return { status: sample.length < MIN_COHORT ? "BASELINE_INSUFFICIENT" : "AVAILABLE", sample, candidateCount: earlier.length, excluded, referenceAgeMs: ageMs };
+function unavailable(kind: "count" | "velocity", reason: string, candidateCount = 0): SameAgeCohort {
+  return { version: COHORT_VERSION, kind, status: "UNAVAILABLE", reason, current: null, toleranceMs: null, startToleranceMs: null, candidateCount, examined: 0, excluded: emptyExclusions(), references: [] };
 }
 
-export function selectVelocityCohort(current: CohortCandidate, references: CohortCandidate[], asOf: Date, knowledgeCutoffAt: Date): { status: FactStatus; sample: number[]; excluded: number } {
-  const currentPoints = visiblePoints(current.points, asOf, knowledgeCutoffAt);
-  const currentRate = netVelocity(currentPoints);
-  if (currentRate.status !== "AVAILABLE" || currentRate.startId === null || currentRate.endId === null) return { status: "UNAVAILABLE", sample: [], excluded: 0 };
-  const start = currentPoints.find((point) => point.id === currentRate.startId);
-  const end = currentPoints.find((point) => point.id === currentRate.endId);
-  if (!start || !end) return { status: "UNAVAILABLE", sample: [], excluded: 0 };
-  const startAge = start.observedAt.getTime() - current.publishedAt.getTime();
-  const endAge = end.observedAt.getTime() - current.publishedAt.getTime();
+/**
+ * Same-age cumulative-count cohort (METRICS.md section 7). The caller supplies references that
+ * already share the current post's scope, account, platform and post kind. Every point must be
+ * visible at asOf (observedAt) and knowledgeCutoffAt (collectedAt); this function enforces it again.
+ */
+export function selectSameAgeCohort(input: { current: CohortPost; references: CohortPost[]; asOf: Date; knowledgeCutoffAt: Date }): SameAgeCohort {
+  const currentPoints = visiblePoints(input.current.points, input.asOf, input.knowledgeCutoffAt);
+  const latest = latestPoint(currentPoints);
+  if (!latest) return unavailable("count", "NO_EXACT_CURRENT_OBSERVATION");
+  // METRICS section 7: the comparison is as of the target observation, so references observed after it are not used.
+  const targetAt = latest.observedAt;
+  const ageMs = latest.observedAt.getTime() - input.current.publishedAt.getTime();
+  if (ageMs < 0) return unavailable("count", "NEGATIVE_AGE");
+  const segment = sourceSegment(latest);
+  const candidates = earlierCandidates(input.current, input.references);
+  const excluded = emptyExclusions();
+  const references: CohortReference[] = [];
+  let examined = 0;
+  for (const post of candidates) {
+    if (references.length >= COHORT_LIMIT) break;
+    examined += 1;
+    const visible = visiblePoints(post.points, targetAt, input.knowledgeCutoffAt);
+    const compatible = visible.filter((point) => sourceSegment(point) === segment);
+    const chosen = nearestAtAge(compatible, post.publishedAt, ageMs);
+    if (!chosen) {
+      excluded[nearestAtAge(visible, post.publishedAt, ageMs) ? "INCOMPATIBLE_SOURCE" : "NO_OBSERVATION_AT_AGE"] += 1;
+      continue;
+    }
+    if (isDecreasePoint(compatible, chosen)) {
+      excluded.COUNTER_DECREASE += 1;
+      continue;
+    }
+    references.push({ postId: post.id, startSnapshotId: null, snapshotId: chosen.id, value: exactText(chosen), ageDifferenceMs: chosen.observedAt.getTime() - post.publishedAt.getTime() - ageMs });
+  }
+  return {
+    version: COHORT_VERSION,
+    kind: "count",
+    status: references.length < MIN_COHORT ? "BASELINE_INSUFFICIENT" : "AVAILABLE",
+    reason: references.length < MIN_COHORT ? "FEWER_THAN_MINIMUM_REFERENCES" : null,
+    current: { startSnapshotId: null, snapshotId: latest.id, value: exactText(latest), ageMs, intervalMs: null, segment },
+    toleranceMs: ageToleranceMs(ageMs),
+    startToleranceMs: null,
+    candidateCount: candidates.length,
+    examined,
+    excluded,
+    references,
+  };
+}
+
+/** Same-age matched-interval velocity cohort: both endpoint ages within tolerance, duration within 20%. */
+export function selectSameAgeVelocityCohort(input: { current: CohortPost; references: CohortPost[]; asOf: Date; knowledgeCutoffAt: Date }): SameAgeCohort {
+  const currentPoints = visiblePoints(input.current.points, input.asOf, input.knowledgeCutoffAt);
+  const rate = netVelocity(currentPoints);
+  if (rate.status === "COUNTER_DECREASE") return unavailable("velocity", "CURRENT_COUNTER_DECREASE");
+  if (rate.status !== "AVAILABLE" || rate.startId === null || rate.endId === null || rate.value === null) return unavailable("velocity", "NO_CURRENT_INTERVAL");
+  const start = currentPoints.find((point) => point.id === rate.startId)!;
+  const end = currentPoints.find((point) => point.id === rate.endId)!;
+  const startAge = start.observedAt.getTime() - input.current.publishedAt.getTime();
+  const endAge = end.observedAt.getTime() - input.current.publishedAt.getTime();
+  if (startAge < 0) return unavailable("velocity", "NEGATIVE_AGE");
   const duration = end.observedAt.getTime() - start.observedAt.getTime();
-  const sample: number[] = [];
-  let excluded = 0;
-  for (const post of compatibleReferences(current, references)) {
-    if (sample.length >= COHORT_LIMIT) break;
-    const first = nearestAtAge(post.points, post.publishedAt, startAge, knowledgeCutoffAt);
-    const second = nearestAtAge(post.points, post.publishedAt, endAge, knowledgeCutoffAt);
-    if (!first || !second || first.value === null || second.value === null || second.observedAt <= first.observedAt) {
-      excluded += 1;
+  const segment = sourceSegment(end);
+  const candidates = earlierCandidates(input.current, input.references);
+  const excluded = emptyExclusions();
+  const references: CohortReference[] = [];
+  let examined = 0;
+  for (const post of candidates) {
+    if (references.length >= COHORT_LIMIT) break;
+    examined += 1;
+    const visible = visiblePoints(post.points, end.observedAt, input.knowledgeCutoffAt);
+    const compatible = visible.filter((point) => sourceSegment(point) === segment);
+    const first = nearestAtAge(compatible, post.publishedAt, startAge);
+    const second = nearestAtAge(compatible, post.publishedAt, endAge);
+    if (!first || !second) {
+      const anyFirst = nearestAtAge(visible, post.publishedAt, startAge);
+      const anySecond = nearestAtAge(visible, post.publishedAt, endAge);
+      excluded[anyFirst && anySecond ? "INCOMPATIBLE_SOURCE" : "NO_OBSERVATION_AT_AGE"] += 1;
       continue;
     }
     const historical = second.observedAt.getTime() - first.observedAt.getTime();
-    if (Math.abs(historical - duration) / duration > 0.2 || second.value < first.value) excluded += 1;
-    else sample.push((second.value - first.value) / (historical / HOUR_MS));
+    if (historical <= 0 || Math.abs(historical - duration) / duration > COHORT_DEFAULTS.velocityDurationTolerance) {
+      excluded.INTERVAL_MISMATCH += 1;
+      continue;
+    }
+    if (intervalHasDecrease(compatible, first, second)) {
+      excluded.COUNTER_DECREASE += 1;
+      continue;
+    }
+    const delta = exactBig(second) - exactBig(first);
+    references.push({ postId: post.id, startSnapshotId: first.id, snapshotId: second.id, value: roundFact(Number(delta) / (historical / HOUR_MS)), ageDifferenceMs: second.observedAt.getTime() - post.publishedAt.getTime() - endAge });
   }
-  return { status: sample.length < MIN_COHORT ? "BASELINE_INSUFFICIENT" : "AVAILABLE", sample, excluded };
+  return {
+    version: COHORT_VERSION,
+    kind: "velocity",
+    status: references.length < MIN_COHORT ? "BASELINE_INSUFFICIENT" : "AVAILABLE",
+    reason: references.length < MIN_COHORT ? "FEWER_THAN_MINIMUM_REFERENCES" : null,
+    current: { startSnapshotId: start.id, snapshotId: end.id, value: rate.value, ageMs: endAge, intervalMs: duration, segment },
+    toleranceMs: ageToleranceMs(endAge),
+    startToleranceMs: ageToleranceMs(startAge),
+    candidateCount: candidates.length,
+    examined,
+    excluded,
+    references,
+  };
+}
+
+export interface CountComparison {
+  status: "AVAILABLE" | "BASELINE_INSUFFICIENT" | "BASELINE_ZERO";
+  cohortSize: number;
+  baseline: string | null;
+  multiplier: number | null;
+  changePercent: number | null;
+  percentile: number | null;
+}
+
+/** Median, relative change and midrank percentile on exact integer counts (decimal strings), without float rounding of the counts. */
+export function compareCountWithCohort(current: string, sample: string[]): CountComparison {
+  if (sample.length < MIN_COHORT) return { status: "BASELINE_INSUFFICIENT", cohortSize: sample.length, baseline: null, multiplier: null, changePercent: null, percentile: null };
+  const value = BigInt(current);
+  const sorted = sample.map((item) => BigInt(item)).sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+  const mid = Math.floor(sorted.length / 2);
+  // The median is twiceMedian / 2, kept exact (counts are integers, so the median ends in .0 or .5).
+  const twiceMedian = sorted.length % 2 === 1 ? 2n * sorted[mid]! : sorted[mid - 1]! + sorted[mid]!;
+  const baseline = twiceMedian % 2n === 0n ? (twiceMedian / 2n).toString() : `${twiceMedian / 2n}.5`;
+  const less = sorted.filter((item) => item < value).length;
+  const equal = sorted.filter((item) => item === value).length;
+  const percentile = roundFact(100 * (less + 0.5 * equal) / sorted.length);
+  if (twiceMedian === 0n) return { status: "BASELINE_ZERO", cohortSize: sorted.length, baseline: "0", multiplier: null, changePercent: null, percentile };
+  return {
+    status: "AVAILABLE",
+    cohortSize: sorted.length,
+    baseline,
+    multiplier: roundFact(Number(2n * value) / Number(twiceMedian)),
+    changePercent: roundFact(100 * Number(2n * value - twiceMedian) / Number(twiceMedian)),
+    percentile,
+  };
 }
 
 export function compareWithCohort(current: number, sample: number[]): { status: FactStatus; cohortSize: number; baseline: number | null; multiplier: number | null; changePercent: number | null; percentile: number | null } {
@@ -215,3 +391,26 @@ export function postFacts(input: { points: CountPoint[]; asOf: Date; knowledgeCu
     engagementRate: engagementRate(coreEngagement(input.engagement).value, input.impressions, "impressions"),
   };
 }
+
+/** Versioned formula metadata returned with every analytics response so a reader can see how each number was made. */
+export const ANALYTICS_FORMULAS = {
+  schemaVersion: ANALYTICS_SCHEMA,
+  algorithmVersion: ANALYTICS_ALGORITHM,
+  cohortVersion: COHORT_VERSION,
+  reference: "docs/METRICS.md",
+  definitions: {
+    value: "Latest exact stored lifetime count observed at or before asOf and learned at or before knowledgeCutoffAt. Missing is not zero.",
+    velocityPerHour: "(value(t2) - value(t1)) / elapsed hours between the latest exact observation and the latest earlier observation from the same trust and source version. One observation has no velocity.",
+    accelerationPerHourSquared: "(velocity2 - velocity1) / (midpoint2 - midpoint1) over three compatible exact observations; unavailable across a counter decrease. An interval estimate, not an instantaneous derivative.",
+    coreEngagements: "X: likes + replies + reposts, every component exact at the same observation. A missing component makes the total unavailable.",
+    engagementRate: "core engagements / impressions at the same observation. Unavailable when impressions is missing or 0. Not a unique-user percentage and not clamped to 100%.",
+    cohort: "Up to 30 of the 100 most recent earlier posts from the same account and post kind (unclassified posts form one kind); each reference uses its exact observation nearest the current post age within max(5 min, min(2 h, 10% of age)), ties to the earlier one, no interpolation, never before publication, and never observed after the current observation or learned after the knowledge cutoff. Sources must match: official observations by adapter source version and metric schema; self-reported manual entries, imports and their corrections by metric schema. A chosen value below an earlier observation of that post is a counter decrease and is excluded. Fewer than 10 references returns BASELINE_INSUFFICIENT.",
+    velocityCohort: "Both interval endpoint ages matched with the same tolerance; the historical interval may differ from the current one by at most 20%; intervals containing a counter decrease are excluded.",
+    comparison: "baseline = median; relative multiplier = current / baseline; change = 100 * (current - baseline) / baseline; percentile = 100 * (less + 0.5 * equal) / n. A zero baseline returns BASELINE_ZERO.",
+    lifetimeTotals: "Sum over posts published in the window of each post's value at its latest observation at or before the window end, once per post. A post whose latest observation has no exact value is counted as missing with its reason, never as zero. These are lifetime totals, not activity received in the window.",
+    windowChange: "Per post: the value at its latest observation at or before the window end minus the value at its latest observation at or before the window start, both exact and from the same source segment. Posts without a start observation are excluded, not treated as zero.",
+    weightedEngagementRate: "Sum of core engagements / sum of impressions over posts whose latest observation has likes, replies, reposts and impressions exact and impressions above 0; other posts are excluded and counted.",
+    followerChange: "followers(t2) - followers(t1) between the first and last exact observations from one source in the window. Net change only; it does not attribute follows to any post.",
+  },
+  notCalculated: ["score", "projection", "followerConversion", "uniqueReach"],
+} as const;
