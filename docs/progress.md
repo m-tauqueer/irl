@@ -52,7 +52,9 @@ The table below preserves historical implementation evidence. Where it previousl
 | P04 | ACCEPTED (decision 0017, local/manual pilot) | 2026-12-21: S01, S03 and S04.T01–T03 are DONE. S02.T01, S02.T03 and S04.T04 are BLOCKED on P00.S02.T02. Owner checks: browser review of the import and accounts screens, the X credential and allowance, and recording an operator allowance. |
 | P05.S01.T01–T02 | DONE | Hand-calculated velocity and acceleration evidence. Evidence: `docs/evidence/p05.md`. |
 | P05.S01.T03 | DONE | 2026-12-21: database-backed same-age cohorts (`cohort-v1`) pin the target observation and the knowledge cutoff. A later backdated import stays out of the original report and its recomputation. Statistics are exact for large counts. 136/136 tests. Evidence: `docs/evidence/p05.md`. |
-| P05.S02–S03 | IN_PROGRESS | Overview, audience, endpoints and the reference dataset are open. Evidence: `docs/evidence/p05.md`. |
+| P05.S02.T01, T03 | DONE | Comparison calculators and versioned saved reports. Evidence: `docs/evidence/p05.md`. |
+| P05.S02.T02 | DONE | 2026-12-21: a scoped overview gives lifetime totals, weighted rate and window change for every metric, plus observational follower change. There is no double counting, missing is not zero, and corrections and the cutoff are respected. Exact sums are kept as strings. Health separates automatic collection from manual entry. 139/139 tests. Evidence: `docs/evidence/p05.md`. |
+| P05.S03 | IN_PROGRESS | Bounded endpoints, plans and the reference dataset are open. Evidence: `docs/evidence/p05.md`. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
 | P01.S03.T04 | DONE | 2026-12-21. Next.js 16.4.6, NestJS 12.7.3, Prisma 7.10.1 and same-major overrides. `pnpm audit` clean; 102/102 tests. Evidence: `docs/evidence/p01-s03-t04.md`. |
 

@@ -408,9 +408,9 @@ export const ANALYTICS_FORMULAS = {
     velocityCohort: "Both interval endpoint ages matched with the same tolerance; the historical interval may differ from the current one by at most 20%; intervals containing a counter decrease are excluded.",
     comparison: "baseline = median; relative multiplier = current / baseline; change = 100 * (current - baseline) / baseline; percentile = 100 * (less + 0.5 * equal) / n. A zero baseline returns BASELINE_ZERO.",
     lifetimeTotals: "Sum over posts published in the window of each post's value at its latest observation at or before the window end, once per post. A post whose latest observation has no exact value is counted as missing with its reason, never as zero. These are lifetime totals, not activity received in the window.",
-    windowChange: "Per post: the value at its latest observation at or before the window end minus the value at its latest observation at or before the window start, both exact and from the same source segment. Posts without a start observation are excluded, not treated as zero.",
+    windowChange: "Per post: the value at its latest observation at or before the window end minus the value at its latest observation at or before the window start, both exact and from the same source segment (the cohort rule: official by source and schema version, self-reported by schema version). Posts without a start observation are excluded, not treated as zero.",
     weightedEngagementRate: "Sum of core engagements / sum of impressions over posts whose latest observation has likes, replies, reposts and impressions exact and impressions above 0; other posts are excluded and counted.",
-    followerChange: "followers(t2) - followers(t1) between the first and last exact observations from one source in the window. Net change only; it does not attribute follows to any post.",
+    followerChange: "followers(t2) - followers(t1): t2 is the last exact observation in the window, t1 the first exact observation in the window from the same source segment. Same-instant duplicates count once. Growth percent needs a positive start. Net change only; it does not attribute follows to any post.",
   },
   notCalculated: ["score", "projection", "followerConversion", "uniqueReach"],
 } as const;

@@ -490,10 +490,20 @@ Status: partial fixture implementation, corrected during the 2026-10-09 review. 
 - Accept: report eligible sample count, tie/zero-baseline handling, reference age and formula version; below the required minimum, return building-baseline rather than a number.
 - Validate: sorted/tied cohort, zero median, min-sample boundary and held-out current post. Artifacts: comparison calculators and explainability records.
 
-**P05.S02.T02 — Implement scoped overview and follower aggregates [IN_PROGRESS]**
+**P05.S02.T02 — Implement scoped overview and follower aggregates [DONE]**
 - Dependencies: P05.S02.T01.
 - Accept: aggregate bounded windows without double-counting snapshots/posts; follower change is observational and missing values are not zeros or causal conversion.
 - Validate: irregular account snapshots, duplicate runs, partial metric coverage and two-scope fixtures. Artifacts: overview/audience aggregation modules and tests.
+- Result (2026-12-21): `scopeOverview` and `audienceChange` (`packages/identity/src/overview.ts`) replace the likes-only total.
+  - **Lifetime totals.** Covers every post metric for posts published in the window. Each post counts once, at its latest effective observation at or before the window end that was learned by the cutoff. Sums are exact decimal strings. Missing values are counted per reason, not as zero.
+  - **Weighted engagement rate.** A ratio of sums, with excluded posts counted per reason.
+  - **Window change.** Needs a compatible start observation; posts without one are excluded with a reason.
+  - **Follower change.** Measured from the first to the last exact observation from one source in the window. Duplicates at the same instant count once. Growth percent needs a positive start. There is no post attribution.
+  - **Bounds and consistency.** The range is limited to 366 days and the overview to 5,000 posts. Responses are read with repeatable-read consistency.
+  - **Replay.** Accounts created after the cutoff are left out of a replay.
+  - **Account health.** `lastCollectedAt` now counts automatic collection only; a separate `lastManualEntryAt` covers manual entry and imports.
+  - **Tests (real PostgreSQL).** Irregular follower snapshots, duplicate runs, partial coverage, approximate values and exact zeros, a correction chain, a corrected imported start, starts and ends learned later, a source change, a counter decrease, counts above 2^53, two scopes, a forged account, range and post bounds, and keyset pages.
+  Evidence: `docs/evidence/p05.md`.
 
 **P05.S02.T03 — Version analyses and recomputation [DONE]**
 - Dependencies: P05.S02.T02.

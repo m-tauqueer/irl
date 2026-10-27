@@ -3,20 +3,13 @@ import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import {
   ANALYTICS_ALGORITHM, ANALYTICS_FORMULAS, ANALYTICS_SCHEMA, COHORT_DEFAULTS, COHORT_LOOKBACK, COHORT_VERSION, acceleration, compareCountWithCohort, compareWithCohort, coreEngagement,
-  followerChange, netVelocity, portfolioSum, postFacts, roundFact, selectSameAgeCohort, selectSameAgeVelocityCohort, visiblePoints,
+  netVelocity, postFacts, roundFact, selectSameAgeCohort, selectSameAgeVelocityCohort, visiblePoints,
   type CohortPost, type CountPoint, type SameAgeCohort,
 } from "@ca/domain";
 import { POST_METRICS, cohortCandidates, effectiveRows, exactMetric, metricPoints, metricReason, referenceSnapshots, scopedPost, snapshotsFor, type PostMetric, type ScopedPost, type SnapshotRow } from "./analytics-points.js";
 import { withTransaction } from "@ca/database";
 import { authorize } from "./access.js";
-
-const MAX_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
-
-export function assertAnalyticsRange(from: Date, to: Date): void {
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to.getTime() < from.getTime() || to.getTime() - from.getTime() > MAX_RANGE_MS) {
-    throw new ContractError("VALIDATION_ERROR");
-  }
-}
+import { consistentRead } from "./overview.js";
 
 function numberOrNull(value: string | null): number | null {
   return value === null ? null : Number(value);
@@ -196,6 +189,7 @@ export async function loadPostAnalytics(
   input: { actorUserId: string; scopeId: string; postId: string; asOf: Date; knowledgeCutoffAt: Date },
 ) {
   return withTransaction(pool, async (client) => {
+    await consistentRead(client);
     await authorize(client, input.actorUserId, input.scopeId, "read");
     const loaded = await postRows(client, input.scopeId, input.postId);
     const evidence = await loadPostEvidence(client, input.scopeId, input.postId, input.asOf, input.knowledgeCutoffAt);
@@ -269,6 +263,7 @@ export async function loadPostCohort(
   input: { actorUserId: string; scopeId: string; postId: string; metric: PostMetric; asOf: Date; knowledgeCutoffAt: Date },
 ) {
   return withTransaction(pool, async (client) => {
+    await consistentRead(client);
     await authorize(client, input.actorUserId, input.scopeId, "read");
     const evidence = await loadPostEvidence(client, input.scopeId, input.postId, input.asOf, input.knowledgeCutoffAt);
     const cohorts = cohortsFor(evidence, input.metric, input.asOf, input.knowledgeCutoffAt);
@@ -324,57 +319,5 @@ export async function readAnalysisReport(pool: pg.Pool, input: { actorUserId: st
     );
     if (!row.rows[0]) throw new ContractError("NOT_FOUND");
     return row.rows[0].validated_output;
-  });
-}
-
-export async function audienceChange(
-  pool: pg.Pool,
-  input: { actorUserId: string; scopeId: string; accountId: string; from: Date; to: Date },
-) {
-  assertAnalyticsRange(input.from, input.to);
-  return withTransaction(pool, async (client) => {
-    await authorize(client, input.actorUserId, input.scopeId, "read");
-    const account = await client.query("SELECT 1 FROM scope_accounts WHERE id = $1 AND scope_id = $2", [input.accountId, input.scopeId]);
-    if (account.rowCount !== 1) throw new ContractError("NOT_FOUND");
-    const rows = await client.query<{ observed_at: Date; followers: string | null }>(
-      `SELECT DISTINCT ON (observed_at) observed_at, followers::text FROM account_snapshots
-       WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND quality = 'EXACT'
-       ORDER BY observed_at, collected_at DESC`,
-      [input.accountId, input.scopeId, input.from, input.to],
-    );
-    const first = rows.rows[0];
-    const last = rows.rows.at(-1);
-    const startValue = first?.followers == null ? null : Number(first.followers);
-    const endValue = last && first && last !== first && last.followers != null ? Number(last.followers) : null;
-    const elapsed = first && last ? (last.observed_at.getTime() - first.observed_at.getTime()) / 3600000 : 0;
-    const change = followerChange(startValue, endValue, elapsed);
-    if (first?.followers != null && last?.followers != null && elapsed > 0) {
-      const net = BigInt(last.followers) - BigInt(first.followers);
-      return { ...change, net: Number.isSafeInteger(Number(net)) ? Number(net) : net.toString(), velocity: Math.round(Number(net) / elapsed * 10000) / 10000, conversion: null, points: rows.rows.length };
-    }
-    return { ...change, conversion: null, points: rows.rows.length };
-  });
-}
-
-export async function overviewTotals(
-  pool: pg.Pool,
-  input: { actorUserId: string; scopeId: string; from: Date; to: Date },
-) {
-  assertAnalyticsRange(input.from, input.to);
-  return withTransaction(pool, async (client) => {
-    await authorize(client, input.actorUserId, input.scopeId, "read");
-    const rows = await client.query<{ id: string; likes: string | null }>(
-      `SELECT DISTINCT ON (posts.id) posts.id, post_snapshots.likes::text
-       FROM posts JOIN post_snapshots ON post_snapshots.post_id = posts.id AND post_snapshots.scope_id = posts.scope_id
-       WHERE posts.scope_id = $1 AND post_snapshots.observed_at >= $2 AND post_snapshots.observed_at <= $3 AND COALESCE(post_snapshots.metric_metadata -> 'likes' ->> 'quality', post_snapshots.quality::text) = 'EXACT'
-         AND posts.deletion_state = 'ACTIVE'
-         AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = post_snapshots.id AND correction.observed_at <= $3 AND correction.collected_at <= clock_timestamp())
-       ORDER BY posts.id, post_snapshots.observed_at DESC, post_snapshots.collected_at DESC, post_snapshots.id`,
-      [input.scopeId, input.from, input.to],
-    );
-    const totals = portfolioSum(rows.rows.map((row) => ({ id: row.id, latest: row.likes === null ? null : Number(row.likes), numerator: null, denominator: null })));
-    const values = rows.rows.filter((row) => row.likes !== null);
-    const total = values.reduce((sum, row) => sum + BigInt(row.likes!), 0n);
-    return { ...totals, lifetimeSum: values.length === 0 ? null : Number.isSafeInteger(Number(total)) ? Number(total) : total.toString() };
   });
 }

@@ -34,7 +34,10 @@ export interface AccountHealth {
   credentialHealth: "NONE" | "USABLE" | "REVOKED" | "REAUTH";
   capabilityVersion: string | null;
   allowedActions: string[];
+  /** Last successful automatic collection (any run that is not manual entry, import, correction or reviewed stub import). */
   lastCollectedAt: string | null;
+  /** Last manual entry, import, correction or reviewed stub import. */
+  lastManualEntryAt: string | null;
 }
 
 // Wrong key, tampering, a ciphertext moved from another row/field/version, or a retired key all fail closed.
@@ -270,12 +273,15 @@ export async function listAccountHealth(pool: pg.Pool, input: { actorUserId: str
     const rows = await client.query<{
       id: string; platform: string; display_handle: string | null; display_name: string | null;
       identity_status: string; connection_status: string; capability_version: string | null;
-      revoked_at: Date | null; credential_id: string | null; last_collected_at: Date | null;
+      revoked_at: Date | null; credential_id: string | null; last_collected_at: Date | null; last_manual_entry_at: Date | null;
     }>(
       `SELECT scope_accounts.id, scope_accounts.platform, scope_accounts.display_handle, scope_accounts.display_name,
               scope_accounts.identity_status, scope_accounts.connection_status, bindings.capability_version,
               credentials.revoked_at, credentials.id AS credential_id,
-              (SELECT max(finished_at) FROM collection_runs WHERE collection_runs.account_id = scope_accounts.id AND collection_runs.state = 'SUCCEEDED') AS last_collected_at
+              (SELECT max(finished_at) FROM collection_runs WHERE collection_runs.account_id = scope_accounts.id AND collection_runs.scope_id = scope_accounts.scope_id AND collection_runs.state = 'SUCCEEDED'
+                 AND collection_runs.trigger NOT IN ('MANUAL', 'IMPORT', 'CORRECTION', 'REVIEW_IMPORT')) AS last_collected_at,
+              (SELECT max(finished_at) FROM collection_runs WHERE collection_runs.account_id = scope_accounts.id AND collection_runs.scope_id = scope_accounts.scope_id AND collection_runs.state = 'SUCCEEDED'
+                 AND collection_runs.trigger IN ('MANUAL', 'IMPORT', 'CORRECTION', 'REVIEW_IMPORT')) AS last_manual_entry_at
        FROM scope_accounts
        LEFT JOIN LATERAL (SELECT * FROM collector_bindings WHERE account_id = scope_accounts.id AND scope_id = scope_accounts.scope_id AND superseded_at IS NULL
          ORDER BY (source_kind = 'OFFICIAL_API') DESC, created_at DESC, id LIMIT 1) AS bindings ON true
@@ -291,7 +297,7 @@ export async function listAccountHealth(pool: pg.Pool, input: { actorUserId: str
 function healthFrom(row: {
   id: string; platform: string; display_handle: string | null; display_name: string | null;
   identity_status: string; connection_status: string; capability_version: string | null;
-  revoked_at: Date | null; credential_id: string | null; last_collected_at: Date | null;
+  revoked_at: Date | null; credential_id: string | null; last_collected_at: Date | null; last_manual_entry_at: Date | null;
 }, role: ActorAccess["role"]): AccountHealth {
   const credentialHealth = row.connection_status === "REAUTH_REQUIRED"
     ? "REAUTH"
@@ -312,6 +318,7 @@ function healthFrom(row: {
     capabilityVersion: row.capability_version,
     allowedActions: actionsFor(role),
     lastCollectedAt: row.last_collected_at ? row.last_collected_at.toISOString() : null,
+    lastManualEntryAt: row.last_manual_entry_at ? row.last_manual_entry_at.toISOString() : null,
   };
 }
 

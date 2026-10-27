@@ -1,0 +1,421 @@
+import type pg from "pg";
+import { ContractError, decodeCursor, encodeCursor, parsePageRequest, SchemaError } from "@ca/contracts";
+import { ANALYTICS_ALGORITHM, ANALYTICS_FORMULAS, ANALYTICS_SCHEMA, roundFact } from "@ca/domain";
+import { withTransaction } from "@ca/database";
+import { authorize } from "./access.js";
+import { POST_METRICS, SNAPSHOT_COLUMNS, exactMetric, metricReason, type PostMetric, type SnapshotRow } from "./analytics-points.js";
+
+export const MAX_ANALYTICS_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
+/** Bound on posts aggregated by one overview request; a larger selection must use a narrower range or one account. */
+export const MAX_OVERVIEW_POSTS = 5000;
+
+export function assertAnalyticsRange(from: Date, to: Date): void {
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to.getTime() < from.getTime() || to.getTime() - from.getTime() > MAX_ANALYTICS_RANGE_MS) {
+    throw new ContractError("VALIDATION_ERROR");
+  }
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Every section of one response reads the same database snapshot (must be the first statement). */
+export async function consistentRead(client: pg.PoolClient): Promise<void> {
+  await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+}
+
+function decodeKeyset(cursor: string): { at: Date; id: string } {
+  const decoded = decodeCursor(cursor);
+  const at = new Date(decoded.sort);
+  if (Number.isNaN(at.getTime()) || !UUID.test(decoded.id)) throw new SchemaError();
+  return { at, id: decoded.id };
+}
+
+/** The effective (not superseded at this boundary) snapshot of a post, latest first. */
+const EFFECTIVE = (alias: string, observedBound: string, cutoff: string) => `
+  ${alias}.observed_at <= ${observedBound} AND ${alias}.collected_at <= ${cutoff}
+  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = ${alias}.id AND correction.observed_at <= ${observedBound} AND correction.collected_at <= ${cutoff})`;
+
+function prefixed(alias: string): string {
+  return SNAPSHOT_COLUMNS.split(",").map((column) => column.trim()).filter(Boolean).map((column) => {
+    const name = column.replace(/::text$/, "");
+    return `${alias}.${column} AS ${alias}_${name}`;
+  }).join(", ");
+}
+
+function rowFrom(record: Record<string, unknown>, alias: string): SnapshotRow | null {
+  if (record[`${alias}_id`] == null) return null;
+  const pick = (name: string) => record[`${alias}_${name}`];
+  return {
+    id: pick("id") as string,
+    post_id: pick("post_id") as string,
+    observed_at: pick("observed_at") as Date,
+    collected_at: pick("collected_at") as Date,
+    impressions: pick("impressions") as string | null,
+    likes: pick("likes") as string | null,
+    replies: pick("replies") as string | null,
+    reposts: pick("reposts") as string | null,
+    quality: pick("quality") as string,
+    metric_metadata: pick("metric_metadata") as SnapshotRow["metric_metadata"],
+    source_kind: pick("source_kind") as string,
+    source_version: pick("source_version") as string,
+    metric_schema_version: pick("metric_schema_version") as string,
+    supersedes_snapshot_id: pick("supersedes_snapshot_id") as string | null,
+    trust: pick("trust") as SnapshotRow["trust"],
+  };
+}
+
+/** cohort-v1 compatibility rule (domain sourceSegment): official by source and schema version; self-reported sources share a segment per schema. */
+function segmentOf(trust: string, sourceVersion: string, schemaVersion: string): string {
+  return trust === "SELF_REPORTED" ? `SELF_REPORTED|self-reported:${schemaVersion}` : `${trust}|${sourceVersion}:${schemaVersion}`;
+}
+
+function segment(row: SnapshotRow): string {
+  return segmentOf(row.trust, row.source_version, row.metric_schema_version);
+}
+
+export interface Range { min: string | null; max: string | null }
+function widen(range: Range, at: Date): void {
+  const iso = at.toISOString();
+  if (range.min === null || iso < range.min) range.min = iso;
+  if (range.max === null || iso > range.max) range.max = iso;
+}
+
+function increment(counts: Record<string, number>, key: string): void {
+  counts[key] = (counts[key] ?? 0) + 1;
+}
+
+export interface LifetimeMetric {
+  metric: PostMetric;
+  status: "AVAILABLE" | "UNAVAILABLE";
+  reason: string | null;
+  total: string | null;
+  postsWithValue: number;
+  postsMissing: number;
+  missingReasons: Record<string, number>;
+  /** Posts with a value per compatibility segment, so mixed sources are visible. */
+  bySegment: Record<string, number>;
+  observedRange: Range;
+}
+
+export interface WindowMetric {
+  metric: PostMetric;
+  status: "AVAILABLE" | "UNAVAILABLE";
+  reason: string | null;
+  netChange: string | null;
+  postsWithChange: number;
+  postsDecreased: number;
+  excluded: Record<string, number>;
+  startObservedRange: Range;
+  endObservedRange: Range;
+}
+
+/**
+ * Accounts in the scope (one when accountId is given; another scope's account is not found). A listing
+ * leaves out accounts created after the knowledge cutoff; display handles are current state.
+ */
+async function accountsIn(client: pg.PoolClient, scopeId: string, accountId: string | null, knowledgeCutoffAt: Date | null = null): Promise<Array<{ id: string; platform: string; display_handle: string | null }>> {
+  const rows = await client.query<{ id: string; platform: string; display_handle: string | null }>(
+    "SELECT id, platform, display_handle FROM scope_accounts WHERE scope_id = $1 AND ($2::uuid IS NULL OR id = $2) AND ($2::uuid IS NOT NULL OR $3::timestamptz IS NULL OR created_at <= $3) ORDER BY created_at, id",
+    [scopeId, accountId, knowledgeCutoffAt],
+  );
+  if (accountId && rows.rowCount !== 1) throw new ContractError("NOT_FOUND");
+  return rows.rows;
+}
+
+/**
+ * Scoped overview (METRICS.md section 10). Lifetime totals cover posts published in [from, to]; each
+ * post counts once, at its latest effective observation at or before `to` learned by the cutoff.
+ * Window change covers posts observed in (from, to] and needs a start observation at or before `from`.
+ */
+export async function scopeOverview(
+  pool: pg.Pool,
+  input: { actorUserId: string; scopeId: string; from: Date; to: Date; knowledgeCutoffAt: Date; accountId?: string | null },
+) {
+  assertAnalyticsRange(input.from, input.to);
+  const asOf = input.to;
+  return withTransaction(pool, async (client) => {
+    await consistentRead(client);
+    await authorize(client, input.actorUserId, input.scopeId, "read");
+    const accounts = await accountsIn(client, input.scopeId, input.accountId ?? null, input.knowledgeCutoffAt);
+    const lifetimeRows = await client.query<Record<string, unknown>>(
+      `WITH selected AS (
+         SELECT posts.id, accounts.platform
+         FROM posts JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
+         WHERE posts.scope_id = $1 AND posts.deletion_state = 'ACTIVE' AND posts.published_at >= $2 AND posts.published_at <= $3
+           AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
+         ORDER BY posts.published_at, posts.id
+         LIMIT ${MAX_OVERVIEW_POSTS + 1}
+       )
+       SELECT selected.id AS post_id, selected.platform, ${prefixed("latest")}
+       FROM selected
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$3", "$4")}
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) latest ON true`,
+      [input.scopeId, input.from, asOf, input.knowledgeCutoffAt, input.accountId ?? null],
+    );
+    if (lifetimeRows.rows.length > MAX_OVERVIEW_POSTS) throw new ContractError("VALIDATION_ERROR");
+    const windowRows = await client.query<Record<string, unknown>>(
+      `WITH observed AS (
+         SELECT DISTINCT s.post_id FROM post_snapshots s
+         WHERE s.scope_id = $1 AND s.observed_at > $2 AND s.observed_at <= $3 AND s.collected_at <= $4
+       ), selected AS (
+         SELECT posts.id, accounts.platform, posts.published_at
+         FROM observed JOIN posts ON posts.id = observed.post_id AND posts.scope_id = $1
+         JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
+         WHERE posts.deletion_state = 'ACTIVE' AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
+         ORDER BY posts.id
+         LIMIT ${MAX_OVERVIEW_POSTS + 1}
+       )
+       SELECT selected.id AS post_id, selected.platform, selected.published_at, ${prefixed("startobs")}, ${prefixed("endobs")}
+       FROM selected
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$2", "$4")}
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) startobs ON true
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$3", "$4")}
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) endobs ON true`,
+      [input.scopeId, input.from, asOf, input.knowledgeCutoffAt, input.accountId ?? null],
+    );
+    if (windowRows.rows.length > MAX_OVERVIEW_POSTS) throw new ContractError("VALIDATION_ERROR");
+
+    const platforms = [...new Set(accounts.map((item) => item.platform))].sort();
+    const lifetime = platforms.map((platform) => {
+      const rows = lifetimeRows.rows.filter((row) => row.platform === platform);
+      const metrics = POST_METRICS.map((metric): LifetimeMetric => {
+        const result: LifetimeMetric = { metric, status: "UNAVAILABLE", reason: rows.length === 0 ? "NO_POSTS_IN_SELECTION" : "NO_POST_HAS_AN_EXACT_VALUE", total: null, postsWithValue: 0, postsMissing: 0, missingReasons: {}, bySegment: {}, observedRange: { min: null, max: null } };
+        let total = 0n;
+        for (const record of rows) {
+          const latest = rowFrom(record, "latest");
+          const value = latest ? exactMetric(latest, metric, platform) : null;
+          if (!latest || value === null) {
+            result.postsMissing += 1;
+            increment(result.missingReasons, latest ? metricReason(latest, metric, platform) : "NO_OBSERVATION");
+            continue;
+          }
+          total += BigInt(value);
+          result.postsWithValue += 1;
+          increment(result.bySegment, segment(latest));
+          widen(result.observedRange, latest.observed_at);
+        }
+        if (result.postsWithValue > 0) {
+          result.status = "AVAILABLE";
+          result.reason = null;
+          result.total = total.toString();
+        }
+        return result;
+      });
+      // Weighted engagement rate: ratio of sums over posts whose latest observation has every component exact.
+      let numerator = 0n;
+      let denominator = 0n;
+      let included = 0;
+      const excluded: Record<string, number> = {};
+      for (const record of rows) {
+        const latest = rowFrom(record, "latest");
+        if (!latest) { increment(excluded, "NO_OBSERVATION"); continue; }
+        const core = exactMetric(latest, "core_engagements", platform);
+        const impressions = exactMetric(latest, "impressions", platform);
+        if (core === null) { increment(excluded, metricReason(latest, "core_engagements", platform)); continue; }
+        if (impressions === null) { increment(excluded, `DENOMINATOR_${metricReason(latest, "impressions", platform)}`); continue; }
+        if (BigInt(impressions) === 0n) { increment(excluded, "ZERO_DENOMINATOR"); continue; }
+        numerator += BigInt(core);
+        denominator += BigInt(impressions);
+        included += 1;
+      }
+      const rate = denominator > 0n ? Number(numerator) / Number(denominator) : null;
+      return {
+        platform,
+        posts: rows.length,
+        metrics,
+        weightedEngagementRate: {
+          status: rate === null ? "UNAVAILABLE" : "AVAILABLE",
+          reason: rate !== null ? null : rows.length === 0 ? "NO_POSTS_IN_SELECTION" : "NO_POST_HAS_EXACT_COMPONENTS_AND_POSITIVE_IMPRESSIONS",
+          denominator: "impressions",
+          numerator: included > 0 ? numerator.toString() : null,
+          denominatorValue: included > 0 ? denominator.toString() : null,
+          rate: rate === null ? null : roundFact(rate),
+          percent: rate === null ? null : roundFact(100 * rate),
+          postsIncluded: included,
+          postsExcluded: rows.length - included,
+          excluded,
+        },
+      };
+    });
+
+    const windowChange = platforms.map((platform) => {
+      const rows = windowRows.rows.filter((row) => row.platform === platform);
+      const metrics = POST_METRICS.map((metric): WindowMetric => {
+        const result: WindowMetric = { metric, status: "UNAVAILABLE", reason: rows.length === 0 ? "NO_POSTS_OBSERVED_IN_WINDOW" : "NO_POST_HAS_A_COMPARABLE_START_AND_END", netChange: null, postsWithChange: 0, postsDecreased: 0, excluded: {}, startObservedRange: { min: null, max: null }, endObservedRange: { min: null, max: null } };
+        let total = 0n;
+        for (const record of rows) {
+          const start = rowFrom(record, "startobs");
+          const end = rowFrom(record, "endobs")!;
+          const endValue = exactMetric(end, metric, platform);
+          if (endValue === null) { increment(result.excluded, `END_${metricReason(end, metric, platform)}`); continue; }
+          const published = record.published_at as Date | null;
+          if (!start) { increment(result.excluded, published && published.getTime() > input.from.getTime() ? "PUBLISHED_IN_WINDOW_NO_START" : "NO_START_OBSERVATION"); continue; }
+          const startValue = exactMetric(start, metric, platform);
+          if (startValue === null) { increment(result.excluded, `START_${metricReason(start, metric, platform)}`); continue; }
+          if (segment(start) !== segment(end)) { increment(result.excluded, "INCOMPATIBLE_SOURCE"); continue; }
+          const change = BigInt(endValue) - BigInt(startValue);
+          if (change < 0n) result.postsDecreased += 1;
+          total += change;
+          result.postsWithChange += 1;
+          widen(result.startObservedRange, start.observed_at);
+          widen(result.endObservedRange, end.observed_at);
+        }
+        if (result.postsWithChange > 0) {
+          result.status = "AVAILABLE";
+          result.reason = null;
+          result.netChange = total.toString();
+        }
+        return result;
+      });
+      return { platform, posts: rows.length, metrics };
+    });
+
+    const audience = [];
+    for (const item of accounts) audience.push({ accountId: item.id, displayHandle: item.display_handle, platform: item.platform, ...(await followerWindow(client, input.scopeId, item.id, input.from, asOf, input.knowledgeCutoffAt)) });
+
+    return {
+      schemaVersion: ANALYTICS_SCHEMA,
+      algorithmVersion: ANALYTICS_ALGORITHM,
+      scopeId: input.scopeId,
+      accountId: input.accountId ?? null,
+      window: { from: input.from.toISOString(), to: asOf.toISOString() },
+      asOf: asOf.toISOString(),
+      knowledgeCutoffAt: input.knowledgeCutoffAt.toISOString(),
+      selection: {
+        accounts: accounts.map((item) => ({ accountId: item.id, platform: item.platform, displayHandle: item.display_handle })),
+        lifetime: "posts published in the window, each at its latest observation at or before the window end",
+        windowChange: "posts observed in the window; change from the latest observation at or before the window start",
+      },
+      lifetime,
+      windowChange,
+      audience,
+      formula: ANALYTICS_FORMULAS,
+      score: null,
+      projection: null,
+    };
+  });
+}
+
+interface FollowerRow { id: string; observed_at: Date; collected_at: Date; followers: string | null; quality: string; availability: string | null; display: string | null; trust: string; source_kind: string; source_version: string; metric_schema_version: string }
+
+const FOLLOWER_COLUMNS = `id, observed_at, collected_at, followers::text, COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) AS quality,
+  COALESCE(metric_metadata -> 'followers' ->> 'availability', CASE WHEN followers IS NULL THEN 'NOT_RETURNED' ELSE 'PRESENT' END) AS availability,
+  metric_metadata -> 'followers' ->> 'display' AS display, trust::text, source_kind::text, source_version, metric_schema_version`;
+
+/**
+ * Observational follower change (METRICS.md section 9): the last exact observation in the window and the
+ * first exact observation from the same source segment (cohort-v1 rule) in the window. Same-instant
+ * duplicates count once. The source is the latest observation's; another source's pair is not used.
+ */
+async function followerWindow(client: pg.PoolClient, scopeId: string, accountId: string, from: Date, to: Date, knowledgeCutoffAt: Date) {
+  const last = await client.query<FollowerRow>(
+    `SELECT ${FOLLOWER_COLUMNS} FROM account_snapshots
+     WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5
+       AND followers IS NOT NULL AND COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) = 'EXACT'
+     ORDER BY observed_at DESC, collected_at DESC, id DESC LIMIT 1`,
+    [accountId, scopeId, from, to, knowledgeCutoffAt],
+  );
+  const counts = await client.query<{ exact_instants: number; observations: number }>(
+    `SELECT count(DISTINCT observed_at) FILTER (WHERE followers IS NOT NULL AND COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) = 'EXACT')::int AS exact_instants,
+            count(*)::int AS observations
+     FROM account_snapshots WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5`,
+    [accountId, scopeId, from, to, knowledgeCutoffAt],
+  );
+  const coverage = { observations: counts.rows[0]?.observations ?? 0, exactInstants: counts.rows[0]?.exact_instants ?? 0 };
+  const end = last.rows[0];
+  const base = { conversion: null, conversionReason: "ACCOUNT_LEVEL_DELTA_DOES_NOT_ATTRIBUTE_FOLLOWS_TO_POSTS", coverage };
+  const empty = { start: null, end: null, net: null, elapsedHours: null, velocityPerHour: null, growthPercent: null, growthPercentReason: null };
+  if (!end) return { ...base, ...empty, status: "UNAVAILABLE", reason: coverage.observations > 0 ? "NO_EXACT_OBSERVATION" : "NO_OBSERVATION" };
+  const first = await client.query<FollowerRow>(
+    `SELECT ${FOLLOWER_COLUMNS} FROM account_snapshots
+     WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at < $4 AND collected_at <= $5
+       AND followers IS NOT NULL AND COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) = 'EXACT'
+       AND trust::text = $6 AND metric_schema_version = $8 AND ($6 = 'SELF_REPORTED' OR source_version = $7)
+     ORDER BY observed_at, collected_at DESC, id LIMIT 1`,
+    [accountId, scopeId, from, end.observed_at, knowledgeCutoffAt, end.trust, end.source_version, end.metric_schema_version],
+  );
+  const start = first.rows[0];
+  const point = (row: FollowerRow) => ({ snapshotId: row.id, observedAt: row.observed_at.toISOString(), value: row.followers, source: { trust: row.trust, sourceKind: row.source_kind, sourceVersion: `${row.source_version}:${row.metric_schema_version}` } });
+  if (!start) return { ...base, ...empty, end: point(end), status: "UNAVAILABLE", reason: "FEWER_THAN_TWO_COMPATIBLE_INSTANTS" };
+  const net = BigInt(end.followers!) - BigInt(start.followers!);
+  const elapsedHours = (end.observed_at.getTime() - start.observed_at.getTime()) / HOUR_MS;
+  const startValue = BigInt(start.followers!);
+  return {
+    ...base,
+    status: "AVAILABLE",
+    reason: null,
+    start: point(start),
+    end: point(end),
+    net: net.toString(),
+    elapsedHours: roundFact(elapsedHours),
+    velocityPerHour: roundFact(Number(net) / elapsedHours),
+    growthPercent: startValue > 0n ? roundFact(100 * Number(net) / Number(startValue)) : null,
+    growthPercentReason: startValue > 0n ? null : "START_NOT_POSITIVE",
+  };
+}
+
+/** Follower change for one account plus a keyset page of its stored follower observations (missing values listed, never zero). */
+export async function audienceChange(
+  pool: pg.Pool,
+  input: { actorUserId: string; scopeId: string; accountId: string; from: Date; to: Date; knowledgeCutoffAt: Date; limit?: number; cursor?: string },
+) {
+  assertAnalyticsRange(input.from, input.to);
+  let page: { limit: number; cursor?: string };
+  let after: { observedAt: Date; id: string } | null = null;
+  try {
+    page = parsePageRequest({ ...(input.limit === undefined ? {} : { limit: input.limit }), ...(input.cursor === undefined ? {} : { cursor: input.cursor }) });
+    if (page.cursor) {
+      const decoded = decodeKeyset(page.cursor);
+      after = { observedAt: decoded.at, id: decoded.id };
+    }
+  } catch {
+    throw new ContractError("VALIDATION_ERROR");
+  }
+  return withTransaction(pool, async (client) => {
+    await consistentRead(client);
+    await authorize(client, input.actorUserId, input.scopeId, "read");
+    const accounts = await accountsIn(client, input.scopeId, input.accountId);
+    const change = await followerWindow(client, input.scopeId, input.accountId, input.from, input.to, input.knowledgeCutoffAt);
+    const rows = await client.query<FollowerRow>(
+      `SELECT ${FOLLOWER_COLUMNS} FROM account_snapshots
+       WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5
+         AND ($6::timestamptz IS NULL OR (observed_at, id) > ($6::timestamptz, $7::uuid))
+       ORDER BY observed_at, id LIMIT $8`,
+      [input.accountId, input.scopeId, input.from, input.to, input.knowledgeCutoffAt, after?.observedAt ?? null, after?.id ?? null, page.limit + 1],
+    );
+    const items = rows.rows.slice(0, page.limit);
+    const lastItem = items.at(-1);
+    return {
+      schemaVersion: ANALYTICS_SCHEMA,
+      algorithmVersion: ANALYTICS_ALGORITHM,
+      scopeId: input.scopeId,
+      accountId: input.accountId,
+      platform: accounts[0]!.platform,
+      metric: "followers",
+      window: { from: input.from.toISOString(), to: input.to.toISOString() },
+      knowledgeCutoffAt: input.knowledgeCutoffAt.toISOString(),
+      ...change,
+      observations: {
+        items: items.map((row) => ({
+          snapshotId: row.id,
+          observedAt: row.observed_at.toISOString(),
+          value: row.quality === "EXACT" ? row.followers : null,
+          availability: row.availability,
+          quality: row.quality,
+          display: row.display,
+          source: { trust: row.trust, sourceKind: row.source_kind, sourceVersion: `${row.source_version}:${row.metric_schema_version}` },
+        })),
+        nextCursor: rows.rows.length > page.limit && lastItem ? encodeCursor({ version: 1, id: lastItem.id, sort: lastItem.observed_at.toISOString() }) : null,
+      },
+      formula: ANALYTICS_FORMULAS,
+      score: null,
+      projection: null,
+    };
+  });
+}

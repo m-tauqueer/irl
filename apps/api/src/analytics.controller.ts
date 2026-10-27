@@ -1,14 +1,36 @@
 import { Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { audienceChange, listScopeReports, liveReportTransport, loadPostAnalytics, overviewTotals, readAnalysisReport, refusingReportTransport, requestPostReport } from "@ca/identity";
+import { audienceChange, listScopeReports, liveReportTransport, loadPostAnalytics, readAnalysisReport, refusingReportTransport, requestPostReport, scopeOverview } from "@ca/identity";
 import { ApiDatabase } from "./database.service.js";
 import { authenticatedUser, uuid, type ApiRequest } from "./http-contract.js";
 
-function instant(value: unknown, fallback: Date): Date {
+/** Clock skew allowed for a client-supplied instant; a knowledge boundary in the future cannot be replayed. */
+const FUTURE_SKEW_MS = 60 * 1000;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function instant(value: unknown, fallback: Date, now = new Date()): Date {
   if (value === undefined) return fallback;
-  if (typeof value !== "string" || Number.isNaN(new Date(value).getTime())) throw new ContractError("VALIDATION_ERROR");
-  return new Date(value);
+  if (typeof value !== "string" || value.length > 40 || Number.isNaN(new Date(value).getTime())) throw new ContractError("VALIDATION_ERROR");
+  const parsed = new Date(value);
+  if (parsed.getTime() > now.getTime() + FUTURE_SKEW_MS) throw new ContractError("VALIDATION_ERROR");
+  return parsed;
+}
+
+export function pageLimit(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !/^[1-9]\d{0,2}$/.test(value)) throw new ContractError("VALIDATION_ERROR");
+  return Number(value);
+}
+
+function cursorParam(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.length > 512) throw new ContractError("VALIDATION_ERROR");
+  return value;
+}
+
+function optionalUuid(value: unknown): string | null {
+  return value === undefined ? null : uuid(value);
 }
 
 @Controller()
@@ -16,27 +38,33 @@ export class AnalyticsController {
   constructor(private readonly database: ApiDatabase) {}
 
   @Get("scopes/:scopeId/posts/:postId/analytics")
-  async post(@Param("scopeId") id: string, @Param("postId") postId: string, @Query("asOf") asOf: string | undefined, @Query("knowledgeCutoffAt") cutoff: string | undefined, @Req() request: ApiRequest) {
+  async post(@Param("scopeId") id: string, @Param("postId") postId: string, @Query("asOf") asOf: unknown, @Query("knowledgeCutoffAt") cutoff: unknown, @Req() request: ApiRequest) {
     const now = new Date();
     const pool = this.database.getPool();
-    return loadPostAnalytics(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), postId: uuid(postId), asOf: instant(asOf, now), knowledgeCutoffAt: instant(cutoff, now) });
+    return loadPostAnalytics(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), postId: uuid(postId), asOf: instant(asOf, now, now), knowledgeCutoffAt: instant(cutoff, now, now) });
   }
 
   @Get("scopes/:scopeId/overview")
-  async overview(@Param("scopeId") id: string, @Query("from") from: string | undefined, @Query("to") to: string | undefined, @Req() request: ApiRequest) {
-    const end = instant(to, new Date());
-    const start = instant(from, new Date(end.getTime() - 7 * 24 * 60 * 60 * 1000));
+  async overview(@Param("scopeId") id: string, @Query("from") from: unknown, @Query("to") to: unknown, @Query("accountId") accountId: unknown, @Query("knowledgeCutoffAt") cutoff: unknown, @Req() request: ApiRequest) {
+    const now = new Date();
+    const end = instant(to, now, now);
+    const start = instant(from, new Date(end.getTime() - WEEK_MS), now);
     const pool = this.database.getPool();
-    return overviewTotals(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), from: start, to: end });
+    return scopeOverview(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), from: start, to: end, knowledgeCutoffAt: instant(cutoff, now, now), accountId: optionalUuid(accountId) });
   }
 
   @Get("scopes/:scopeId/audience")
-  async audience(@Param("scopeId") id: string, @Query("accountId") accountId: string | undefined, @Query("from") from: string | undefined, @Query("to") to: string | undefined, @Req() request: ApiRequest) {
-    if (!accountId) throw new ContractError("VALIDATION_ERROR");
-    const end = instant(to, new Date());
-    const start = instant(from, new Date(end.getTime() - 7 * 24 * 60 * 60 * 1000));
+  async audience(@Param("scopeId") id: string, @Query("accountId") accountId: unknown, @Query("from") from: unknown, @Query("to") to: unknown, @Query("knowledgeCutoffAt") cutoff: unknown, @Query("limit") limit: unknown, @Query("cursor") cursor: unknown, @Req() request: ApiRequest) {
+    const now = new Date();
+    const end = instant(to, now, now);
+    const start = instant(from, new Date(end.getTime() - WEEK_MS), now);
     const pool = this.database.getPool();
-    return audienceChange(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), accountId: uuid(accountId), from: start, to: end });
+    const page = pageLimit(limit);
+    const after = cursorParam(cursor);
+    return audienceChange(pool, {
+      actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), accountId: uuid(accountId), from: start, to: end, knowledgeCutoffAt: instant(cutoff, now, now),
+      ...(page === undefined ? {} : { limit: page }), ...(after === undefined ? {} : { cursor: after }),
+    });
   }
 
   @Get("scopes/:scopeId/reports")
@@ -54,8 +82,8 @@ export class AnalyticsController {
       actorUserId: await authenticatedUser(pool, request, true),
       scopeId: uuid(id),
       postId: uuid(request.body?.postId),
-      asOf: instant(request.body?.asOf, now),
-      knowledgeCutoffAt: instant(request.body?.knowledgeCutoffAt, now),
+      asOf: instant(request.body?.asOf, now, now),
+      knowledgeCutoffAt: instant(request.body?.knowledgeCutoffAt, now, now),
       aiEnabled: config.aiEnabled,
       provider: config.aiProvider,
       model: config.aiModel,

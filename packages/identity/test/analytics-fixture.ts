@@ -54,7 +54,7 @@ export interface FixtureAccount {
 export async function account(pool: pg.Pool, scopeId: string, platform = "x", handle = "fixture"): Promise<FixtureAccount> {
   const id = randomUUID();
   await pool.query(
-    "INSERT INTO scope_accounts (id, scope_id, platform, display_handle, identity_status, connection_status, eligible_posts_since) VALUES ($1, $2, $3, $4, 'UNVERIFIED', 'MANUAL_ONLY', '2026-01-01T00:00:00.000Z')",
+    "INSERT INTO scope_accounts (id, scope_id, platform, display_handle, identity_status, connection_status, eligible_posts_since, created_at) VALUES ($1, $2, $3, $4, 'UNVERIFIED', 'MANUAL_ONLY', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
     [id, scopeId, platform, handle],
   );
   const bindings = {} as Record<Source, string>;
