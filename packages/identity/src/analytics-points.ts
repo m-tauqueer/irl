@@ -148,11 +148,12 @@ export async function referenceSnapshots(client: pg.PoolClient, scopeId: string,
   if (references.length === 0 || maxAgeMs < 0) return byPost;
   const rows = await client.query<SnapshotRow>(
     `SELECT ${SNAPSHOT_COLUMNS.split(",").map((column) => `s.${column.trim()}`).join(", ")}
-     FROM post_snapshots s JOIN posts p ON p.id = s.post_id AND p.scope_id = s.scope_id
-     WHERE s.scope_id = $1 AND s.post_id = ANY($2::uuid[]) AND s.observed_at <= $3 AND s.collected_at <= $4
-       AND s.observed_at <= p.published_at + ($5::bigint * interval '1 millisecond')
+     FROM unnest($2::uuid[], $6::timestamptz[]) AS reference(id, published_at)
+     JOIN post_snapshots s ON s.post_id = reference.id
+     WHERE s.scope_id = $1 AND s.observed_at <= $3 AND s.collected_at <= $4
+       AND s.observed_at <= reference.published_at + ($5::bigint * interval '1 millisecond')
      ORDER BY s.post_id, s.observed_at, s.collected_at, s.id`,
-    [scopeId, references.map((reference) => reference.id), asOf, knowledgeCutoffAt, Math.ceil(maxAgeMs + 2 * 60 * 60 * 1000)],
+    [scopeId, references.map((reference) => reference.id), asOf, knowledgeCutoffAt, Math.ceil(maxAgeMs + 2 * 60 * 60 * 1000), references.map((reference) => reference.publishedAt)],
   );
   for (const row of rows.rows) byPost.get(row.post_id)?.push(row);
   return byPost;

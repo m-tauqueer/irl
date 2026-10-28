@@ -15,7 +15,7 @@ Current review: P00–P08 logic corrections are recorded in `docs/evidence/p00-p
 
 ## Status correction (2026-10-09)
 
-The table below preserves historical implementation evidence. Where it previously grouped whole subphases as DONE, the full acceptance state now follows `docs/IMPLEMENTATION_PLAN.md`: P03 credential associated-data/upgrade checks, P04 outbound admission/scheduler/import completion, P05 cohort/API/aggregate acceptance, P06 browser QA, P07 durable metering/lifecycle/reports, and P08 privacy/recovery/onboarding remain IN_PROGRESS or blocked. Fixture success is not full completion. See decision 0016.
+The table below preserves historical implementation evidence. Where it previously grouped whole subphases as DONE, the full acceptance state now follows `docs/IMPLEMENTATION_PLAN.md`: P06 browser QA, P07 durable metering/lifecycle/reports, and P08 privacy/recovery/onboarding remain IN_PROGRESS or blocked. Fixture success is not full completion. See decision 0016. P03, P04 and P05 have since been accepted under decision 0017, with their blocked live-X tasks and owner checks listed in their rows.
 
 ## Historical implementation evidence
 
@@ -47,14 +47,19 @@ The table below preserves historical implementation evidence. Where it previousl
 | P04.S02.T01 | BLOCKED | No live X connection. Evidence: `docs/evidence/x-timeseries.md`. |
 | P04.S02.T03 | BLOCKED | No real X posts were discovered. Evidence: `docs/evidence/x-timeseries.md`. |
 | P04.S03.T01–T02 | DONE | 2026-12-21: a database-backed age-aware scheduler and durable collection handlers run through admission. Post and follower snapshots, run health and truthful partial/failure states are recorded. Tests are clock-controlled and include two schedulers and a real worker crash. 125/125 tests. Live X stays refusing. Evidence: `docs/evidence/p04-s03.md`. |
-| P04.S04.T01–T03 | DONE | 2026-12-21: T02 adds a bounded, versioned CSV import with a reviewed preview and an atomic, audited, replay-safe commit (IMPORT lineage, own key namespace), API routes and a basic accounts-page panel. 128/128 tests. The panel was not browser-checked (owner check). Evidence: `docs/evidence/p04-s04.md`. |
+| P04.S04.T01 | DONE | 2026-10-08: members cannot create posts, and a manual post creates no verified profile. Rechecked green on 2026-12-21. The form was not browser-checked (owner check). Evidence: `docs/evidence/p04-s04.md`. |
+| P04.S04.T02 | DONE | 2026-12-21: a bounded, versioned CSV import with a reviewed preview and an atomic, audited, replay-safe commit (IMPORT lineage, own key namespace), API routes and a basic accounts-page panel. 128/128 tests. The panel was not browser-checked (owner check). Evidence: `docs/evidence/p04-s04.md`. |
+| P04.S04.T03 | DONE | 2026-10-08: the series is 10:00 and 12:30 only, and a failed middle run is not a zero; another scope cannot read the post. The responsive chart was not browser-checked (owner check). From 2026-12-21 health separates automatic collection from manual entry. Evidence: `docs/evidence/p04-s04.md`. |
 | P04.S04.T04 | BLOCKED | No repeated real X collection. 2026-12-21: the local path is ready (scheduler and durable handlers) and tested with fixtures only; it waits on P00.S02.T02. Evidence: `docs/evidence/x-timeseries.md`. |
 | P04 | ACCEPTED (decision 0017, local/manual pilot) | 2026-12-21: S01, S03 and S04.T01–T03 are DONE. S02.T01, S02.T03 and S04.T04 are BLOCKED on P00.S02.T02. Owner checks: browser review of the import and accounts screens, the X credential and allowance, and recording an operator allowance. |
 | P05.S01.T01–T02 | DONE | Hand-calculated velocity and acceleration evidence. Evidence: `docs/evidence/p05.md`. |
 | P05.S01.T03 | DONE | 2026-12-21: database-backed same-age cohorts (`cohort-v1`) pin the target observation and the knowledge cutoff. A later backdated import stays out of the original report and its recomputation. Statistics are exact for large counts. 136/136 tests. Evidence: `docs/evidence/p05.md`. |
 | P05.S02.T01, T03 | DONE | Comparison calculators and versioned saved reports. Evidence: `docs/evidence/p05.md`. |
 | P05.S02.T02 | DONE | 2026-12-21: a scoped overview gives lifetime totals, weighted rate and window change for every metric, plus observational follower change. There is no double counting, missing is not zero, and corrections and the cutoff are respected. Exact sums are kept as strings. Health separates automatic collection from manual entry. 139/139 tests. Evidence: `docs/evidence/p05.md`. |
-| P05.S03 | IN_PROGRESS | Bounded endpoints, plans and the reference dataset are open. Evidence: `docs/evidence/p05.md`. |
+| P05.S03.T01 | DONE | 2026-12-21: bounded, scoped post, cohort, overview, post-list and audience endpoints with formula metadata, reasons, `dataState`, keyset pages and strict instant, range and cursor rules. Plans were measured on 774k fixture snapshots, and the new index migration takes the overview from over 20 s to 18–198 ms. Evidence: `docs/evidence/p05.md`, `docs/evidence/p05-plans/`. |
+| P05.S03.T02 | DONE | 2026-12-21: a golden dataset goes through PostgreSQL, analytics and HTTP with hand-calculated values. No score or projection appears. 143/143 tests. Evidence: `docs/evidence/p05.md`. |
+| P05.S03.T03 | DONE (owner review pending) | The API now returns denominator, interval, cohort and availability-reason fields for the help copy. The owner has not yet reviewed the copy. |
+| P05 | ACCEPTED (decision 0017, local fixtures) | 2026-12-21: commits d18ddc7 (S01), 973e0da (S02) and the S03 commit. Owner checks: metric-help copy review, and a browser check of the overview, audience and post pages. Live X facts stay blocked on P00.S02.T02. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
 | P01.S03.T04 | DONE | 2026-12-21. Next.js 16.4.6, NestJS 12.7.3, Prisma 7.10.1 and same-major overrides. `pnpm audit` clean; 102/102 tests. Evidence: `docs/evidence/p01-s03-t04.md`. |
 

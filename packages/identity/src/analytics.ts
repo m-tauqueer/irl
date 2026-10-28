@@ -124,8 +124,16 @@ function metricFacts(evidence: LoadedPostEvidence, metric: PostMetric, asOf: Dat
   const accel = acceleration(points);
   const cohorts = cohortsFor(evidence, metric, asOf, knowledgeCutoffAt);
   const display = latestRow && metric !== "core_engagements" ? latestRow.metric_metadata[metric]?.display ?? null : null;
+  const count = cohortSummary(cohorts.count);
+  // Cold-start state for the UI: no exact value, one exact value (no rate yet), building a baseline (fewer
+  // than the minimum references so far), no baseline possible (cohort.reason says why), or ready.
+  const dataState = !latest ? "NO_EXACT_OBSERVATION"
+    : points.length < 2 ? "SINGLE_OBSERVATION"
+      : count.status === "BASELINE_INSUFFICIENT" ? "BUILDING_BASELINE"
+        : count.status === "UNAVAILABLE" ? "BASELINE_UNAVAILABLE" : "READY";
   return {
     metric,
+    dataState,
     definition: metricDefinition(platform, metric),
     measurement: "LIFETIME_CUMULATIVE",
     value: latest?.exactValue ?? null,
@@ -151,7 +159,7 @@ function metricFacts(evidence: LoadedPostEvidence, metric: PostMetric, asOf: Dat
       startSnapshotId: accel.startId,
       endSnapshotId: accel.endId,
     },
-    cohort: cohortSummary(cohorts.count),
+    cohort: count,
     velocityCohort: cohortSummary(cohorts.velocity),
   };
 }

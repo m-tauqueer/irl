@@ -412,6 +412,7 @@ model Post {
   @@unique([id, scopeId])
   @@unique([id, accountId, scopeId])
   @@index([accountId, publishedAt, id])
+  @@index([scopeId, publishedAt, id])
   @@map("posts")
 }
 
@@ -518,6 +519,8 @@ model PostSnapshot {
   supersededBy          PostSnapshot[]    @relation("SnapshotRevision")
 
   @@index([postId, observedAt, id])
+  @@index([scopeId, observedAt])
+  // post_snapshots_supersedes_snapshot_id_idx is a partial index (supersedes_snapshot_id IS NOT NULL) in migration SQL.
   @@map("post_snapshots")
 }
 

@@ -1,7 +1,7 @@
 import { Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { audienceChange, listScopeReports, liveReportTransport, loadPostAnalytics, readAnalysisReport, refusingReportTransport, requestPostReport, scopeOverview } from "@ca/identity";
+import { audienceChange, listPostFacts, parseAnalyticsInstant, listScopeReports, liveReportTransport, loadPostAnalytics, loadPostCohort, parsePostMetric, readAnalysisReport, refusingReportTransport, requestPostReport, scopeOverview } from "@ca/identity";
 import { ApiDatabase } from "./database.service.js";
 import { authenticatedUser, uuid, type ApiRequest } from "./http-contract.js";
 
@@ -11,8 +11,8 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function instant(value: unknown, fallback: Date, now = new Date()): Date {
   if (value === undefined) return fallback;
-  if (typeof value !== "string" || value.length > 40 || Number.isNaN(new Date(value).getTime())) throw new ContractError("VALIDATION_ERROR");
-  const parsed = new Date(value);
+  if (typeof value !== "string" || value.length > 40) throw new ContractError("VALIDATION_ERROR");
+  const parsed = parseAnalyticsInstant(value);
   if (parsed.getTime() > now.getTime() + FUTURE_SKEW_MS) throw new ContractError("VALIDATION_ERROR");
   return parsed;
 }
@@ -44,25 +44,52 @@ export class AnalyticsController {
     return loadPostAnalytics(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), postId: uuid(postId), asOf: instant(asOf, now, now), knowledgeCutoffAt: instant(cutoff, now, now) });
   }
 
+  @Get("scopes/:scopeId/posts/:postId/cohort")
+  async cohort(@Param("scopeId") id: string, @Param("postId") postId: string, @Query("metric") metric: unknown, @Query("asOf") asOf: unknown, @Query("knowledgeCutoffAt") cutoff: unknown, @Req() request: ApiRequest) {
+    const now = new Date();
+    const pool = this.database.getPool();
+    return loadPostCohort(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), postId: uuid(postId), metric: metric === undefined ? "likes" : parsePostMetric(metric), asOf: instant(asOf, now, now), knowledgeCutoffAt: instant(cutoff, now, now) });
+  }
+
   @Get("scopes/:scopeId/overview")
   async overview(@Param("scopeId") id: string, @Query("from") from: unknown, @Query("to") to: unknown, @Query("accountId") accountId: unknown, @Query("knowledgeCutoffAt") cutoff: unknown, @Req() request: ApiRequest) {
+    const pool = this.database.getPool();
+    // The session is checked before any parameter, so an unauthenticated request is 401, not 400.
+    const actorUserId = await authenticatedUser(pool, request);
     const now = new Date();
     const end = instant(to, now, now);
     const start = instant(from, new Date(end.getTime() - WEEK_MS), now);
+    return scopeOverview(pool, { actorUserId, scopeId: uuid(id), from: start, to: end, knowledgeCutoffAt: instant(cutoff, now, now), accountId: optionalUuid(accountId) });
+  }
+
+  @Get("scopes/:scopeId/analytics/posts")
+  async posts(@Param("scopeId") id: string, @Query("from") from: unknown, @Query("to") to: unknown, @Query("accountId") accountId: unknown, @Query("knowledgeCutoffAt") cutoff: unknown, @Query("limit") limit: unknown, @Query("cursor") cursor: unknown, @Req() request: ApiRequest) {
     const pool = this.database.getPool();
-    return scopeOverview(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), from: start, to: end, knowledgeCutoffAt: instant(cutoff, now, now), accountId: optionalUuid(accountId) });
+    // The session is checked before any parameter, so an unauthenticated request is 401, not 400.
+    const actorUserId = await authenticatedUser(pool, request);
+    const now = new Date();
+    const end = instant(to, now, now);
+    const start = instant(from, new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000), now);
+    const page = pageLimit(limit);
+    const after = cursorParam(cursor);
+    return listPostFacts(pool, {
+      actorUserId, scopeId: uuid(id), from: start, to: end, knowledgeCutoffAt: instant(cutoff, now, now), accountId: optionalUuid(accountId),
+      ...(page === undefined ? {} : { limit: page }), ...(after === undefined ? {} : { cursor: after }),
+    });
   }
 
   @Get("scopes/:scopeId/audience")
   async audience(@Param("scopeId") id: string, @Query("accountId") accountId: unknown, @Query("from") from: unknown, @Query("to") to: unknown, @Query("knowledgeCutoffAt") cutoff: unknown, @Query("limit") limit: unknown, @Query("cursor") cursor: unknown, @Req() request: ApiRequest) {
+    const pool = this.database.getPool();
+    // The session is checked before any parameter, so an unauthenticated request is 401, not 400.
+    const actorUserId = await authenticatedUser(pool, request);
     const now = new Date();
     const end = instant(to, now, now);
     const start = instant(from, new Date(end.getTime() - WEEK_MS), now);
-    const pool = this.database.getPool();
     const page = pageLimit(limit);
     const after = cursorParam(cursor);
     return audienceChange(pool, {
-      actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), accountId: uuid(accountId), from: start, to: end, knowledgeCutoffAt: instant(cutoff, now, now),
+      actorUserId, scopeId: uuid(id), accountId: uuid(accountId), from: start, to: end, knowledgeCutoffAt: instant(cutoff, now, now),
       ...(page === undefined ? {} : { limit: page }), ...(after === undefined ? {} : { cursor: after }),
     });
   }

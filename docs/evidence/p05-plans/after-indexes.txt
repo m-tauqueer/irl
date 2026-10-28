@@ -1,0 +1,1570 @@
+Seeded {"posts":9125,"post_snapshots":773743,"corrections":74,"account_snapshots":17520,"scope_posts":2555,"scope_snapshots":194854} in 839 ms; NOW=2026-12-20T00:00:00.000Z.
+Indexes: account_snapshots_account_id_observed_at_id_idx, account_snapshots_observation_key_key, account_snapshots_pkey, post_snapshots_observation_key_key, post_snapshots_pkey, post_snapshots_post_id_observed_at_id_idx, post_snapshots_scope_id_observed_at_idx, post_snapshots_supersedes_snapshot_id_idx, posts_account_id_published_at_id_idx, posts_external_id_key, posts_id_account_id_scope_id_key, posts_id_scope_id_key, posts_manual_dedup_key, posts_pkey, posts_scope_id_published_at_id_idx
+
+=== post analytics, 2-day-old post: completed, wall 47 ms, 9 statements, 0 with a sequential scan on a large table
+duration: 0.014 ms  plan:
+Query Text: SELECT email, hosted_domain FROM users WHERE id = $1 AND status = 'ACTIVE' FOR SHARE
+Query Parameters: $1 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.02 rows=1 width=36) (actual time=0.011..0.012 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on users  (cost=0.00..1.01 rows=1 width=36) (actual time=0.006..0.006 rows=1.00 loops=1)
+        Filter: ((id = '00000000-0000-4000-8000-00000000a001'::uuid) AND (status = 'ACTIVE'::user_status))
+        Buffers: shared hit=1
+
+duration: 0.010 ms  plan:
+Query Text: SELECT kind, personal_owner_user_id, lifecycle FROM scopes WHERE id = $1 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+LockRows  (cost=0.00..1.06 rows=1 width=30) (actual time=0.007..0.008 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on scopes  (cost=0.00..1.05 rows=1 width=30) (actual time=0.004..0.005 rows=1.00 loops=1)
+        Filter: (id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.009 ms  plan:
+Query Text: SELECT role, status FROM memberships WHERE scope_id = $1 AND user_id = $2 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.07 rows=1 width=14) (actual time=0.007..0.008 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on memberships  (cost=0.00..1.06 rows=1 width=14) (actual time=0.004..0.005 rows=1.00 loops=1)
+        Filter: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (user_id = '00000000-0000-4000-8000-00000000a001'::uuid))
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.030 ms  plan:
+Query Text: SELECT scope_accounts.platform FROM posts JOIN scope_accounts ON scope_accounts.id = posts.account_id AND scope_accounts.scope_id = posts.scope_id
+     WHERE posts.id = $1 AND posts.scope_id = $2 AND posts.deletion_state = 'ACTIVE'
+Query Parameters: $1 = '52008cfb-dd90-40e8-a72d-b46664a95a1a', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+Nested Loop  (cost=0.29..9.52 rows=1 width=2) (actual time=0.028..0.029 rows=1.00 loops=1)
+  Join Filter: (scope_accounts.id = posts.account_id)
+  Rows Removed by Join Filter: 1
+  Buffers: shared hit=3 read=1
+  ->  Index Scan using posts_id_scope_id_key on posts  (cost=0.29..8.31 rows=1 width=32) (actual time=0.023..0.024 rows=1.00 loops=1)
+        Index Cond: ((id = '52008cfb-dd90-40e8-a72d-b46664a95a1a'::uuid) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+        Filter: (deletion_state = 'ACTIVE'::text)
+        Index Searches: 1
+        Buffers: shared hit=2 read=1
+  ->  Seq Scan on scope_accounts  (cost=0.00..1.16 rows=4 width=34) (actual time=0.003..0.004 rows=2.00 loops=1)
+        Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Buffers: shared hit=1
+
+duration: 0.141 ms  plan:
+Query Text: SELECT id, observed_at, collected_at, likes::text, replies::text, reposts::text, impressions::text, quality, metric_metadata, source_version, metric_schema_version, supersedes_snapshot_id, trust
+     FROM post_snapshots WHERE post_id = $1 AND scope_id = $2
+Query Parameters: $1 = '52008cfb-dd90-40e8-a72d-b46664a95a1a', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+Bitmap Heap Scan on post_snapshots  (cost=5.09..348.69 rows=22 width=559) (actual time=0.019..0.062 rows=30.00 loops=1)
+  Recheck Cond: (post_id = '52008cfb-dd90-40e8-a72d-b46664a95a1a'::uuid)
+  Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+  Heap Blocks: exact=30
+  Buffers: shared hit=34
+  ->  Bitmap Index Scan on post_snapshots_post_id_observed_at_id_idx  (cost=0.00..5.08 rows=88 width=0) (actual time=0.010..0.010 rows=30.00 loops=1)
+        Index Cond: (post_id = '52008cfb-dd90-40e8-a72d-b46664a95a1a'::uuid)
+        Index Searches: 1
+        Buffers: shared hit=4
+
+duration: 0.015 ms  plan:
+Query Text: SELECT posts.id, posts.account_id, scope_accounts.platform, posts.published_at, COALESCE(posts.content_metadata ->> 'postKind', 'unclassified') AS post_kind
+     FROM posts JOIN scope_accounts ON scope_accounts.id = posts.account_id AND scope_accounts.scope_id = posts.scope_id
+     WHERE posts.id = $1 AND posts.scope_id = $2 AND posts.deletion_state = 'ACTIVE'
+Query Parameters: $1 = '52008cfb-dd90-40e8-a72d-b46664a95a1a', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+Nested Loop  (cost=0.29..9.52 rows=1 width=74) (actual time=0.011..0.012 rows=1.00 loops=1)
+  Join Filter: (scope_accounts.id = posts.account_id)
+  Rows Removed by Join Filter: 1
+  Buffers: shared hit=4
+  ->  Index Scan using posts_id_scope_id_key on posts  (cost=0.29..8.31 rows=1 width=61) (actual time=0.005..0.006 rows=1.00 loops=1)
+        Index Cond: ((id = '52008cfb-dd90-40e8-a72d-b46664a95a1a'::uuid) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+        Filter: (deletion_state = 'ACTIVE'::text)
+        Index Searches: 1
+        Buffers: shared hit=3
+  ->  Seq Scan on scope_accounts  (cost=0.00..1.16 rows=4 width=34) (actual time=0.003..0.003 rows=2.00 loops=1)
+        Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Buffers: shared hit=1
+
+duration: 0.343 ms  plan:
+Query Text: SELECT id, published_at FROM posts
+     WHERE scope_id = $1 AND account_id = $2 AND deletion_state = 'ACTIVE' AND published_at < $3 AND id <> $4
+       AND discovered_at <= $5 AND COALESCE(content_metadata ->> 'postKind', 'unclassified') = $6
+     ORDER BY published_at DESC, id DESC
+     LIMIT $7
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '5391933a-7652-4444-9bcf-1f2762b08d43', $3 = '2026-12-18 00:00:00+00', $4 = '52008cfb-dd90-40e8-a72d-b46664a95a1a', $5 = '2026-12-20 00:00:00+00', $6 = 'unclassified', $7 = '100'
+Limit  (cost=227.34..227.34 rows=1 width=24) (actual time=0.308..0.317 rows=100.00 loops=1)
+  Buffers: shared hit=14 read=11
+  ->  Sort  (cost=227.34..227.34 rows=1 width=24) (actual time=0.307..0.311 rows=100.00 loops=1)
+        Sort Key: published_at DESC, id DESC
+        Sort Method: top-N heapsort  Memory: 32kB
+        Buffers: shared hit=14 read=11
+        ->  Bitmap Heap Scan on posts  (cost=47.55..227.33 rows=1 width=24) (actual time=0.082..0.232 rows=726.00 loops=1)
+              Recheck Cond: ((account_id = '5391933a-7652-4444-9bcf-1f2762b08d43'::uuid) AND (published_at < '2026-12-18 00:00:00+00'::timestamp with time zone))
+              Filter: ((id <> '52008cfb-dd90-40e8-a72d-b46664a95a1a'::uuid) AND (discovered_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (deletion_state = 'ACTIVE'::text) AND (COALESCE((content_metadata ->> 'postKind'::text), 'unclassified'::text) = 'unclassified'::text))
+              Heap Blocks: exact=14
+              Buffers: shared hit=14 read=11
+              ->  Bitmap Index Scan on posts_account_id_published_at_id_idx  (cost=0.00..47.54 rows=726 width=0) (actual time=0.074..0.074 rows=726.00 loops=1)
+                    Index Cond: ((account_id = '5391933a-7652-4444-9bcf-1f2762b08d43'::uuid) AND (published_at < '2026-12-18 00:00:00+00'::timestamp with time zone))
+                    Index Searches: 1
+                    Buffers: shared read=11
+
+duration: 0.146 ms  plan:
+Query Text: SELECT id, post_id, observed_at, collected_at, impressions::text, likes::text, replies::text, reposts::text, quality::text,
+  metric_metadata, source_kind::text, source_version, metric_schema_version, supersedes_snapshot_id, trust::text FROM post_snapshots
+     WHERE scope_id = $1 AND post_id = ANY($2::uuid[]) AND observed_at <= $3 AND collected_at <= $4
+     ORDER BY post_id, observed_at, collected_at, id
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '{52008cfb-dd90-40e8-a72d-b46664a95a1a}', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00'
+Sort  (cost=350.06..350.12 rows=22 width=663) (actual time=0.062..0.063 rows=29.00 loops=1)
+  Sort Key: post_id, observed_at, collected_at, id
+  Sort Method: quicksort  Memory: 39kB
+  Buffers: shared hit=34
+  ->  Bitmap Heap Scan on post_snapshots  (cost=5.31..349.57 rows=22 width=663) (actual time=0.019..0.047 rows=29.00 loops=1)
+        Recheck Cond: ((post_id = ANY ('{52008cfb-dd90-40e8-a72d-b46664a95a1a}'::uuid[])) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+        Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+        Rows Removed by Filter: 1
+        Heap Blocks: exact=30
+        Buffers: shared hit=34
+        ->  Bitmap Index Scan on post_snapshots_post_id_observed_at_id_idx  (cost=0.00..5.30 rows=88 width=0) (actual time=0.009..0.009 rows=30.00 loops=1)
+              Index Cond: ((post_id = ANY ('{52008cfb-dd90-40e8-a72d-b46664a95a1a}'::uuid[])) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+              Index Searches: 1
+              Buffers: shared hit=4
+
+duration: 7.850 ms  plan:
+Query Text: SELECT s.id, s.post_id, s.observed_at, s.collected_at, s.impressions::text, s.likes::text, s.replies::text, s.reposts::text, s.quality::text, s.metric_metadata, s.source_kind::text, s.source_version, s.metric_schema_version, s.supersedes_snapshot_id, s.trust::text
+     FROM unnest($2::uuid[], $6::timestamptz[]) AS reference(id, published_at)
+     JOIN post_snapshots s ON s.post_id = reference.id
+     WHERE s.scope_id = $1 AND s.observed_at <= $3 AND s.collected_at <= $4
+       AND s.observed_at <= reference.published_at + ($5::bigint * interval '1 millisecond')
+     ORDER BY s.post_id, s.observed_at, s.collected_at, s.id
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '{65268436-1b4d-4b02-bfe5-8e1457398452,6ceef74b-49dc-48ca-97ac-ad11d91c1223,403f82ee-c337-4b8f-b47c-b9ad659297a4,e161286f-fdda-49f4-8792-04854e386040,8802be1e-af65-4a7e-a123-05ecde7c0b6a,04ce1953-f0f7-4e86-9b92-9ab2672934ff,330e75dd-983c-4fae-b2a4-826f738cb9f5,e10183d8-4243-4206-9db8-7c4239bf3a28,5f7585c8-a194-43ba-82f8-5bc6dacc958d,77b1aa96-7653-4a00-b17a-1949a4a67c08,105e9463-b7bd-4dd4-b045-cdaab4cf9dc2,d62beba8-331d-42d7-8e98-3ec839fb1f3b,b6ed7725-f3cf-484b-af73-568595deab20,a5e6aecf-512e-472e-bcf2-919741c4e6cc,698b5cb7-7e59-4e1e-b23b-02d77fa54ccc,57183095-394b-435d-aab8-9729568cd752,c0046562-38a0-419e-a9fa-e7cb022daa70,77635b26-fe97-4282-a829-2c26b6fed826,1279915f-8ebf-43e4-9018-9e0c98cdc20d,7496f917-18bf-48a2-8854-4676e9802b18,45bfaf6d-bee9-479b-8b12-bef8d13df3ef,b09f2c28-19cd-4126-8e1f-115d9b16d42f,2a39f7ce-ccb8-4bce-b81c-5c10fafb9c68,7d3c3757-f0f1-4fde-bfc9-60f8214efea7,3e270abb-4389-4aaa-b009-01c1a2bdbed3,035dd330-9784-477a-96da-7169cfb8842f,7b6e6063-15e6-49ac-8b0d-6d4eb9fc5105,90e0585b-59f0-43a2-94b0-8fbf3953d7a1,c5d63741-53b0-45cf-8d2e-74951829156b,936f33bf-fac0-47e7-88ff-50cd11f360fa,b9071238-959b-470e-b626-ce8b12b71afd,87751b44-5173-45f9-9d59-ac472251b9c2,2d16488e-b95c-46de-a434-e3826ea5c04a,76eed3fc-6863-44b1-8158-668fc8083305,20ac0b9b-1a7a-4484-ac38-12571f88125f,732584a0-08fe-409f-8136-e93c835c5b8e,3484ef5c-935c-4137-80db-16daa55f4c41,88cf023f-337c-43b2-af28-1434f6bbc642,483b01d5-427c-44e8-860f-aedbfbb5d56c,edd6b03c-4840-4d36-ba82-6fa7d69b772b,a3cc84bf-4ae4-47f7-977d-677ea11866c2,a1aaf268-6a48-47ea-a7c4-d313ef650ce0,6629ec87-af49-4273-ba9c-6d61df826622,2794cfc4-db43-4743-9fd6-a7ff6e64d044,28a284ea-b334-474f-b1e4-3a3bedf73b3d,f22961f6-0d64-493d-9670-11c94ea5a6d8,86f7cb77-bfef-4853-98fc-69b2886474a8,26d845bc-48bb-4eb8-9989-6f038ad6fd3e,27211e45-cdf4-4097-8a03-c5fbf5187957,0a0e428c-80fe-4277-849d-77c89dbd4182,28bc8c70-7aa1-45a4-805e-a25617c0bb5e,deba8a5d-7f6a-452d-b295-6cb19ed9bc61,5ec1c44b-8258-41e3-98e8-ae05cc7cf78c,d63c6c4b-5f5d-43e1-98a1-802d6d7c2b96,fe819b7f-3a00-401f-a49b-16e55f4cdccf,6dafe0f2-c090-4b73-8c1b-cbc14790a7ba,d770eaea-0c63-4c65-8b9b-807af46e9e58,c0aad94f-ce62-4346-949c-8f88f545d3df,d305f758-0f98-41cb-ba1b-89e2b2092a3c,5c8874b3-23fc-43a7-a6e1-4b6707af3d3f,58c07093-334a-4b52-949a-e7e4aac67666,9c24c97d-5ce7-4274-88d5-5ec9e104274b,d3ad064c-fcbd-4b4d-a93d-b4a3f1863f94,b4ce485a-3ac4-45bf-b5b1-9c47be7cc2ff,53f45d68-2603-45c5-aaa1-972ee050055c,d6008f29-675e-4bf7-b540-1f2b065eded7,4cf00275-b516-4443-b3b9-d2ed2f08542c,47ca8682-183b-41bb-9b0d-5cadd3b60c3a,b8071fea-04d9-43f7-82a8-5f6af15a0983,17d9f95b-8df4-48fc-84a3-7a86bbdcc385,f4058212-db31-4342-a20f-384914230115,d5f437ef-dd2c-4749-a609-bf3a9fad7653,52335559-e20c-42a8-9a9d-a42992bafef4,37b125fe-6ca7-443d-8202-fe654d68b2a9,e53a6e55-bc7b-456c-9f89-ee97cb77ea37,8ae9b092-904a-416f-933b-5c2e6c94c20c,eaa0fcb5-5e54-4165-bbe6-a4d54349488f,b3bd0a77-2dd8-4577-ba95-b4c27ce16d6f,bbb81ba7-a145-48ae-869e-8910fc4c281b,fd8f4431-2cd3-45df-8caf-1dbeb512ac24,bb4e7c2c-e09f-4806-a021-eee6d8412d06,1d17786c-6e5e-4c55-a47e-cce2f3d47ff7,e2db445b-6c22-4d83-8643-a797951db5df,2f1cb480-f97c-4eaa-b4e4-ac58ef472b2c,ad21f52a-b579-4141-bd54-c51edcf38469,e603f0d6-78d9-4c05-986e-01b95d9118bc,e383d437-6a97-4659-a22b-c994b8d16efd,e6a7ae05-312e-4394-917b-60ea27db90c2,eaaaeecb-c401-44b1-8168-e104a16b11b4,929c3a54-66b0-46fd-8fa8-c1e82025a93c,9f82061d-1c22-479e-91bb-42fe38942bf0,f187cdc5-d32d-4b44-9ab9-ebb5d91eea4b,216d9e5b-e1d6-47ca-84b4-439217390421,5deff1f3-443a-4b17-9695-c8e8c3d15d6b,0c0d057a-24a1-489e-aa26-d1ef9cfc6ace,200452f2-9efc-45d6-874d-65c1e9649a23,36b7c46e-5308-4fed-8798-c96e5a77cc55,e563dc19-f2b0-4610-b0d1-2641faac0cb8,743096d7-5af7-417d-ba1a-0c6d738491b9,256d84ed-2915-4586-83ca-262ce5043612}', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = '180000000', $6 = '{"2026-12-17 12:00:00+00","2026-12-17 00:00:00+00","2026-12-16 12:00:00+00","2026-12-16 00:00:00+00","2026-12-15 12:00:00+00","2026-12-15 00:00:00+00","2026-12-14 12:00:00+00","2026-12-14 00:00:00+00","2026-12-13 12:00:00+00","2026-12-13 00:00:00+00","2026-12-12 12:00:00+00","2026-12-12 00:00:00+00","2026-12-11 12:00:00+00","2026-12-11 00:00:00+00","2026-12-10 12:00:00+00","2026-12-10 00:00:00+00","2026-12-09 12:00:00+00","2026-12-09 00:00:00+00","2026-12-08 12:00:00+00","2026-12-08 00:00:00+00","2026-12-07 12:00:00+00","2026-12-07 00:00:00+00","2026-12-06 12:00:00+00","2026-12-06 00:00:00+00","2026-12-05 12:00:00+00","2026-12-05 00:00:00+00","2026-12-04 12:00:00+00","2026-12-04 00:00:00+00","2026-12-03 12:00:00+00","2026-12-03 00:00:00+00","2026-12-02 12:00:00+00","2026-12-02 00:00:00+00","2026-12-01 12:00:00+00","2026-12-01 00:00:00+00","2026-11-30 12:00:00+00","2026-11-30 00:00:00+00","2026-11-29 12:00:00+00","2026-11-29 00:00:00+00","2026-11-28 12:00:00+00","2026-11-28 00:00:00+00","2026-11-27 12:00:00+00","2026-11-27 00:00:00+00","2026-11-26 12:00:00+00","2026-11-26 00:00:00+00","2026-11-25 12:00:00+00","2026-11-25 00:00:00+00","2026-11-24 12:00:00+00","2026-11-24 00:00:00+00","2026-11-23 12:00:00+00","2026-11-23 00:00:00+00","2026-11-22 12:00:00+00","2026-11-22 00:00:00+00","2026-11-21 12:00:00+00","2026-11-21 00:00:00+00","2026-11-20 12:00:00+00","2026-11-20 00:00:00+00","2026-11-19 12:00:00+00","2026-11-19 00:00:00+00","2026-11-18 12:00:00+00","2026-11-18 00:00:00+00","2026-11-17 12:00:00+00","2026-11-17 00:00:00+00","2026-11-16 12:00:00+00","2026-11-16 00:00:00+00","2026-11-15 12:00:00+00","2026-11-15 00:00:00+00","2026-11-14 12:00:00+00","2026-11-14 00:00:00+00","2026-11-13 12:00:00+00","2026-11-13 00:00:00+00","2026-11-12 12:00:00+00","2026-11-12 00:00:00+00","2026-11-11 12:00:00+00","2026-11-11 00:00:00+00","2026-11-10 12:00:00+00","2026-11-10 00:00:00+00","2026-11-09 12:00:00+00","2026-11-09 00:00:00+00","2026-11-08 12:00:00+00","2026-11-08 00:00:00+00","2026-11-07 12:00:00+00","2026-11-07 00:00:00+00","2026-11-06 12:00:00+00","2026-11-06 00:00:00+00","2026-11-05 12:00:00+00","2026-11-05 00:00:00+00","2026-11-04 12:00:00+00","2026-11-04 00:00:00+00","2026-11-03 12:00:00+00","2026-11-03 00:00:00+00","2026-11-02 12:00:00+00","2026-11-02 00:00:00+00","2026-11-01 12:00:00+00","2026-11-01 00:00:00+00","2026-10-31 12:00:00+00","2026-10-31 00:00:00+00","2026-10-30 12:00:00+00","2026-10-30 00:00:00+00","2026-10-29 12:00:00+00","2026-10-29 00:00:00+00"}'
+Sort  (cost=11913.97..11915.81 rows=734 width=663) (actual time=3.659..3.743 rows=3000.00 loops=1)
+  Sort Key: s.post_id, s.observed_at, s.collected_at, s.id
+  Sort Method: quicksort  Memory: 1550kB
+  Buffers: shared hit=3328 read=2
+  ->  Nested Loop  (cost=0.43..11879.04 rows=734 width=663) (actual time=0.030..2.494 rows=3000.00 loops=1)
+        Buffers: shared hit=3328 read=2
+        ->  Function Scan on reference  (cost=0.01..1.00 rows=100 width=24) (actual time=0.017..0.031 rows=100.00 loops=1)
+        ->  Index Scan using post_snapshots_post_id_observed_at_id_idx on post_snapshots s  (cost=0.43..118.45 rows=7 width=483) (actual time=0.003..0.014 rows=30.00 loops=100)
+              Index Cond: ((post_id = reference.id) AND (observed_at <= (reference.published_at + '50:00:00'::interval)) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+              Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+              Index Searches: 100
+              Buffers: shared hit=3328 read=2
+
+=== post analytics, 60-day-old post: completed, wall 109.7 ms, 9 statements, 0 with a sequential scan on a large table
+duration: 0.027 ms  plan:
+Query Text: SELECT email, hosted_domain FROM users WHERE id = $1 AND status = 'ACTIVE' FOR SHARE
+Query Parameters: $1 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.02 rows=1 width=36) (actual time=0.023..0.024 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on users  (cost=0.00..1.01 rows=1 width=36) (actual time=0.013..0.014 rows=1.00 loops=1)
+        Filter: ((id = '00000000-0000-4000-8000-00000000a001'::uuid) AND (status = 'ACTIVE'::user_status))
+        Buffers: shared hit=1
+
+duration: 0.013 ms  plan:
+Query Text: SELECT kind, personal_owner_user_id, lifecycle FROM scopes WHERE id = $1 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+LockRows  (cost=0.00..1.06 rows=1 width=30) (actual time=0.011..0.012 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on scopes  (cost=0.00..1.05 rows=1 width=30) (actual time=0.007..0.007 rows=1.00 loops=1)
+        Filter: (id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.006 ms  plan:
+Query Text: SELECT role, status FROM memberships WHERE scope_id = $1 AND user_id = $2 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.07 rows=1 width=14) (actual time=0.004..0.005 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on memberships  (cost=0.00..1.06 rows=1 width=14) (actual time=0.003..0.003 rows=1.00 loops=1)
+        Filter: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (user_id = '00000000-0000-4000-8000-00000000a001'::uuid))
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.024 ms  plan:
+Query Text: SELECT scope_accounts.platform FROM posts JOIN scope_accounts ON scope_accounts.id = posts.account_id AND scope_accounts.scope_id = posts.scope_id
+     WHERE posts.id = $1 AND posts.scope_id = $2 AND posts.deletion_state = 'ACTIVE'
+Query Parameters: $1 = '347454f4-2966-4526-94f1-80456d29ef22', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+Nested Loop  (cost=0.29..9.52 rows=1 width=2) (actual time=0.022..0.023 rows=1.00 loops=1)
+  Join Filter: (scope_accounts.id = posts.account_id)
+  Buffers: shared hit=3 read=1
+  ->  Index Scan using posts_id_scope_id_key on posts  (cost=0.29..8.31 rows=1 width=32) (actual time=0.018..0.019 rows=1.00 loops=1)
+        Index Cond: ((id = '347454f4-2966-4526-94f1-80456d29ef22'::uuid) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+        Filter: (deletion_state = 'ACTIVE'::text)
+        Index Searches: 1
+        Buffers: shared hit=2 read=1
+  ->  Seq Scan on scope_accounts  (cost=0.00..1.16 rows=4 width=34) (actual time=0.002..0.002 rows=1.00 loops=1)
+        Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Buffers: shared hit=1
+
+duration: 0.311 ms  plan:
+Query Text: SELECT id, observed_at, collected_at, likes::text, replies::text, reposts::text, impressions::text, quality, metric_metadata, source_version, metric_schema_version, supersedes_snapshot_id, trust
+     FROM post_snapshots WHERE post_id = $1 AND scope_id = $2
+Query Parameters: $1 = '347454f4-2966-4526-94f1-80456d29ef22', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+Bitmap Heap Scan on post_snapshots  (cost=5.09..348.69 rows=22 width=559) (actual time=0.024..0.175 rows=87.00 loops=1)
+  Recheck Cond: (post_id = '347454f4-2966-4526-94f1-80456d29ef22'::uuid)
+  Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+  Heap Blocks: exact=87
+  Buffers: shared hit=88 read=3
+  ->  Bitmap Index Scan on post_snapshots_post_id_observed_at_id_idx  (cost=0.00..5.08 rows=88 width=0) (actual time=0.012..0.012 rows=87.00 loops=1)
+        Index Cond: (post_id = '347454f4-2966-4526-94f1-80456d29ef22'::uuid)
+        Index Searches: 1
+        Buffers: shared hit=4
+
+duration: 0.010 ms  plan:
+Query Text: SELECT posts.id, posts.account_id, scope_accounts.platform, posts.published_at, COALESCE(posts.content_metadata ->> 'postKind', 'unclassified') AS post_kind
+     FROM posts JOIN scope_accounts ON scope_accounts.id = posts.account_id AND scope_accounts.scope_id = posts.scope_id
+     WHERE posts.id = $1 AND posts.scope_id = $2 AND posts.deletion_state = 'ACTIVE'
+Query Parameters: $1 = '347454f4-2966-4526-94f1-80456d29ef22', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+Nested Loop  (cost=0.29..9.52 rows=1 width=74) (actual time=0.007..0.008 rows=1.00 loops=1)
+  Join Filter: (scope_accounts.id = posts.account_id)
+  Buffers: shared hit=4
+  ->  Index Scan using posts_id_scope_id_key on posts  (cost=0.29..8.31 rows=1 width=61) (actual time=0.004..0.004 rows=1.00 loops=1)
+        Index Cond: ((id = '347454f4-2966-4526-94f1-80456d29ef22'::uuid) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+        Filter: (deletion_state = 'ACTIVE'::text)
+        Index Searches: 1
+        Buffers: shared hit=3
+  ->  Seq Scan on scope_accounts  (cost=0.00..1.16 rows=4 width=34) (actual time=0.002..0.002 rows=1.00 loops=1)
+        Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Buffers: shared hit=1
+
+duration: 0.203 ms  plan:
+Query Text: SELECT id, published_at FROM posts
+     WHERE scope_id = $1 AND account_id = $2 AND deletion_state = 'ACTIVE' AND published_at < $3 AND id <> $4
+       AND discovered_at <= $5 AND COALESCE(content_metadata ->> 'postKind', 'unclassified') = $6
+     ORDER BY published_at DESC, id DESC
+     LIMIT $7
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf', $3 = '2026-10-21 00:00:00+00', $4 = '347454f4-2966-4526-94f1-80456d29ef22', $5 = '2026-12-20 00:00:00+00', $6 = 'unclassified', $7 = '100'
+Limit  (cost=214.70..214.70 rows=1 width=24) (actual time=0.179..0.185 rows=100.00 loops=1)
+  Buffers: shared hit=12 read=8
+  ->  Sort  (cost=214.70..214.70 rows=1 width=24) (actual time=0.179..0.181 rows=100.00 loops=1)
+        Sort Key: published_at DESC, id DESC
+        Sort Method: top-N heapsort  Memory: 32kB
+        Buffers: shared hit=12 read=8
+        ->  Bitmap Heap Scan on posts  (cost=38.39..214.69 rows=1 width=24) (actual time=0.046..0.130 rows=610.00 loops=1)
+              Recheck Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (published_at < '2026-10-21 00:00:00+00'::timestamp with time zone))
+              Filter: ((id <> '347454f4-2966-4526-94f1-80456d29ef22'::uuid) AND (discovered_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (deletion_state = 'ACTIVE'::text) AND (COALESCE((content_metadata ->> 'postKind'::text), 'unclassified'::text) = 'unclassified'::text))
+              Heap Blocks: exact=11
+              Buffers: shared hit=12 read=8
+              ->  Bitmap Index Scan on posts_account_id_published_at_id_idx  (cost=0.00..38.38 rows=610 width=0) (actual time=0.040..0.040 rows=610.00 loops=1)
+                    Index Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (published_at < '2026-10-21 00:00:00+00'::timestamp with time zone))
+                    Index Searches: 1
+                    Buffers: shared hit=1 read=8
+
+duration: 0.234 ms  plan:
+Query Text: SELECT id, post_id, observed_at, collected_at, impressions::text, likes::text, replies::text, reposts::text, quality::text,
+  metric_metadata, source_kind::text, source_version, metric_schema_version, supersedes_snapshot_id, trust::text FROM post_snapshots
+     WHERE scope_id = $1 AND post_id = ANY($2::uuid[]) AND observed_at <= $3 AND collected_at <= $4
+     ORDER BY post_id, observed_at, collected_at, id
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '{347454f4-2966-4526-94f1-80456d29ef22}', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00'
+Sort  (cost=350.06..350.12 rows=22 width=663) (actual time=0.100..0.104 rows=87.00 loops=1)
+  Sort Key: post_id, observed_at, collected_at, id
+  Sort Method: quicksort  Memory: 67kB
+  Buffers: shared hit=91
+  ->  Bitmap Heap Scan on post_snapshots  (cost=5.31..349.57 rows=22 width=663) (actual time=0.018..0.077 rows=87.00 loops=1)
+        Recheck Cond: ((post_id = ANY ('{347454f4-2966-4526-94f1-80456d29ef22}'::uuid[])) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+        Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+        Heap Blocks: exact=87
+        Buffers: shared hit=91
+        ->  Bitmap Index Scan on post_snapshots_post_id_observed_at_id_idx  (cost=0.00..5.30 rows=88 width=0) (actual time=0.008..0.008 rows=87.00 loops=1)
+              Index Cond: ((post_id = ANY ('{347454f4-2966-4526-94f1-80456d29ef22}'::uuid[])) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+              Index Searches: 1
+              Buffers: shared hit=4
+
+duration: 35.377 ms  plan:
+Query Text: SELECT s.id, s.post_id, s.observed_at, s.collected_at, s.impressions::text, s.likes::text, s.replies::text, s.reposts::text, s.quality::text, s.metric_metadata, s.source_kind::text, s.source_version, s.metric_schema_version, s.supersedes_snapshot_id, s.trust::text
+     FROM unnest($2::uuid[], $6::timestamptz[]) AS reference(id, published_at)
+     JOIN post_snapshots s ON s.post_id = reference.id
+     WHERE s.scope_id = $1 AND s.observed_at <= $3 AND s.collected_at <= $4
+       AND s.observed_at <= reference.published_at + ($5::bigint * interval '1 millisecond')
+     ORDER BY s.post_id, s.observed_at, s.collected_at, s.id
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '{a9ffd864-3c6b-4801-8792-66fab075e030,92574b2b-ffa4-49f5-9ab6-31411c892f3f,87d79675-f726-4d49-95ff-1830a4abff47,c0df8031-6675-4fef-a694-397d7ea38f94,2bafd3ca-f403-48e9-9003-675d67d65f7d,2160318a-04eb-438f-b8ff-a30352437659,6404a0af-f9f6-4da3-9b86-58a3de48f690,711d2a85-3593-406c-996f-bb39c21dd362,5ee30ec7-0c0f-4433-8302-6be44e8dff09,e635d248-7e99-41bf-a9ee-d7e668b4b76d,ecde9ff5-da72-46d8-a9b6-b9664fa5da15,07c4a5c9-ba38-4580-8516-a7ee66aba8d8,9b45004d-7521-4459-b04e-4c6613e81f7c,71a30d21-3a60-46e4-afb5-0197910a2504,d38fa6b8-19d3-49c7-b03b-efbd77213d88,ed545a45-57d1-4182-8ce1-561b0ed29b60,1cee96d0-7691-470e-ab0e-45b7f5e1242b,c77bdbec-fb55-4ce1-bd5c-04366e702cbb,230e641e-8958-4921-a644-7ef0aceb1dce,43a29e91-0019-438f-bc6f-832780a04d91,1be56a92-4191-4e70-8031-e6c6e16041ea,7243b6a1-faa6-4470-924c-9352bfd8447b,621cb55a-b1c6-4782-bcca-eaadef500239,6694d36d-fade-4a0e-9459-6dd553dfba4b,d7d14c44-0ed8-4d64-9f33-1429e34090be,f3be9485-079b-459e-9d61-9d6b8d414d20,80ef7e5f-bc93-4542-b65e-e86c51ee1559,e646af5c-ac51-4f1f-a3e6-5a891a57432a,a6ddd6c8-1ea5-44ad-89d0-95dcd5b2d12c,d6c3d0df-ef9e-4d96-9257-1906eca2a15c,5d2dad0e-67b6-447f-8148-9537a6d8cc4f,3c6c45e2-5b13-4248-a9cd-62378a8dcfd3,01bcb933-867b-48ea-97c3-8fc4735e7fe4,b6ffad05-4079-4093-8a8e-d0d5b26b7b3c,3dc0a0ef-33a7-4b44-823a-16387f41ec4d,d06af0d8-a275-475d-a4d4-a54220ddfdfe,91a37bb1-b11a-496c-99d8-0f09c3c99cae,f475eab7-6333-4a8c-a3cc-f0910179910f,cdc7a5b9-f6ab-4b53-9b8d-dfdbeefe4be1,bb87d6c1-d448-44d7-84b9-710137f63fdd,15bbb612-61f1-4bb3-ac5c-be81271a3e88,f2d47c1b-b284-44fa-a09f-8f69df427d30,78fa0ec1-e64a-41d7-8a5d-c7333e3d3fd6,b84fcf74-5768-4a7b-8b6b-c851f91e5c94,5d01cd30-7407-4d6d-8013-c7396c24ea57,6a47dd44-04b6-4324-85d2-292f8d4621db,8a1e8cf4-1068-44c6-a045-aea071b25278,bfc8ea95-f477-4e7a-b2dd-a5826823b6d9,1476ebdf-ec58-4954-bfa1-a3e19997610e,90217758-5c0e-4bc8-ba55-3cebfa5e128d,db487c53-06c9-4a80-8f09-7f6e0afecc71,587e686e-9526-4605-8c5e-fae7adf7899a,c96f8637-d4ca-4bde-9636-a20bb2052b74,f76c4aad-bc1c-4cdf-9187-a84670b77cb8,a4ba74c3-da23-4c21-8a2c-63a56c00d967,27167e46-445c-4fcc-80c3-fc76cb2e04ef,2dba0d65-64b5-4746-a1dd-a3acff1c5e8c,b22cbaea-e3ff-4b61-967b-72f8cf643a7d,65fe5507-11e8-4bb8-9e6f-c38ee837a3f8,b880fafd-8868-468f-adad-1d72ac5a2a4c,0cc94e2c-1f54-47c2-9d02-3135b91d1309,e26bb398-3f7f-4c81-8239-654c930e7221,e8bfa4a6-8a68-4840-a0b2-351af1e912b3,9e4e1cf9-e2dd-4188-8d38-d85b0663870c,71b6d18b-f656-412b-a602-eddc7df7b37d,9c56e251-85b8-4b3c-9d11-2b1ad63db6bb,d1c7d7ab-eb84-459c-a52f-3999aa4d212c,426b5235-18b0-415f-90cd-cadc1e436b7c,0726f4eb-2f6c-486e-b1c9-0c8b50a1b14d,552e8768-21f7-40cd-b18f-c8e35110b077,f8d87798-1149-48a9-bccb-f871db9afb94,fd8e70aa-39bd-4a61-83b2-e1f66b771224,ed9c6b4e-5ba8-4418-8558-96fa785080ec,21d78fa2-ca99-4181-9bab-51d24fc0c385,185b3f4c-78b0-4de2-acbd-706a7e20512e,818f9c0c-9c45-43e4-b1d1-63245c85dfc3,d74c2ee1-9bce-42db-8669-0614fbadae50,9c4a2d8c-fd6f-4bff-b53f-46231bff5c19,7c81cad4-ceef-4e68-809e-d3f21340c465,1e3a551c-3f50-4dc8-9bd5-e4224f5368a4,329cc996-514a-40d8-a237-4bd2e2abaf7a,0ea20174-2f55-4467-bf68-703c605b0027,660470fb-c9c7-4574-8b80-df3fd538077d,7832b28f-8e33-476c-ab8a-03c25946d022,d0267e42-2309-4877-b2e5-cd4070472dc9,43316a69-79e9-4856-9e27-179ac15d664d,7e8b4f85-fa7b-48c8-9736-af7384251931,ef05db55-b050-426c-9d62-7ce9163d2db9,fcc70166-8b50-49cc-89d8-a5bd788e70b5,0a9e6861-e69c-417f-a599-820150cd4785,c76a7395-4347-494c-913a-e295f273aaf5,890b4ab5-98be-4103-bea5-4b44895f5982,50826a2a-3e57-4394-a04b-8d0bf1e2306a,c052aebf-34d2-4506-b773-aada254050b6,ed4b1199-5325-4d6b-a75f-7ea1db65f17c,1202ea59-5042-43b7-89c3-e05e4e0c499d,182e98a2-df72-48dc-9ac0-06990333200a,08e4b6de-9f10-4b0e-b31c-42d79cf7c36a,8849e692-bcf9-49b3-81c7-e4d70fd427a1,39ff86e1-9882-4797-8665-b6c711274fc4}', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = '5191200000', $6 = '{"2026-10-20 12:00:00+00","2026-10-20 00:00:00+00","2026-10-19 12:00:00+00","2026-10-19 00:00:00+00","2026-10-18 12:00:00+00","2026-10-18 00:00:00+00","2026-10-17 12:00:00+00","2026-10-17 00:00:00+00","2026-10-16 12:00:00+00","2026-10-16 00:00:00+00","2026-10-15 12:00:00+00","2026-10-15 00:00:00+00","2026-10-14 12:00:00+00","2026-10-14 00:00:00+00","2026-10-13 12:00:00+00","2026-10-13 00:00:00+00","2026-10-12 12:00:00+00","2026-10-12 00:00:00+00","2026-10-11 12:00:00+00","2026-10-11 00:00:00+00","2026-10-10 12:00:00+00","2026-10-10 00:00:00+00","2026-10-09 12:00:00+00","2026-10-09 00:00:00+00","2026-10-08 12:00:00+00","2026-10-08 00:00:00+00","2026-10-07 12:00:00+00","2026-10-07 00:00:00+00","2026-10-06 12:00:00+00","2026-10-06 00:00:00+00","2026-10-05 12:00:00+00","2026-10-05 00:00:00+00","2026-10-04 12:00:00+00","2026-10-04 00:00:00+00","2026-10-03 12:00:00+00","2026-10-03 00:00:00+00","2026-10-02 12:00:00+00","2026-10-02 00:00:00+00","2026-10-01 12:00:00+00","2026-10-01 00:00:00+00","2026-09-30 12:00:00+00","2026-09-30 00:00:00+00","2026-09-29 12:00:00+00","2026-09-29 00:00:00+00","2026-09-28 12:00:00+00","2026-09-28 00:00:00+00","2026-09-27 12:00:00+00","2026-09-27 00:00:00+00","2026-09-26 12:00:00+00","2026-09-26 00:00:00+00","2026-09-25 12:00:00+00","2026-09-25 00:00:00+00","2026-09-24 12:00:00+00","2026-09-24 00:00:00+00","2026-09-23 12:00:00+00","2026-09-23 00:00:00+00","2026-09-22 12:00:00+00","2026-09-22 00:00:00+00","2026-09-21 12:00:00+00","2026-09-21 00:00:00+00","2026-09-20 12:00:00+00","2026-09-20 00:00:00+00","2026-09-19 12:00:00+00","2026-09-19 00:00:00+00","2026-09-18 12:00:00+00","2026-09-18 00:00:00+00","2026-09-17 12:00:00+00","2026-09-17 00:00:00+00","2026-09-16 12:00:00+00","2026-09-16 00:00:00+00","2026-09-15 12:00:00+00","2026-09-15 00:00:00+00","2026-09-14 12:00:00+00","2026-09-14 00:00:00+00","2026-09-13 12:00:00+00","2026-09-13 00:00:00+00","2026-09-12 12:00:00+00","2026-09-12 00:00:00+00","2026-09-11 12:00:00+00","2026-09-11 00:00:00+00","2026-09-10 12:00:00+00","2026-09-10 00:00:00+00","2026-09-09 12:00:00+00","2026-09-09 00:00:00+00","2026-09-08 12:00:00+00","2026-09-08 00:00:00+00","2026-09-07 12:00:00+00","2026-09-07 00:00:00+00","2026-09-06 12:00:00+00","2026-09-06 00:00:00+00","2026-09-05 12:00:00+00","2026-09-05 00:00:00+00","2026-09-04 12:00:00+00","2026-09-04 00:00:00+00","2026-09-03 12:00:00+00","2026-09-03 00:00:00+00","2026-09-02 12:00:00+00","2026-09-02 00:00:00+00","2026-09-01 12:00:00+00","2026-09-01 00:00:00+00"}'
+Sort  (cost=11913.97..11915.81 rows=734 width=663) (actual time=14.736..15.953 rows=8700.00 loops=1)
+  Sort Key: s.post_id, s.observed_at, s.collected_at, s.id
+  Sort Method: external merge  Disk: 4168kB
+  Buffers: shared hit=9080 read=15, temp read=521 written=522
+  ->  Nested Loop  (cost=0.43..11879.04 rows=734 width=663) (actual time=0.035..7.246 rows=8700.00 loops=1)
+        Buffers: shared hit=9080 read=15
+        ->  Function Scan on reference  (cost=0.01..1.00 rows=100 width=24) (actual time=0.018..0.033 rows=100.00 loops=1)
+        ->  Index Scan using post_snapshots_post_id_observed_at_id_idx on post_snapshots s  (cost=0.43..118.45 rows=7 width=483) (actual time=0.004..0.038 rows=87.00 loops=100)
+              Index Cond: ((post_id = reference.id) AND (observed_at <= (reference.published_at + '1442:00:00'::interval)) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+              Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+              Index Searches: 100
+              Buffers: shared hit=9080 read=15
+
+=== cohort detail (likes), 2-day-old post: completed, wall 29.9 ms, 7 statements, 0 with a sequential scan on a large table
+duration: 0.022 ms  plan:
+Query Text: SELECT email, hosted_domain FROM users WHERE id = $1 AND status = 'ACTIVE' FOR SHARE
+Query Parameters: $1 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.02 rows=1 width=36) (actual time=0.018..0.019 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on users  (cost=0.00..1.01 rows=1 width=36) (actual time=0.011..0.011 rows=1.00 loops=1)
+        Filter: ((id = '00000000-0000-4000-8000-00000000a001'::uuid) AND (status = 'ACTIVE'::user_status))
+        Buffers: shared hit=1
+
+duration: 0.012 ms  plan:
+Query Text: SELECT kind, personal_owner_user_id, lifecycle FROM scopes WHERE id = $1 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+LockRows  (cost=0.00..1.06 rows=1 width=30) (actual time=0.009..0.010 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on scopes  (cost=0.00..1.05 rows=1 width=30) (actual time=0.006..0.007 rows=1.00 loops=1)
+        Filter: (id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.010 ms  plan:
+Query Text: SELECT role, status FROM memberships WHERE scope_id = $1 AND user_id = $2 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.07 rows=1 width=14) (actual time=0.007..0.008 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on memberships  (cost=0.00..1.06 rows=1 width=14) (actual time=0.005..0.005 rows=1.00 loops=1)
+        Filter: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (user_id = '00000000-0000-4000-8000-00000000a001'::uuid))
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.021 ms  plan:
+Query Text: SELECT posts.id, posts.account_id, scope_accounts.platform, posts.published_at, COALESCE(posts.content_metadata ->> 'postKind', 'unclassified') AS post_kind
+     FROM posts JOIN scope_accounts ON scope_accounts.id = posts.account_id AND scope_accounts.scope_id = posts.scope_id
+     WHERE posts.id = $1 AND posts.scope_id = $2 AND posts.deletion_state = 'ACTIVE'
+Query Parameters: $1 = '52008cfb-dd90-40e8-a72d-b46664a95a1a', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+Nested Loop  (cost=0.29..9.52 rows=1 width=74) (actual time=0.016..0.018 rows=1.00 loops=1)
+  Join Filter: (scope_accounts.id = posts.account_id)
+  Rows Removed by Join Filter: 1
+  Buffers: shared hit=4
+  ->  Index Scan using posts_id_scope_id_key on posts  (cost=0.29..8.31 rows=1 width=61) (actual time=0.010..0.011 rows=1.00 loops=1)
+        Index Cond: ((id = '52008cfb-dd90-40e8-a72d-b46664a95a1a'::uuid) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+        Filter: (deletion_state = 'ACTIVE'::text)
+        Index Searches: 1
+        Buffers: shared hit=3
+  ->  Seq Scan on scope_accounts  (cost=0.00..1.16 rows=4 width=34) (actual time=0.004..0.004 rows=2.00 loops=1)
+        Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Buffers: shared hit=1
+
+duration: 0.377 ms  plan:
+Query Text: SELECT id, published_at FROM posts
+     WHERE scope_id = $1 AND account_id = $2 AND deletion_state = 'ACTIVE' AND published_at < $3 AND id <> $4
+       AND discovered_at <= $5 AND COALESCE(content_metadata ->> 'postKind', 'unclassified') = $6
+     ORDER BY published_at DESC, id DESC
+     LIMIT $7
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '5391933a-7652-4444-9bcf-1f2762b08d43', $3 = '2026-12-18 00:00:00+00', $4 = '52008cfb-dd90-40e8-a72d-b46664a95a1a', $5 = '2026-12-20 00:00:00+00', $6 = 'unclassified', $7 = '100'
+Limit  (cost=227.34..227.34 rows=1 width=24) (actual time=0.353..0.359 rows=100.00 loops=1)
+  Buffers: shared hit=25
+  ->  Sort  (cost=227.34..227.34 rows=1 width=24) (actual time=0.351..0.354 rows=100.00 loops=1)
+        Sort Key: published_at DESC, id DESC
+        Sort Method: top-N heapsort  Memory: 32kB
+        Buffers: shared hit=25
+        ->  Bitmap Heap Scan on posts  (cost=47.55..227.33 rows=1 width=24) (actual time=0.053..0.287 rows=726.00 loops=1)
+              Recheck Cond: ((account_id = '5391933a-7652-4444-9bcf-1f2762b08d43'::uuid) AND (published_at < '2026-12-18 00:00:00+00'::timestamp with time zone))
+              Filter: ((id <> '52008cfb-dd90-40e8-a72d-b46664a95a1a'::uuid) AND (discovered_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (deletion_state = 'ACTIVE'::text) AND (COALESCE((content_metadata ->> 'postKind'::text), 'unclassified'::text) = 'unclassified'::text))
+              Heap Blocks: exact=14
+              Buffers: shared hit=25
+              ->  Bitmap Index Scan on posts_account_id_published_at_id_idx  (cost=0.00..47.54 rows=726 width=0) (actual time=0.038..0.038 rows=726.00 loops=1)
+                    Index Cond: ((account_id = '5391933a-7652-4444-9bcf-1f2762b08d43'::uuid) AND (published_at < '2026-12-18 00:00:00+00'::timestamp with time zone))
+                    Index Searches: 1
+                    Buffers: shared hit=11
+
+duration: 0.175 ms  plan:
+Query Text: SELECT id, post_id, observed_at, collected_at, impressions::text, likes::text, replies::text, reposts::text, quality::text,
+  metric_metadata, source_kind::text, source_version, metric_schema_version, supersedes_snapshot_id, trust::text FROM post_snapshots
+     WHERE scope_id = $1 AND post_id = ANY($2::uuid[]) AND observed_at <= $3 AND collected_at <= $4
+     ORDER BY post_id, observed_at, collected_at, id
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '{52008cfb-dd90-40e8-a72d-b46664a95a1a}', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00'
+Sort  (cost=350.06..350.12 rows=22 width=663) (actual time=0.091..0.093 rows=29.00 loops=1)
+  Sort Key: post_id, observed_at, collected_at, id
+  Sort Method: quicksort  Memory: 39kB
+  Buffers: shared hit=34
+  ->  Bitmap Heap Scan on post_snapshots  (cost=5.31..349.57 rows=22 width=663) (actual time=0.030..0.076 rows=29.00 loops=1)
+        Recheck Cond: ((post_id = ANY ('{52008cfb-dd90-40e8-a72d-b46664a95a1a}'::uuid[])) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+        Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+        Rows Removed by Filter: 1
+        Heap Blocks: exact=30
+        Buffers: shared hit=34
+        ->  Bitmap Index Scan on post_snapshots_post_id_observed_at_id_idx  (cost=0.00..5.30 rows=88 width=0) (actual time=0.019..0.019 rows=30.00 loops=1)
+              Index Cond: ((post_id = ANY ('{52008cfb-dd90-40e8-a72d-b46664a95a1a}'::uuid[])) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+              Index Searches: 1
+              Buffers: shared hit=4
+
+duration: 6.901 ms  plan:
+Query Text: SELECT s.id, s.post_id, s.observed_at, s.collected_at, s.impressions::text, s.likes::text, s.replies::text, s.reposts::text, s.quality::text, s.metric_metadata, s.source_kind::text, s.source_version, s.metric_schema_version, s.supersedes_snapshot_id, s.trust::text
+     FROM unnest($2::uuid[], $6::timestamptz[]) AS reference(id, published_at)
+     JOIN post_snapshots s ON s.post_id = reference.id
+     WHERE s.scope_id = $1 AND s.observed_at <= $3 AND s.collected_at <= $4
+       AND s.observed_at <= reference.published_at + ($5::bigint * interval '1 millisecond')
+     ORDER BY s.post_id, s.observed_at, s.collected_at, s.id
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '{65268436-1b4d-4b02-bfe5-8e1457398452,6ceef74b-49dc-48ca-97ac-ad11d91c1223,403f82ee-c337-4b8f-b47c-b9ad659297a4,e161286f-fdda-49f4-8792-04854e386040,8802be1e-af65-4a7e-a123-05ecde7c0b6a,04ce1953-f0f7-4e86-9b92-9ab2672934ff,330e75dd-983c-4fae-b2a4-826f738cb9f5,e10183d8-4243-4206-9db8-7c4239bf3a28,5f7585c8-a194-43ba-82f8-5bc6dacc958d,77b1aa96-7653-4a00-b17a-1949a4a67c08,105e9463-b7bd-4dd4-b045-cdaab4cf9dc2,d62beba8-331d-42d7-8e98-3ec839fb1f3b,b6ed7725-f3cf-484b-af73-568595deab20,a5e6aecf-512e-472e-bcf2-919741c4e6cc,698b5cb7-7e59-4e1e-b23b-02d77fa54ccc,57183095-394b-435d-aab8-9729568cd752,c0046562-38a0-419e-a9fa-e7cb022daa70,77635b26-fe97-4282-a829-2c26b6fed826,1279915f-8ebf-43e4-9018-9e0c98cdc20d,7496f917-18bf-48a2-8854-4676e9802b18,45bfaf6d-bee9-479b-8b12-bef8d13df3ef,b09f2c28-19cd-4126-8e1f-115d9b16d42f,2a39f7ce-ccb8-4bce-b81c-5c10fafb9c68,7d3c3757-f0f1-4fde-bfc9-60f8214efea7,3e270abb-4389-4aaa-b009-01c1a2bdbed3,035dd330-9784-477a-96da-7169cfb8842f,7b6e6063-15e6-49ac-8b0d-6d4eb9fc5105,90e0585b-59f0-43a2-94b0-8fbf3953d7a1,c5d63741-53b0-45cf-8d2e-74951829156b,936f33bf-fac0-47e7-88ff-50cd11f360fa,b9071238-959b-470e-b626-ce8b12b71afd,87751b44-5173-45f9-9d59-ac472251b9c2,2d16488e-b95c-46de-a434-e3826ea5c04a,76eed3fc-6863-44b1-8158-668fc8083305,20ac0b9b-1a7a-4484-ac38-12571f88125f,732584a0-08fe-409f-8136-e93c835c5b8e,3484ef5c-935c-4137-80db-16daa55f4c41,88cf023f-337c-43b2-af28-1434f6bbc642,483b01d5-427c-44e8-860f-aedbfbb5d56c,edd6b03c-4840-4d36-ba82-6fa7d69b772b,a3cc84bf-4ae4-47f7-977d-677ea11866c2,a1aaf268-6a48-47ea-a7c4-d313ef650ce0,6629ec87-af49-4273-ba9c-6d61df826622,2794cfc4-db43-4743-9fd6-a7ff6e64d044,28a284ea-b334-474f-b1e4-3a3bedf73b3d,f22961f6-0d64-493d-9670-11c94ea5a6d8,86f7cb77-bfef-4853-98fc-69b2886474a8,26d845bc-48bb-4eb8-9989-6f038ad6fd3e,27211e45-cdf4-4097-8a03-c5fbf5187957,0a0e428c-80fe-4277-849d-77c89dbd4182,28bc8c70-7aa1-45a4-805e-a25617c0bb5e,deba8a5d-7f6a-452d-b295-6cb19ed9bc61,5ec1c44b-8258-41e3-98e8-ae05cc7cf78c,d63c6c4b-5f5d-43e1-98a1-802d6d7c2b96,fe819b7f-3a00-401f-a49b-16e55f4cdccf,6dafe0f2-c090-4b73-8c1b-cbc14790a7ba,d770eaea-0c63-4c65-8b9b-807af46e9e58,c0aad94f-ce62-4346-949c-8f88f545d3df,d305f758-0f98-41cb-ba1b-89e2b2092a3c,5c8874b3-23fc-43a7-a6e1-4b6707af3d3f,58c07093-334a-4b52-949a-e7e4aac67666,9c24c97d-5ce7-4274-88d5-5ec9e104274b,d3ad064c-fcbd-4b4d-a93d-b4a3f1863f94,b4ce485a-3ac4-45bf-b5b1-9c47be7cc2ff,53f45d68-2603-45c5-aaa1-972ee050055c,d6008f29-675e-4bf7-b540-1f2b065eded7,4cf00275-b516-4443-b3b9-d2ed2f08542c,47ca8682-183b-41bb-9b0d-5cadd3b60c3a,b8071fea-04d9-43f7-82a8-5f6af15a0983,17d9f95b-8df4-48fc-84a3-7a86bbdcc385,f4058212-db31-4342-a20f-384914230115,d5f437ef-dd2c-4749-a609-bf3a9fad7653,52335559-e20c-42a8-9a9d-a42992bafef4,37b125fe-6ca7-443d-8202-fe654d68b2a9,e53a6e55-bc7b-456c-9f89-ee97cb77ea37,8ae9b092-904a-416f-933b-5c2e6c94c20c,eaa0fcb5-5e54-4165-bbe6-a4d54349488f,b3bd0a77-2dd8-4577-ba95-b4c27ce16d6f,bbb81ba7-a145-48ae-869e-8910fc4c281b,fd8f4431-2cd3-45df-8caf-1dbeb512ac24,bb4e7c2c-e09f-4806-a021-eee6d8412d06,1d17786c-6e5e-4c55-a47e-cce2f3d47ff7,e2db445b-6c22-4d83-8643-a797951db5df,2f1cb480-f97c-4eaa-b4e4-ac58ef472b2c,ad21f52a-b579-4141-bd54-c51edcf38469,e603f0d6-78d9-4c05-986e-01b95d9118bc,e383d437-6a97-4659-a22b-c994b8d16efd,e6a7ae05-312e-4394-917b-60ea27db90c2,eaaaeecb-c401-44b1-8168-e104a16b11b4,929c3a54-66b0-46fd-8fa8-c1e82025a93c,9f82061d-1c22-479e-91bb-42fe38942bf0,f187cdc5-d32d-4b44-9ab9-ebb5d91eea4b,216d9e5b-e1d6-47ca-84b4-439217390421,5deff1f3-443a-4b17-9695-c8e8c3d15d6b,0c0d057a-24a1-489e-aa26-d1ef9cfc6ace,200452f2-9efc-45d6-874d-65c1e9649a23,36b7c46e-5308-4fed-8798-c96e5a77cc55,e563dc19-f2b0-4610-b0d1-2641faac0cb8,743096d7-5af7-417d-ba1a-0c6d738491b9,256d84ed-2915-4586-83ca-262ce5043612}', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = '180000000', $6 = '{"2026-12-17 12:00:00+00","2026-12-17 00:00:00+00","2026-12-16 12:00:00+00","2026-12-16 00:00:00+00","2026-12-15 12:00:00+00","2026-12-15 00:00:00+00","2026-12-14 12:00:00+00","2026-12-14 00:00:00+00","2026-12-13 12:00:00+00","2026-12-13 00:00:00+00","2026-12-12 12:00:00+00","2026-12-12 00:00:00+00","2026-12-11 12:00:00+00","2026-12-11 00:00:00+00","2026-12-10 12:00:00+00","2026-12-10 00:00:00+00","2026-12-09 12:00:00+00","2026-12-09 00:00:00+00","2026-12-08 12:00:00+00","2026-12-08 00:00:00+00","2026-12-07 12:00:00+00","2026-12-07 00:00:00+00","2026-12-06 12:00:00+00","2026-12-06 00:00:00+00","2026-12-05 12:00:00+00","2026-12-05 00:00:00+00","2026-12-04 12:00:00+00","2026-12-04 00:00:00+00","2026-12-03 12:00:00+00","2026-12-03 00:00:00+00","2026-12-02 12:00:00+00","2026-12-02 00:00:00+00","2026-12-01 12:00:00+00","2026-12-01 00:00:00+00","2026-11-30 12:00:00+00","2026-11-30 00:00:00+00","2026-11-29 12:00:00+00","2026-11-29 00:00:00+00","2026-11-28 12:00:00+00","2026-11-28 00:00:00+00","2026-11-27 12:00:00+00","2026-11-27 00:00:00+00","2026-11-26 12:00:00+00","2026-11-26 00:00:00+00","2026-11-25 12:00:00+00","2026-11-25 00:00:00+00","2026-11-24 12:00:00+00","2026-11-24 00:00:00+00","2026-11-23 12:00:00+00","2026-11-23 00:00:00+00","2026-11-22 12:00:00+00","2026-11-22 00:00:00+00","2026-11-21 12:00:00+00","2026-11-21 00:00:00+00","2026-11-20 12:00:00+00","2026-11-20 00:00:00+00","2026-11-19 12:00:00+00","2026-11-19 00:00:00+00","2026-11-18 12:00:00+00","2026-11-18 00:00:00+00","2026-11-17 12:00:00+00","2026-11-17 00:00:00+00","2026-11-16 12:00:00+00","2026-11-16 00:00:00+00","2026-11-15 12:00:00+00","2026-11-15 00:00:00+00","2026-11-14 12:00:00+00","2026-11-14 00:00:00+00","2026-11-13 12:00:00+00","2026-11-13 00:00:00+00","2026-11-12 12:00:00+00","2026-11-12 00:00:00+00","2026-11-11 12:00:00+00","2026-11-11 00:00:00+00","2026-11-10 12:00:00+00","2026-11-10 00:00:00+00","2026-11-09 12:00:00+00","2026-11-09 00:00:00+00","2026-11-08 12:00:00+00","2026-11-08 00:00:00+00","2026-11-07 12:00:00+00","2026-11-07 00:00:00+00","2026-11-06 12:00:00+00","2026-11-06 00:00:00+00","2026-11-05 12:00:00+00","2026-11-05 00:00:00+00","2026-11-04 12:00:00+00","2026-11-04 00:00:00+00","2026-11-03 12:00:00+00","2026-11-03 00:00:00+00","2026-11-02 12:00:00+00","2026-11-02 00:00:00+00","2026-11-01 12:00:00+00","2026-11-01 00:00:00+00","2026-10-31 12:00:00+00","2026-10-31 00:00:00+00","2026-10-30 12:00:00+00","2026-10-30 00:00:00+00","2026-10-29 12:00:00+00","2026-10-29 00:00:00+00"}'
+Sort  (cost=11913.97..11915.81 rows=734 width=663) (actual time=2.847..2.930 rows=3000.00 loops=1)
+  Sort Key: s.post_id, s.observed_at, s.collected_at, s.id
+  Sort Method: quicksort  Memory: 1550kB
+  Buffers: shared hit=3330
+  ->  Nested Loop  (cost=0.43..11879.04 rows=734 width=663) (actual time=0.022..1.799 rows=3000.00 loops=1)
+        Buffers: shared hit=3330
+        ->  Function Scan on reference  (cost=0.01..1.00 rows=100 width=24) (actual time=0.010..0.017 rows=100.00 loops=1)
+        ->  Index Scan using post_snapshots_post_id_observed_at_id_idx on post_snapshots s  (cost=0.43..118.45 rows=7 width=483) (actual time=0.003..0.010 rows=30.00 loops=100)
+              Index Cond: ((post_id = reference.id) AND (observed_at <= (reference.published_at + '50:00:00'::interval)) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+              Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+              Index Searches: 100
+              Buffers: shared hit=3330
+
+=== overview, 7-day window: completed, wall 18.4 ms, 6 statements, 1 with a sequential scan on a large table
+duration: 0.024 ms  plan:
+Query Text: SELECT email, hosted_domain FROM users WHERE id = $1 AND status = 'ACTIVE' FOR SHARE
+Query Parameters: $1 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.02 rows=1 width=36) (actual time=0.020..0.022 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on users  (cost=0.00..1.01 rows=1 width=36) (actual time=0.012..0.013 rows=1.00 loops=1)
+        Filter: ((id = '00000000-0000-4000-8000-00000000a001'::uuid) AND (status = 'ACTIVE'::user_status))
+        Buffers: shared hit=1
+
+duration: 0.014 ms  plan:
+Query Text: SELECT kind, personal_owner_user_id, lifecycle FROM scopes WHERE id = $1 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+LockRows  (cost=0.00..1.06 rows=1 width=30) (actual time=0.011..0.012 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on scopes  (cost=0.00..1.05 rows=1 width=30) (actual time=0.007..0.008 rows=1.00 loops=1)
+        Filter: (id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.013 ms  plan:
+Query Text: SELECT role, status FROM memberships WHERE scope_id = $1 AND user_id = $2 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.07 rows=1 width=14) (actual time=0.009..0.011 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on memberships  (cost=0.00..1.06 rows=1 width=14) (actual time=0.007..0.007 rows=1.00 loops=1)
+        Filter: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (user_id = '00000000-0000-4000-8000-00000000a001'::uuid))
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.013 ms  plan:
+Query Text: SELECT id, platform, display_handle FROM scope_accounts WHERE scope_id = $1 AND ($2::uuid IS NULL OR id = $2) AND ($2::uuid IS NOT NULL OR $3::timestamptz IS NULL OR created_at <= $3) ORDER BY created_at, id
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = NULL, $3 = '2026-12-20 00:00:00+00'
+Sort  (cost=1.21..1.21 rows=1 width=33) (actual time=0.012..0.013 rows=0.00 loops=1)
+  Sort Key: created_at, id
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=1
+  ->  Seq Scan on scope_accounts  (cost=0.00..1.20 rows=1 width=33) (actual time=0.008..0.008 rows=0.00 loops=1)
+        Filter: ((created_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+        Rows Removed by Filter: 13
+        Buffers: shared hit=1
+
+duration: 0.921 ms  plan:
+Query Text: WITH selected AS (
+         SELECT posts.id, accounts.platform
+         FROM posts JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
+         WHERE posts.scope_id = $1 AND posts.deletion_state = 'ACTIVE' AND posts.published_at >= $2 AND posts.published_at <= $3
+           AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
+         ORDER BY posts.published_at, posts.id
+         LIMIT 5001
+       )
+       SELECT selected.id AS post_id, selected.platform, latest.id AS latest_id, latest.post_id AS latest_post_id, latest.observed_at AS latest_observed_at, latest.collected_at AS latest_collected_at, latest.impressions::text AS latest_impressions, latest.likes::text AS latest_likes, latest.replies::text AS latest_replies, latest.reposts::text AS latest_reposts, latest.quality::text AS latest_quality, latest.metric_metadata AS latest_metric_metadata, latest.source_kind::text AS latest_source_kind, latest.source_version AS latest_source_version, latest.metric_schema_version AS latest_metric_schema_version, latest.supersedes_snapshot_id AS latest_supersedes_snapshot_id, latest.trust::text AS latest_trust
+       FROM selected
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND 
+  s.observed_at <= $3 AND s.collected_at <= $4
+  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = s.id AND correction.observed_at <= $3 AND correction.collected_at <= $4)
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) latest ON true
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '2026-12-13 00:00:00+00', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = NULL
+Nested Loop Left Join  (cost=136.84..2243.90 rows=51 width=681) (actual time=0.104..0.744 rows=49.00 loops=1)
+  Buffers: shared hit=393
+  ->  Limit  (cost=115.26..115.39 rows=51 width=26) (actual time=0.075..0.087 rows=49.00 loops=1)
+        Buffers: shared hit=8
+        ->  Sort  (cost=115.26..115.39 rows=51 width=26) (actual time=0.074..0.082 rows=49.00 loops=1)
+              Sort Key: posts.published_at, posts.id
+              Sort Method: quicksort  Memory: 28kB
+              Buffers: shared hit=8
+              ->  Hash Join  (cost=6.15..113.82 rows=51 width=26) (actual time=0.043..0.061 rows=49.00 loops=1)
+                    Hash Cond: (posts.account_id = accounts.id)
+                    Buffers: shared hit=8
+                    ->  Bitmap Heap Scan on posts  (cost=4.94..112.42 rows=51 width=56) (actual time=0.028..0.038 rows=49.00 loops=1)
+                          Recheck Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (published_at >= '2026-12-13 00:00:00+00'::timestamp with time zone) AND (published_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Filter: ((discovered_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (deletion_state = 'ACTIVE'::text))
+                          Heap Blocks: exact=4
+                          Buffers: shared hit=7
+                          ->  Bitmap Index Scan on posts_scope_id_published_at_id_idx  (cost=0.00..4.92 rows=51 width=0) (actual time=0.015..0.016 rows=49.00 loops=1)
+                                Index Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (published_at >= '2026-12-13 00:00:00+00'::timestamp with time zone) AND (published_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                                Index Searches: 1
+                                Buffers: shared hit=3
+                    ->  Hash  (cost=1.16..1.16 rows=4 width=34) (actual time=0.011..0.011 rows=4.00 loops=1)
+                          Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                          Buffers: shared hit=1
+                          ->  Seq Scan on scope_accounts accounts  (cost=0.00..1.16 rows=4 width=34) (actual time=0.006..0.007 rows=4.00 loops=1)
+                                Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+                                Rows Removed by Filter: 9
+                                Buffers: shared hit=1
+  ->  Limit  (cost=21.58..41.67 rows=1 width=663) (actual time=0.012..0.012 rows=1.00 loops=49)
+        Buffers: shared hit=385
+        ->  Incremental Sort  (cost=21.58..463.59 rows=22 width=663) (actual time=0.012..0.012 rows=1.00 loops=49)
+              Sort Key: s.observed_at DESC, s.collected_at DESC, s.id DESC
+              Presorted Key: s.observed_at
+              Full-sort Groups: 49  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+              Buffers: shared hit=385
+              ->  Nested Loop Anti Join  (cost=0.57..462.60 rows=22 width=663) (actual time=0.008..0.010 rows=2.00 loops=49)
+                    Buffers: shared hit=385
+                    ->  Index Scan Backward using post_snapshots_post_id_observed_at_id_idx on post_snapshots s  (cost=0.42..358.59 rows=22 width=483) (actual time=0.006..0.007 rows=2.00 loops=49)
+                          Index Cond: ((post_id = posts.id) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+                          Rows Removed by Filter: 1
+                          Index Searches: 49
+                          Buffers: shared hit=287
+                    ->  Index Scan using post_snapshots_supersedes_snapshot_id_idx on post_snapshots correction  (cost=0.14..4.53 rows=1 width=16) (actual time=0.001..0.001 rows=0.00 loops=98)
+                          Index Cond: (supersedes_snapshot_id = s.id)
+                          Filter: ((observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Index Searches: 98
+                          Buffers: shared hit=98
+
+duration: 9.693 ms  plan:
+Query Text: WITH observed AS (
+         SELECT DISTINCT s.post_id FROM post_snapshots s
+         WHERE s.scope_id = $1 AND s.observed_at > $2 AND s.observed_at <= $3 AND s.collected_at <= $4
+       ), selected AS (
+         SELECT posts.id, accounts.platform, posts.published_at
+         FROM observed JOIN posts ON posts.id = observed.post_id AND posts.scope_id = $1
+         JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
+         WHERE posts.deletion_state = 'ACTIVE' AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
+         ORDER BY posts.id
+         LIMIT 5001
+       )
+       SELECT selected.id AS post_id, selected.platform, selected.published_at, startobs.id AS startobs_id, startobs.post_id AS startobs_post_id, startobs.observed_at AS startobs_observed_at, startobs.collected_at AS startobs_collected_at, startobs.impressions::text AS startobs_impressions, startobs.likes::text AS startobs_likes, startobs.replies::text AS startobs_replies, startobs.reposts::text AS startobs_reposts, startobs.quality::text AS startobs_quality, startobs.metric_metadata AS startobs_metric_metadata, startobs.source_kind::text AS startobs_source_kind, startobs.source_version AS startobs_source_version, startobs.metric_schema_version AS startobs_metric_schema_version, startobs.supersedes_snapshot_id AS startobs_supersedes_snapshot_id, startobs.trust::text AS startobs_trust, endobs.id AS endobs_id, endobs.post_id AS endobs_post_id, endobs.observed_at AS endobs_observed_at, endobs.collected_at AS endobs_collected_at, endobs.impressions::text AS endobs_impressions, endobs.likes::text AS endobs_likes, endobs.replies::text AS endobs_replies, endobs.reposts::text AS endobs_reposts, endobs.quality::text AS endobs_quality, endobs.metric_metadata AS endobs_metric_metadata, endobs.source_kind::text AS endobs_source_kind, endobs.source_version AS endobs_source_version, endobs.metric_schema_version AS endobs_metric_schema_version, endobs.supersedes_snapshot_id AS endobs_supersedes_snapshot_id, endobs.trust::text AS endobs_trust
+       FROM selected
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND 
+  s.observed_at <= $2 AND s.collected_at <= $4
+  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = s.id AND correction.observed_at <= $2 AND correction.collected_at <= $4)
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) startobs ON true
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND 
+  s.observed_at <= $3 AND s.collected_at <= $4
+  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = s.id AND correction.observed_at <= $3 AND correction.collected_at <= $4)
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) endobs ON true
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '2026-12-13 00:00:00+00', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = NULL
+Nested Loop Left Join  (cost=12579.02..83608.51 rows=859 width=1352) (actual time=2.674..8.192 rows=544.00 loops=1)
+  Buffers: shared hit=8093 read=175
+  ->  Nested Loop Left Join  (cost=12557.44..47736.29 rows=859 width=509) (actual time=2.663..5.488 rows=544.00 loops=1)
+        Buffers: shared hit=4174 read=175
+        ->  Limit  (cost=12536.23..12538.37 rows=859 width=26) (actual time=2.641..2.696 rows=544.00 loops=1)
+              Buffers: shared hit=544 read=175
+              ->  Sort  (cost=12536.23..12538.37 rows=859 width=26) (actual time=2.641..2.666 rows=544.00 loops=1)
+                    Sort Key: posts.id
+                    Sort Method: quicksort  Memory: 63kB
+                    Buffers: shared hit=544 read=175
+                    ->  Nested Loop  (cost=12119.63..12494.36 rows=859 width=26) (actual time=1.599..2.549 rows=544.00 loops=1)
+                          Join Filter: (accounts.id = posts.account_id)
+                          Rows Removed by Join Filter: 570
+                          Buffers: shared hit=544 read=175
+                          ->  Hash Join  (cost=12119.63..12444.03 rows=859 width=56) (actual time=1.592..2.455 rows=544.00 loops=1)
+                                Hash Cond: (posts.id = s.post_id)
+                                Buffers: shared hit=543 read=175
+                                ->  Seq Scan on posts  (cost=0.00..317.69 rows=2555 width=56) (actual time=0.006..0.754 rows=2555.00 loops=1)
+                                      Filter: ((discovered_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (deletion_state = 'ACTIVE'::text))
+                                      Rows Removed by Filter: 6570
+                                      Buffers: shared hit=45 read=113
+                                ->  Hash  (cost=12081.27..12081.27 rows=3069 width=16) (actual time=1.582..1.583 rows=544.00 loops=1)
+                                      Buckets: 4096  Batches: 1  Memory Usage: 58kB
+                                      Buffers: shared hit=498 read=62
+                                      ->  HashAggregate  (cost=12050.58..12081.27 rows=3069 width=16) (actual time=1.516..1.547 rows=544.00 loops=1)
+                                            Group Key: s.post_id
+                                            Batches: 1  Memory Usage: 121kB
+                                            Buffers: shared hit=498 read=62
+                                            ->  Bitmap Heap Scan on post_snapshots s  (cost=64.49..12041.17 rows=3766 width=16) (actual time=0.304..1.216 rows=3723.00 loops=1)
+                                                  Recheck Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (observed_at > '2026-12-13 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                                                  Filter: (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone)
+                                                  Rows Removed by Filter: 135
+                                                  Heap Blocks: exact=553
+                                                  Buffers: shared hit=498 read=62
+                                                  ->  Bitmap Index Scan on post_snapshots_scope_id_observed_at_idx  (cost=0.00..63.55 rows=3770 width=0) (actual time=0.165..0.165 rows=3858.00 loops=1)
+                                                        Index Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (observed_at > '2026-12-13 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                                                        Index Searches: 1
+                                                        Buffers: shared hit=6 read=1
+                          ->  Materialize  (cost=0.00..1.18 rows=4 width=34) (actual time=0.000..0.000 rows=2.05 loops=544)
+                                Storage: Memory  Maximum Storage: 17kB
+                                Buffers: shared hit=1
+                                ->  Seq Scan on scope_accounts accounts  (cost=0.00..1.16 rows=4 width=34) (actual time=0.004..0.005 rows=4.00 loops=1)
+                                      Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+                                      Rows Removed by Filter: 9
+                                      Buffers: shared hit=1
+        ->  Limit  (cost=21.21..40.96 rows=1 width=663) (actual time=0.005..0.005 rows=0.91 loops=544)
+              Buffers: shared hit=3630
+              ->  Incremental Sort  (cost=21.21..455.54 rows=22 width=663) (actual time=0.005..0.005 rows=0.91 loops=544)
+                    Sort Key: s_1.observed_at DESC, s_1.collected_at DESC, s_1.id DESC
+                    Presorted Key: s_1.observed_at
+                    Full-sort Groups: 544  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+                    Buffers: shared hit=3630
+                    ->  Nested Loop Anti Join  (cost=0.57..454.55 rows=22 width=663) (actual time=0.003..0.004 rows=1.82 loops=544)
+                          Buffers: shared hit=3630
+                          ->  Index Scan Backward using post_snapshots_post_id_observed_at_id_idx on post_snapshots s_1  (cost=0.42..350.54 rows=22 width=483) (actual time=0.003..0.003 rows=1.82 loops=544)
+                                Index Cond: ((post_id = posts.id) AND (observed_at <= '2026-12-13 00:00:00+00'::timestamp with time zone))
+                                Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+                                Index Searches: 544
+                                Buffers: shared hit=2640
+                          ->  Index Scan using post_snapshots_supersedes_snapshot_id_idx on post_snapshots correction  (cost=0.14..4.53 rows=1 width=16) (actual time=0.000..0.000 rows=0.00 loops=990)
+                                Index Cond: (supersedes_snapshot_id = s_1.id)
+                                Filter: ((observed_at <= '2026-12-13 00:00:00+00'::timestamp with time zone) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                                Index Searches: 990
+                                Buffers: shared hit=990
+  ->  Limit  (cost=21.58..41.67 rows=1 width=663) (actual time=0.004..0.004 rows=1.00 loops=544)
+        Buffers: shared hit=3919
+        ->  Incremental Sort  (cost=21.58..463.59 rows=22 width=663) (actual time=0.004..0.004 rows=1.00 loops=544)
+              Sort Key: s_2.observed_at DESC, s_2.collected_at DESC, s_2.id DESC
+              Presorted Key: s_2.observed_at
+              Full-sort Groups: 544  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+              Buffers: shared hit=3919
+              ->  Nested Loop Anti Join  (cost=0.57..462.60 rows=22 width=663) (actual time=0.003..0.003 rows=2.00 loops=544)
+                    Buffers: shared hit=3919
+                    ->  Index Scan Backward using post_snapshots_post_id_observed_at_id_idx on post_snapshots s_2  (cost=0.42..358.59 rows=22 width=483) (actual time=0.002..0.002 rows=2.00 loops=544)
+                          Index Cond: ((post_id = posts.id) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+                          Rows Removed by Filter: 0
+                          Index Searches: 544
+                          Buffers: shared hit=2831
+                    ->  Index Scan using post_snapshots_supersedes_snapshot_id_idx on post_snapshots correction_1  (cost=0.14..4.53 rows=1 width=16) (actual time=0.000..0.000 rows=0.00 loops=1088)
+                          Index Cond: (supersedes_snapshot_id = s_2.id)
+                          Filter: ((observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Index Searches: 1088
+                          Buffers: shared hit=1088
+
+=== overview, 90-day window: completed, wall 61.3 ms, 6 statements, 0 with a sequential scan on a large table
+duration: 0.017 ms  plan:
+Query Text: SELECT email, hosted_domain FROM users WHERE id = $1 AND status = 'ACTIVE' FOR SHARE
+Query Parameters: $1 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.02 rows=1 width=36) (actual time=0.014..0.015 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on users  (cost=0.00..1.01 rows=1 width=36) (actual time=0.008..0.008 rows=1.00 loops=1)
+        Filter: ((id = '00000000-0000-4000-8000-00000000a001'::uuid) AND (status = 'ACTIVE'::user_status))
+        Buffers: shared hit=1
+
+duration: 0.011 ms  plan:
+Query Text: SELECT kind, personal_owner_user_id, lifecycle FROM scopes WHERE id = $1 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+LockRows  (cost=0.00..1.06 rows=1 width=30) (actual time=0.008..0.009 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on scopes  (cost=0.00..1.05 rows=1 width=30) (actual time=0.005..0.006 rows=1.00 loops=1)
+        Filter: (id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.010 ms  plan:
+Query Text: SELECT role, status FROM memberships WHERE scope_id = $1 AND user_id = $2 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.07 rows=1 width=14) (actual time=0.007..0.008 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on memberships  (cost=0.00..1.06 rows=1 width=14) (actual time=0.005..0.005 rows=1.00 loops=1)
+        Filter: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (user_id = '00000000-0000-4000-8000-00000000a001'::uuid))
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.010 ms  plan:
+Query Text: SELECT id, platform, display_handle FROM scope_accounts WHERE scope_id = $1 AND ($2::uuid IS NULL OR id = $2) AND ($2::uuid IS NOT NULL OR $3::timestamptz IS NULL OR created_at <= $3) ORDER BY created_at, id
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = NULL, $3 = '2026-12-20 00:00:00+00'
+Sort  (cost=1.21..1.21 rows=1 width=33) (actual time=0.009..0.010 rows=0.00 loops=1)
+  Sort Key: created_at, id
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=1
+  ->  Seq Scan on scope_accounts  (cost=0.00..1.20 rows=1 width=33) (actual time=0.006..0.006 rows=0.00 loops=1)
+        Filter: ((created_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+        Rows Removed by Filter: 13
+        Buffers: shared hit=1
+
+duration: 4.403 ms  plan:
+Query Text: WITH selected AS (
+         SELECT posts.id, accounts.platform
+         FROM posts JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
+         WHERE posts.scope_id = $1 AND posts.deletion_state = 'ACTIVE' AND posts.published_at >= $2 AND posts.published_at <= $3
+           AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
+         ORDER BY posts.published_at, posts.id
+         LIMIT 5001
+       )
+       SELECT selected.id AS post_id, selected.platform, latest.id AS latest_id, latest.post_id AS latest_post_id, latest.observed_at AS latest_observed_at, latest.collected_at AS latest_collected_at, latest.impressions::text AS latest_impressions, latest.likes::text AS latest_likes, latest.replies::text AS latest_replies, latest.reposts::text AS latest_reposts, latest.quality::text AS latest_quality, latest.metric_metadata AS latest_metric_metadata, latest.source_kind::text AS latest_source_kind, latest.source_version AS latest_source_version, latest.metric_schema_version AS latest_metric_schema_version, latest.supersedes_snapshot_id AS latest_supersedes_snapshot_id, latest.trust::text AS latest_trust
+       FROM selected
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND 
+  s.observed_at <= $3 AND s.collected_at <= $4
+  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = s.id AND correction.observed_at <= $3 AND correction.collected_at <= $4)
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) latest ON true
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '2026-09-21 00:00:00+00', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = NULL
+Nested Loop Left Join  (cost=254.87..26569.93 rows=631 width=681) (actual time=0.214..3.521 rows=630.00 loops=1)
+  Buffers: shared hit=4594
+  ->  Limit  (cost=233.29..234.87 rows=631 width=26) (actual time=0.200..0.251 rows=630.00 loops=1)
+        Buffers: shared hit=22
+        ->  Sort  (cost=233.29..234.87 rows=631 width=26) (actual time=0.199..0.224 rows=630.00 loops=1)
+              Sort Key: posts.published_at, posts.id
+              Sort Method: quicksort  Memory: 69kB
+              Buffers: shared hit=22
+              ->  Hash Join  (cost=29.54..203.94 rows=631 width=26) (actual time=0.031..0.125 rows=630.00 loops=1)
+                    Hash Cond: (posts.account_id = accounts.id)
+                    Buffers: shared hit=22
+                    ->  Bitmap Heap Scan on posts  (cost=28.33..200.53 rows=631 width=56) (actual time=0.023..0.072 rows=630.00 loops=1)
+                          Recheck Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (published_at >= '2026-09-21 00:00:00+00'::timestamp with time zone) AND (published_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Filter: ((discovered_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (deletion_state = 'ACTIVE'::text))
+                          Heap Blocks: exact=14
+                          Buffers: shared hit=21
+                          ->  Bitmap Index Scan on posts_scope_id_published_at_id_idx  (cost=0.00..28.17 rows=631 width=0) (actual time=0.018..0.018 rows=630.00 loops=1)
+                                Index Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (published_at >= '2026-09-21 00:00:00+00'::timestamp with time zone) AND (published_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                                Index Searches: 1
+                                Buffers: shared hit=7
+                    ->  Hash  (cost=1.16..1.16 rows=4 width=34) (actual time=0.006..0.006 rows=4.00 loops=1)
+                          Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                          Buffers: shared hit=1
+                          ->  Seq Scan on scope_accounts accounts  (cost=0.00..1.16 rows=4 width=34) (actual time=0.003..0.004 rows=4.00 loops=1)
+                                Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+                                Rows Removed by Filter: 9
+                                Buffers: shared hit=1
+  ->  Limit  (cost=21.58..41.67 rows=1 width=663) (actual time=0.005..0.005 rows=1.00 loops=630)
+        Buffers: shared hit=4572
+        ->  Incremental Sort  (cost=21.58..463.59 rows=22 width=663) (actual time=0.005..0.005 rows=1.00 loops=630)
+              Sort Key: s.observed_at DESC, s.collected_at DESC, s.id DESC
+              Presorted Key: s.observed_at
+              Full-sort Groups: 630  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+              Buffers: shared hit=4572
+              ->  Nested Loop Anti Join  (cost=0.57..462.60 rows=22 width=663) (actual time=0.003..0.004 rows=2.00 loops=630)
+                    Buffers: shared hit=4572
+                    ->  Index Scan Backward using post_snapshots_post_id_observed_at_id_idx on post_snapshots s  (cost=0.42..358.59 rows=22 width=483) (actual time=0.003..0.003 rows=2.01 loops=630)
+                          Index Cond: ((post_id = posts.id) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+                          Rows Removed by Filter: 0
+                          Index Searches: 630
+                          Buffers: shared hit=3294
+                    ->  Index Scan using post_snapshots_supersedes_snapshot_id_idx on post_snapshots correction  (cost=0.14..4.53 rows=1 width=16) (actual time=0.000..0.000 rows=0.01 loops=1269)
+                          Index Cond: (supersedes_snapshot_id = s.id)
+                          Filter: ((observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Index Searches: 1269
+                          Buffers: shared hit=1278
+
+duration: 49.006 ms  plan:
+Query Text: WITH observed AS (
+         SELECT DISTINCT s.post_id FROM post_snapshots s
+         WHERE s.scope_id = $1 AND s.observed_at > $2 AND s.observed_at <= $3 AND s.collected_at <= $4
+       ), selected AS (
+         SELECT posts.id, accounts.platform, posts.published_at
+         FROM observed JOIN posts ON posts.id = observed.post_id AND posts.scope_id = $1
+         JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
+         WHERE posts.deletion_state = 'ACTIVE' AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
+         ORDER BY posts.id
+         LIMIT 5001
+       )
+       SELECT selected.id AS post_id, selected.platform, selected.published_at, startobs.id AS startobs_id, startobs.post_id AS startobs_post_id, startobs.observed_at AS startobs_observed_at, startobs.collected_at AS startobs_collected_at, startobs.impressions::text AS startobs_impressions, startobs.likes::text AS startobs_likes, startobs.replies::text AS startobs_replies, startobs.reposts::text AS startobs_reposts, startobs.quality::text AS startobs_quality, startobs.metric_metadata AS startobs_metric_metadata, startobs.source_kind::text AS startobs_source_kind, startobs.source_version AS startobs_source_version, startobs.metric_schema_version AS startobs_metric_schema_version, startobs.supersedes_snapshot_id AS startobs_supersedes_snapshot_id, startobs.trust::text AS startobs_trust, endobs.id AS endobs_id, endobs.post_id AS endobs_post_id, endobs.observed_at AS endobs_observed_at, endobs.collected_at AS endobs_collected_at, endobs.impressions::text AS endobs_impressions, endobs.likes::text AS endobs_likes, endobs.replies::text AS endobs_replies, endobs.reposts::text AS endobs_reposts, endobs.quality::text AS endobs_quality, endobs.metric_metadata AS endobs_metric_metadata, endobs.source_kind::text AS endobs_source_kind, endobs.source_version AS endobs_source_version, endobs.metric_schema_version AS endobs_metric_schema_version, endobs.supersedes_snapshot_id AS endobs_supersedes_snapshot_id, endobs.trust::text AS endobs_trust
+       FROM selected
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND 
+  s.observed_at <= $2 AND s.collected_at <= $4
+  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = s.id AND correction.observed_at <= $2 AND correction.collected_at <= $4)
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) startobs ON true
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND 
+  s.observed_at <= $3 AND s.collected_at <= $4
+  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = s.id AND correction.observed_at <= $3 AND correction.collected_at <= $4)
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) endobs ON true
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '2026-09-21 00:00:00+00', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = NULL
+Nested Loop Left Join  (cost=61733.12..264439.42 rows=2452 width=1352) (actual time=34.167..45.909 rows=1149.00 loops=1)
+  Buffers: shared hit=17289 read=840
+  ->  Nested Loop Left Join  (cost=61711.54..162042.82 rows=2452 width=509) (actual time=34.140..38.970 rows=1149.00 loops=1)
+        Buffers: shared hit=9081 read=840
+        ->  Limit  (cost=61690.21..61696.34 rows=2452 width=26) (actual time=34.119..34.241 rows=1149.00 loops=1)
+              Buffers: shared hit=3340 read=839
+              ->  Sort  (cost=61690.21..61696.34 rows=2452 width=26) (actual time=13.644..13.713 rows=1149.00 loops=1)
+                    Sort Key: posts.id
+                    Sort Method: quicksort  Memory: 129kB
+                    Buffers: shared hit=3340 read=839
+                    ->  Nested Loop  (cost=61379.94..61552.17 rows=2452 width=26) (actual time=12.943..13.394 rows=1149.00 loops=1)
+                          Buffers: shared hit=3340 read=839
+                          ->  Hash Join  (cost=61379.80..61490.36 rows=2452 width=56) (actual time=12.922..13.159 rows=1149.00 loops=1)
+                                Hash Cond: (s.post_id = posts.id)
+                                Buffers: shared hit=3332 read=839
+                                ->  HashAggregate  (cost=61045.06..61132.62 rows=8756 width=16) (actual time=12.320..12.418 rows=1149.00 loops=1)
+                                      Group Key: s.post_id
+                                      Batches: 1  Memory Usage: 345kB
+                                      Buffers: shared hit=3280 read=826
+                                      ->  Bitmap Heap Scan on post_snapshots s  (cost=826.76..60923.93 rows=48452 width=16) (actual time=1.707..9.007 rows=49473.00 loops=1)
+                                            Recheck Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (observed_at > '2026-09-21 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                                            Filter: (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone)
+                                            Rows Removed by Filter: 135
+                                            Heap Blocks: exact=4052
+                                            Buffers: shared hit=3280 read=826
+                                            ->  Bitmap Index Scan on post_snapshots_scope_id_observed_at_idx  (cost=0.00..814.65 rows=48498 width=0) (actual time=1.323..1.323 rows=49608.00 loops=1)
+                                                  Index Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (observed_at > '2026-09-21 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                                                  Index Searches: 1
+                                                  Buffers: shared hit=7 read=47
+                                ->  Hash  (cost=302.80..302.80 rows=2555 width=56) (actual time=0.593..0.594 rows=2555.00 loops=1)
+                                      Buckets: 4096  Batches: 1  Memory Usage: 252kB
+                                      Buffers: shared hit=52 read=13
+                                      ->  Bitmap Heap Scan on posts  (cost=100.09..302.80 rows=2555 width=56) (actual time=0.138..0.392 rows=2555.00 loops=1)
+                                            Recheck Cond: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+                                            Filter: ((discovered_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (deletion_state = 'ACTIVE'::text))
+                                            Heap Blocks: exact=45
+                                            Buffers: shared hit=52 read=13
+                                            ->  Bitmap Index Scan on posts_scope_id_published_at_id_idx  (cost=0.00..99.45 rows=2555 width=0) (actual time=0.115..0.115 rows=2555.00 loops=1)
+                                                  Index Cond: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+                                                  Index Searches: 1
+                                                  Buffers: shared hit=7 read=13
+                          ->  Memoize  (cost=0.15..0.17 rows=1 width=34) (actual time=0.000..0.000 rows=1.00 loops=1149)
+                                Cache Key: posts.account_id
+                                Cache Mode: logical
+                                Hits: 1145  Misses: 4  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                                Buffers: shared hit=8
+                                ->  Index Scan using scope_accounts_id_scope_id_key on scope_accounts accounts  (cost=0.14..0.16 rows=1 width=34) (actual time=0.003..0.003 rows=1.00 loops=4)
+                                      Index Cond: ((id = posts.account_id) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+                                      Index Searches: 4
+                                      Buffers: shared hit=8
+        ->  Limit  (cost=21.33..40.90 rows=1 width=663) (actual time=0.004..0.004 rows=0.45 loops=1149)
+              Buffers: shared hit=5741 read=1
+              ->  Incremental Sort  (cost=21.33..354.11 rows=17 width=663) (actual time=0.004..0.004 rows=0.45 loops=1149)
+                    Sort Key: s_1.observed_at DESC, s_1.collected_at DESC, s_1.id DESC
+                    Presorted Key: s_1.observed_at
+                    Full-sort Groups: 1149  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+                    Buffers: shared hit=5741 read=1
+                    ->  Nested Loop Anti Join  (cost=0.57..353.34 rows=17 width=663) (actual time=0.003..0.003 rows=0.90 loops=1149)
+                          Buffers: shared hit=5741 read=1
+                          ->  Index Scan Backward using post_snapshots_post_id_observed_at_id_idx on post_snapshots s_1  (cost=0.42..270.05 rows=17 width=483) (actual time=0.002..0.002 rows=0.90 loops=1149)
+                                Index Cond: ((post_id = posts.id) AND (observed_at <= '2026-09-21 00:00:00+00'::timestamp with time zone))
+                                Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+                                Index Searches: 1149
+                                Buffers: shared hit=4703 read=1
+                          ->  Index Scan using post_snapshots_supersedes_snapshot_id_idx on post_snapshots correction  (cost=0.14..4.64 rows=1 width=16) (actual time=0.000..0.000 rows=0.00 loops=1038)
+                                Index Cond: (supersedes_snapshot_id = s_1.id)
+                                Filter: ((observed_at <= '2026-09-21 00:00:00+00'::timestamp with time zone) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                                Index Searches: 1038
+                                Buffers: shared hit=1038
+  ->  Limit  (cost=21.58..41.67 rows=1 width=663) (actual time=0.005..0.005 rows=1.00 loops=1149)
+        Buffers: shared hit=8208
+        ->  Incremental Sort  (cost=21.58..463.59 rows=22 width=663) (actual time=0.005..0.005 rows=1.00 loops=1149)
+              Sort Key: s_2.observed_at DESC, s_2.collected_at DESC, s_2.id DESC
+              Presorted Key: s_2.observed_at
+              Full-sort Groups: 1149  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+              Buffers: shared hit=8208
+              ->  Nested Loop Anti Join  (cost=0.57..462.60 rows=22 width=663) (actual time=0.003..0.004 rows=2.00 loops=1149)
+                    Buffers: shared hit=8208
+                    ->  Index Scan Backward using post_snapshots_post_id_observed_at_id_idx on post_snapshots s_2  (cost=0.42..358.59 rows=22 width=483) (actual time=0.002..0.003 rows=2.01 loops=1149)
+                          Index Cond: ((post_id = posts.id) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+                          Rows Removed by Filter: 0
+                          Index Searches: 1149
+                          Buffers: shared hit=5890
+                    ->  Index Scan using post_snapshots_supersedes_snapshot_id_idx on post_snapshots correction_1  (cost=0.14..4.53 rows=1 width=16) (actual time=0.000..0.000 rows=0.00 loops=2308)
+                          Index Cond: (supersedes_snapshot_id = s_2.id)
+                          Filter: ((observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Index Searches: 2308
+                          Buffers: shared hit=2318
+JIT:
+  Functions: 66
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 1.618 ms (Deform 0.870 ms), Inlining 0.000 ms, Optimization 1.141 ms, Emission 19.380 ms, Total 22.139 ms
+
+=== overview, 366-day window (maximum): completed, wall 198.3 ms, 6 statements, 0 with a sequential scan on a large table
+duration: 0.015 ms  plan:
+Query Text: SELECT email, hosted_domain FROM users WHERE id = $1 AND status = 'ACTIVE' FOR SHARE
+Query Parameters: $1 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.02 rows=1 width=36) (actual time=0.013..0.014 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on users  (cost=0.00..1.01 rows=1 width=36) (actual time=0.008..0.008 rows=1.00 loops=1)
+        Filter: ((id = '00000000-0000-4000-8000-00000000a001'::uuid) AND (status = 'ACTIVE'::user_status))
+        Buffers: shared hit=1
+
+duration: 0.008 ms  plan:
+Query Text: SELECT kind, personal_owner_user_id, lifecycle FROM scopes WHERE id = $1 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+LockRows  (cost=0.00..1.06 rows=1 width=30) (actual time=0.006..0.007 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on scopes  (cost=0.00..1.05 rows=1 width=30) (actual time=0.004..0.004 rows=1.00 loops=1)
+        Filter: (id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.008 ms  plan:
+Query Text: SELECT role, status FROM memberships WHERE scope_id = $1 AND user_id = $2 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.07 rows=1 width=14) (actual time=0.006..0.007 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on memberships  (cost=0.00..1.06 rows=1 width=14) (actual time=0.004..0.004 rows=1.00 loops=1)
+        Filter: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (user_id = '00000000-0000-4000-8000-00000000a001'::uuid))
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.006 ms  plan:
+Query Text: SELECT id, platform, display_handle FROM scope_accounts WHERE scope_id = $1 AND ($2::uuid IS NULL OR id = $2) AND ($2::uuid IS NOT NULL OR $3::timestamptz IS NULL OR created_at <= $3) ORDER BY created_at, id
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = NULL, $3 = '2026-12-20 00:00:00+00'
+Sort  (cost=1.21..1.21 rows=1 width=33) (actual time=0.006..0.006 rows=0.00 loops=1)
+  Sort Key: created_at, id
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=1
+  ->  Seq Scan on scope_accounts  (cost=0.00..1.20 rows=1 width=33) (actual time=0.003..0.003 rows=0.00 loops=1)
+        Filter: ((created_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+        Rows Removed by Filter: 13
+        Buffers: shared hit=1
+
+duration: 33.468 ms  plan:
+Query Text: WITH selected AS (
+         SELECT posts.id, accounts.platform
+         FROM posts JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
+         WHERE posts.scope_id = $1 AND posts.deletion_state = 'ACTIVE' AND posts.published_at >= $2 AND posts.published_at <= $3
+           AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
+         ORDER BY posts.published_at, posts.id
+         LIMIT 5001
+       )
+       SELECT selected.id AS post_id, selected.platform, latest.id AS latest_id, latest.post_id AS latest_post_id, latest.observed_at AS latest_observed_at, latest.collected_at AS latest_collected_at, latest.impressions::text AS latest_impressions, latest.likes::text AS latest_likes, latest.replies::text AS latest_replies, latest.reposts::text AS latest_reposts, latest.quality::text AS latest_quality, latest.metric_metadata AS latest_metric_metadata, latest.source_kind::text AS latest_source_kind, latest.source_version AS latest_source_version, latest.metric_schema_version AS latest_metric_schema_version, latest.supersedes_snapshot_id AS latest_supersedes_snapshot_id, latest.trust::text AS latest_trust
+       FROM selected
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND 
+  s.observed_at <= $3 AND s.collected_at <= $4
+  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = s.id AND correction.observed_at <= $3 AND correction.collected_at <= $4)
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) latest ON true
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '2025-12-19 00:00:00+00', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = NULL
+Nested Loop Left Join  (cost=504.56..107081.68 rows=2554 width=681) (actual time=12.091..29.002 rows=2555.00 loops=1)
+  Buffers: shared hit=18173
+  ->  Limit  (cost=482.98..489.37 rows=2554 width=26) (actual time=12.056..12.334 rows=2555.00 loops=1)
+        Buffers: shared hit=66
+        ->  Sort  (cost=482.98..489.37 rows=2554 width=26) (actual time=0.941..1.102 rows=2555.00 loops=1)
+              Sort Key: posts.published_at, posts.id
+              Sort Method: quicksort  Memory: 276kB
+              Buffers: shared hit=66
+              ->  Hash Join  (cost=114.07..338.45 rows=2554 width=26) (actual time=0.097..0.548 rows=2555.00 loops=1)
+                    Hash Cond: (posts.account_id = accounts.id)
+                    Buffers: shared hit=66
+                    ->  Bitmap Heap Scan on posts  (cost=112.86..328.35 rows=2554 width=56) (actual time=0.075..0.309 rows=2555.00 loops=1)
+                          Recheck Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (published_at >= '2025-12-19 00:00:00+00'::timestamp with time zone) AND (published_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Filter: ((discovered_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (deletion_state = 'ACTIVE'::text))
+                          Heap Blocks: exact=45
+                          Buffers: shared hit=65
+                          ->  Bitmap Index Scan on posts_scope_id_published_at_id_idx  (cost=0.00..112.22 rows=2555 width=0) (actual time=0.065..0.065 rows=2555.00 loops=1)
+                                Index Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (published_at >= '2025-12-19 00:00:00+00'::timestamp with time zone) AND (published_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                                Index Searches: 1
+                                Buffers: shared hit=20
+                    ->  Hash  (cost=1.16..1.16 rows=4 width=34) (actual time=0.016..0.017 rows=4.00 loops=1)
+                          Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                          Buffers: shared hit=1
+                          ->  Seq Scan on scope_accounts accounts  (cost=0.00..1.16 rows=4 width=34) (actual time=0.012..0.013 rows=4.00 loops=1)
+                                Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+                                Rows Removed by Filter: 9
+                                Buffers: shared hit=1
+  ->  Limit  (cost=21.58..41.67 rows=1 width=663) (actual time=0.006..0.006 rows=1.00 loops=2555)
+        Buffers: shared hit=18107
+        ->  Incremental Sort  (cost=21.58..463.59 rows=22 width=663) (actual time=0.006..0.006 rows=1.00 loops=2555)
+              Sort Key: s.observed_at DESC, s.collected_at DESC, s.id DESC
+              Presorted Key: s.observed_at
+              Full-sort Groups: 2555  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+              Buffers: shared hit=18107
+              ->  Nested Loop Anti Join  (cost=0.57..462.60 rows=22 width=663) (actual time=0.004..0.005 rows=2.00 loops=2555)
+                    Buffers: shared hit=18107
+                    ->  Index Scan Backward using post_snapshots_post_id_observed_at_id_idx on post_snapshots s  (cost=0.42..358.59 rows=22 width=483) (actual time=0.003..0.003 rows=2.01 loops=2555)
+                          Index Cond: ((post_id = posts.id) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+                          Rows Removed by Filter: 0
+                          Index Searches: 2555
+                          Buffers: shared hit=12939
+                    ->  Index Scan using post_snapshots_supersedes_snapshot_id_idx on post_snapshots correction  (cost=0.14..4.53 rows=1 width=16) (actual time=0.000..0.000 rows=0.01 loops=5139)
+                          Index Cond: (supersedes_snapshot_id = s.id)
+                          Filter: ((observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Index Searches: 5139
+                          Buffers: shared hit=5168
+JIT:
+  Functions: 34
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 1.116 ms (Deform 0.596 ms), Inlining 0.000 ms, Optimization 0.627 ms, Emission 10.500 ms, Total 12.243 ms
+
+duration: 149.545 ms  plan:
+Query Text: WITH observed AS (
+         SELECT DISTINCT s.post_id FROM post_snapshots s
+         WHERE s.scope_id = $1 AND s.observed_at > $2 AND s.observed_at <= $3 AND s.collected_at <= $4
+       ), selected AS (
+         SELECT posts.id, accounts.platform, posts.published_at
+         FROM observed JOIN posts ON posts.id = observed.post_id AND posts.scope_id = $1
+         JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
+         WHERE posts.deletion_state = 'ACTIVE' AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
+         ORDER BY posts.id
+         LIMIT 5001
+       )
+       SELECT selected.id AS post_id, selected.platform, selected.published_at, startobs.id AS startobs_id, startobs.post_id AS startobs_post_id, startobs.observed_at AS startobs_observed_at, startobs.collected_at AS startobs_collected_at, startobs.impressions::text AS startobs_impressions, startobs.likes::text AS startobs_likes, startobs.replies::text AS startobs_replies, startobs.reposts::text AS startobs_reposts, startobs.quality::text AS startobs_quality, startobs.metric_metadata AS startobs_metric_metadata, startobs.source_kind::text AS startobs_source_kind, startobs.source_version AS startobs_source_version, startobs.metric_schema_version AS startobs_metric_schema_version, startobs.supersedes_snapshot_id AS startobs_supersedes_snapshot_id, startobs.trust::text AS startobs_trust, endobs.id AS endobs_id, endobs.post_id AS endobs_post_id, endobs.observed_at AS endobs_observed_at, endobs.collected_at AS endobs_collected_at, endobs.impressions::text AS endobs_impressions, endobs.likes::text AS endobs_likes, endobs.replies::text AS endobs_replies, endobs.reposts::text AS endobs_reposts, endobs.quality::text AS endobs_quality, endobs.metric_metadata AS endobs_metric_metadata, endobs.source_kind::text AS endobs_source_kind, endobs.source_version AS endobs_source_version, endobs.metric_schema_version AS endobs_metric_schema_version, endobs.supersedes_snapshot_id AS endobs_supersedes_snapshot_id, endobs.trust::text AS endobs_trust
+       FROM selected
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND 
+  s.observed_at <= $2 AND s.collected_at <= $4
+  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = s.id AND correction.observed_at <= $2 AND correction.collected_at <= $4)
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) startobs ON true
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND 
+  s.observed_at <= $3 AND s.collected_at <= $4
+  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = s.id AND correction.observed_at <= $3 AND correction.collected_at <= $4)
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) endobs ON true
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '2025-12-19 00:00:00+00', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = NULL
+Nested Loop Left Join  (cost=67785.41..206615.85 rows=2460 width=1352) (actual time=85.418..144.145 rows=2555.00 loops=1)
+  Buffers: shared hit=182497 read=12640 written=5
+  ->  Nested Loop Left Join  (cost=67763.83..103885.17 rows=2460 width=509) (actual time=85.387..127.121 rows=2555.00 loops=1)
+        Buffers: shared hit=164390 read=12640 written=5
+        ->  Limit  (cost=67749.17..67755.32 rows=2460 width=26) (actual time=85.339..85.733 rows=2555.00 loops=1)
+              Buffers: shared hit=4121 read=11082 written=5
+              ->  Sort  (cost=67749.17..67755.32 rows=2460 width=26) (actual time=63.123..63.394 rows=2555.00 loops=1)
+                    Sort Key: posts.id
+                    Sort Method: quicksort  Memory: 276kB
+                    Buffers: shared hit=4121 read=11082 written=5
+                    ->  Nested Loop  (cost=67437.82..67610.62 rows=2460 width=26) (actual time=61.621..62.590 rows=2555.00 loops=1)
+                          Buffers: shared hit=4121 read=11082 written=5
+                          ->  Hash Join  (cost=67437.67..67548.61 rows=2460 width=56) (actual time=61.592..62.108 rows=2555.00 loops=1)
+                                Hash Cond: (s.post_id = posts.id)
+                                Buffers: shared hit=4113 read=11082 written=5
+                                ->  HashAggregate  (cost=67102.93..67190.79 rows=8786 width=16) (actual time=60.977..61.174 rows=2555.00 loops=1)
+                                      Group Key: s.post_id
+                                      Batches: 1  Memory Usage: 409kB
+                                      Buffers: shared hit=4048 read=11082 written=5
+                                      ->  Bitmap Heap Scan on post_snapshots s  (cost=3293.37..66619.29 rows=193460 width=16) (actual time=8.092..43.179 rows=194719.00 loops=1)
+                                            Recheck Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (observed_at > '2025-12-19 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                                            Filter: (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone)
+                                            Rows Removed by Filter: 135
+                                            Heap Blocks: exact=14924
+                                            Buffers: shared hit=4048 read=11082 written=5
+                                            ->  Bitmap Index Scan on post_snapshots_scope_id_observed_at_idx  (cost=0.00..3245.00 rows=193646 width=0) (actual time=6.289..6.290 rows=194854.00 loops=1)
+                                                  Index Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (observed_at > '2025-12-19 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                                                  Index Searches: 1
+                                                  Buffers: shared hit=53 read=153
+                                ->  Hash  (cost=302.80..302.80 rows=2555 width=56) (actual time=0.603..0.604 rows=2555.00 loops=1)
+                                      Buckets: 4096  Batches: 1  Memory Usage: 252kB
+                                      Buffers: shared hit=65
+                                      ->  Bitmap Heap Scan on posts  (cost=100.09..302.80 rows=2555 width=56) (actual time=0.098..0.371 rows=2555.00 loops=1)
+                                            Recheck Cond: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+                                            Filter: ((discovered_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (deletion_state = 'ACTIVE'::text))
+                                            Heap Blocks: exact=45
+                                            Buffers: shared hit=65
+                                            ->  Bitmap Index Scan on posts_scope_id_published_at_id_idx  (cost=0.00..99.45 rows=2555 width=0) (actual time=0.074..0.074 rows=2555.00 loops=1)
+                                                  Index Cond: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+                                                  Index Searches: 1
+                                                  Buffers: shared hit=20
+                          ->  Memoize  (cost=0.15..0.17 rows=1 width=34) (actual time=0.000..0.000 rows=1.00 loops=2555)
+                                Cache Key: posts.account_id
+                                Cache Mode: logical
+                                Hits: 2551  Misses: 4  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                                Buffers: shared hit=8
+                                ->  Index Scan using scope_accounts_id_scope_id_key on scope_accounts accounts  (cost=0.14..0.16 rows=1 width=34) (actual time=0.005..0.005 rows=1.00 loops=4)
+                                      Index Cond: ((id = posts.account_id) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+                                      Index Searches: 4
+                                      Buffers: shared hit=8
+        ->  Limit  (cost=14.66..14.67 rows=1 width=663) (actual time=0.016..0.016 rows=0.00 loops=2555)
+              Buffers: shared hit=160269 read=1558
+              ->  Sort  (cost=14.66..14.67 rows=1 width=663) (actual time=0.016..0.016 rows=0.00 loops=2555)
+                    Sort Key: s_1.observed_at DESC, s_1.collected_at DESC, s_1.id DESC
+                    Sort Method: quicksort  Memory: 25kB
+                    Buffers: shared hit=160269 read=1558
+                    ->  Merge Right Anti Join  (cost=8.60..14.65 rows=1 width=663) (actual time=0.015..0.015 rows=0.00 loops=2555)
+                          Merge Cond: (correction.supersedes_snapshot_id = s_1.id)
+                          Buffers: shared hit=160269 read=1558
+                          ->  Index Scan using post_snapshots_supersedes_snapshot_id_idx on post_snapshots correction  (cost=0.14..422.20 rows=70 width=16) (actual time=0.011..0.011 rows=0.00 loops=2555)
+                                Filter: ((observed_at <= '2025-12-19 00:00:00+00'::timestamp with time zone) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                                Rows Removed by Filter: 74
+                                Index Searches: 2555
+                                Buffers: shared hit=153300
+                          ->  Sort  (cost=8.46..8.47 rows=1 width=483) (actual time=0.004..0.004 rows=0.00 loops=2555)
+                                Sort Key: s_1.id
+                                Sort Method: quicksort  Memory: 25kB
+                                Buffers: shared hit=6969 read=1558
+                                ->  Index Scan Backward using post_snapshots_post_id_observed_at_id_idx on post_snapshots s_1  (cost=0.42..8.45 rows=1 width=483) (actual time=0.003..0.003 rows=0.00 loops=2555)
+                                      Index Cond: ((post_id = posts.id) AND (observed_at <= '2025-12-19 00:00:00+00'::timestamp with time zone))
+                                      Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+                                      Index Searches: 2555
+                                      Buffers: shared hit=6969 read=1558
+  ->  Limit  (cost=21.58..41.67 rows=1 width=663) (actual time=0.006..0.006 rows=1.00 loops=2555)
+        Buffers: shared hit=18107
+        ->  Incremental Sort  (cost=21.58..463.59 rows=22 width=663) (actual time=0.006..0.006 rows=1.00 loops=2555)
+              Sort Key: s_2.observed_at DESC, s_2.collected_at DESC, s_2.id DESC
+              Presorted Key: s_2.observed_at
+              Full-sort Groups: 2555  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+              Buffers: shared hit=18107
+              ->  Nested Loop Anti Join  (cost=0.57..462.60 rows=22 width=663) (actual time=0.004..0.005 rows=2.00 loops=2555)
+                    Buffers: shared hit=18107
+                    ->  Index Scan Backward using post_snapshots_post_id_observed_at_id_idx on post_snapshots s_2  (cost=0.42..358.59 rows=22 width=483) (actual time=0.003..0.003 rows=2.01 loops=2555)
+                          Index Cond: ((post_id = posts.id) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+                          Rows Removed by Filter: 0
+                          Index Searches: 2555
+                          Buffers: shared hit=12939
+                    ->  Index Scan using post_snapshots_supersedes_snapshot_id_idx on post_snapshots correction_1  (cost=0.14..4.53 rows=1 width=16) (actual time=0.000..0.000 rows=0.01 loops=5139)
+                          Index Cond: (supersedes_snapshot_id = s_2.id)
+                          Filter: ((observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Index Searches: 5139
+                          Buffers: shared hit=5168
+JIT:
+  Functions: 69
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 2.103 ms (Deform 1.152 ms), Inlining 0.000 ms, Optimization 1.374 ms, Emission 20.912 ms, Total 24.389 ms
+
+=== post facts page 1 (limit 50, 30 days): completed, wall 5.1 ms, 5 statements, 0 with a sequential scan on a large table
+duration: 0.015 ms  plan:
+Query Text: SELECT email, hosted_domain FROM users WHERE id = $1 AND status = 'ACTIVE' FOR SHARE
+Query Parameters: $1 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.02 rows=1 width=36) (actual time=0.013..0.013 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on users  (cost=0.00..1.01 rows=1 width=36) (actual time=0.008..0.008 rows=1.00 loops=1)
+        Filter: ((id = '00000000-0000-4000-8000-00000000a001'::uuid) AND (status = 'ACTIVE'::user_status))
+        Buffers: shared hit=1
+
+duration: 0.008 ms  plan:
+Query Text: SELECT kind, personal_owner_user_id, lifecycle FROM scopes WHERE id = $1 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+LockRows  (cost=0.00..1.06 rows=1 width=30) (actual time=0.005..0.006 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on scopes  (cost=0.00..1.05 rows=1 width=30) (actual time=0.004..0.004 rows=1.00 loops=1)
+        Filter: (id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.004 ms  plan:
+Query Text: SELECT role, status FROM memberships WHERE scope_id = $1 AND user_id = $2 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.07 rows=1 width=14) (actual time=0.003..0.003 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on memberships  (cost=0.00..1.06 rows=1 width=14) (actual time=0.002..0.002 rows=1.00 loops=1)
+        Filter: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (user_id = '00000000-0000-4000-8000-00000000a001'::uuid))
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.011 ms  plan:
+Query Text: SELECT id, platform, display_handle FROM scope_accounts WHERE scope_id = $1 AND ($2::uuid IS NULL OR id = $2) AND ($2::uuid IS NOT NULL OR $3::timestamptz IS NULL OR created_at <= $3) ORDER BY created_at, id
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = NULL, $3 = NULL
+Sort  (cost=1.20..1.21 rows=4 width=33) (actual time=0.008..0.008 rows=4.00 loops=1)
+  Sort Key: created_at, id
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=1
+  ->  Seq Scan on scope_accounts  (cost=0.00..1.16 rows=4 width=33) (actual time=0.002..0.003 rows=4.00 loops=1)
+        Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Rows Removed by Filter: 9
+        Buffers: shared hit=1
+
+duration: 0.927 ms  plan:
+Query Text: WITH page AS (
+         SELECT posts.id, posts.account_id, posts.published_at, accounts.platform
+         FROM posts JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
+         WHERE posts.scope_id = $1 AND posts.deletion_state = 'ACTIVE' AND posts.published_at >= $2 AND posts.published_at <= $3
+           AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
+           AND ($6::timestamptz IS NULL OR (posts.published_at, posts.id) < ($6::timestamptz, $7::uuid))
+         ORDER BY posts.published_at DESC, posts.id DESC
+         LIMIT $8
+       )
+       SELECT page.id AS post_id, page.account_id, page.published_at, page.platform, latest.id AS latest_id, latest.post_id AS latest_post_id, latest.observed_at AS latest_observed_at, latest.collected_at AS latest_collected_at, latest.impressions::text AS latest_impressions, latest.likes::text AS latest_likes, latest.replies::text AS latest_replies, latest.reposts::text AS latest_reposts, latest.quality::text AS latest_quality, latest.metric_metadata AS latest_metric_metadata, latest.source_kind::text AS latest_source_kind, latest.source_version AS latest_source_version, latest.metric_schema_version AS latest_metric_schema_version, latest.supersedes_snapshot_id AS latest_supersedes_snapshot_id, latest.trust::text AS latest_trust
+       FROM page
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = page.id AND s.scope_id = $1 AND 
+  s.observed_at <= $3 AND s.collected_at <= $4
+  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = s.id AND correction.observed_at <= $3 AND correction.collected_at <= $4)
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) latest ON true
+       ORDER BY page.published_at DESC, page.id DESC
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '2026-11-20 00:00:00+00', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = NULL, $6 = NULL, $7 = NULL, $8 = '51'
+Nested Loop Left Join  (cost=21.86..2248.23 rows=51 width=705) (actual time=0.058..0.737 rows=51.00 loops=1)
+  Buffers: shared hit=452
+  ->  Limit  (cost=0.29..120.24 rows=51 width=42) (actual time=0.025..0.116 rows=51.00 loops=1)
+        Buffers: shared hit=53
+        ->  Nested Loop  (cost=0.29..496.55 rows=211 width=42) (actual time=0.023..0.110 rows=51.00 loops=1)
+              Join Filter: (accounts.id = posts.account_id)
+              Rows Removed by Join Filter: 65
+              Buffers: shared hit=53
+              ->  Index Scan Backward using posts_scope_id_published_at_id_idx on posts  (cost=0.29..483.30 rows=211 width=56) (actual time=0.014..0.076 rows=51.00 loops=1)
+                    Index Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (published_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (published_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                    Filter: ((discovered_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (deletion_state = 'ACTIVE'::text))
+                    Index Searches: 1
+                    Buffers: shared hit=52
+              ->  Materialize  (cost=0.00..1.18 rows=4 width=34) (actual time=0.000..0.000 rows=2.27 loops=51)
+                    Storage: Memory  Maximum Storage: 17kB
+                    Buffers: shared hit=1
+                    ->  Seq Scan on scope_accounts accounts  (cost=0.00..1.16 rows=4 width=34) (actual time=0.004..0.005 rows=4.00 loops=1)
+                          Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+                          Rows Removed by Filter: 9
+                          Buffers: shared hit=1
+  ->  Limit  (cost=21.58..41.67 rows=1 width=663) (actual time=0.011..0.011 rows=1.00 loops=51)
+        Buffers: shared hit=399
+        ->  Incremental Sort  (cost=21.58..463.59 rows=22 width=663) (actual time=0.011..0.011 rows=1.00 loops=51)
+              Sort Key: s.observed_at DESC, s.collected_at DESC, s.id DESC
+              Presorted Key: s.observed_at
+              Full-sort Groups: 51  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+              Buffers: shared hit=399
+              ->  Nested Loop Anti Join  (cost=0.57..462.60 rows=22 width=663) (actual time=0.007..0.009 rows=2.00 loops=51)
+                    Buffers: shared hit=399
+                    ->  Index Scan Backward using post_snapshots_post_id_observed_at_id_idx on post_snapshots s  (cost=0.42..358.59 rows=22 width=483) (actual time=0.006..0.007 rows=2.00 loops=51)
+                          Index Cond: ((post_id = posts.id) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+                          Rows Removed by Filter: 1
+                          Index Searches: 51
+                          Buffers: shared hit=297
+                    ->  Index Scan using post_snapshots_supersedes_snapshot_id_idx on post_snapshots correction  (cost=0.14..4.53 rows=1 width=16) (actual time=0.001..0.001 rows=0.00 loops=102)
+                          Index Cond: (supersedes_snapshot_id = s.id)
+                          Filter: ((observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Index Searches: 102
+                          Buffers: shared hit=102
+
+=== post facts page 2 via cursor (limit 50, 30 days): completed, wall 8.9 ms, 5 statements, 0 with a sequential scan on a large table
+duration: 0.011 ms  plan:
+Query Text: SELECT email, hosted_domain FROM users WHERE id = $1 AND status = 'ACTIVE' FOR SHARE
+Query Parameters: $1 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.02 rows=1 width=36) (actual time=0.009..0.010 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on users  (cost=0.00..1.01 rows=1 width=36) (actual time=0.004..0.005 rows=1.00 loops=1)
+        Filter: ((id = '00000000-0000-4000-8000-00000000a001'::uuid) AND (status = 'ACTIVE'::user_status))
+        Buffers: shared hit=1
+
+duration: 0.008 ms  plan:
+Query Text: SELECT kind, personal_owner_user_id, lifecycle FROM scopes WHERE id = $1 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+LockRows  (cost=0.00..1.06 rows=1 width=30) (actual time=0.006..0.007 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on scopes  (cost=0.00..1.05 rows=1 width=30) (actual time=0.004..0.004 rows=1.00 loops=1)
+        Filter: (id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.008 ms  plan:
+Query Text: SELECT role, status FROM memberships WHERE scope_id = $1 AND user_id = $2 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.07 rows=1 width=14) (actual time=0.005..0.006 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on memberships  (cost=0.00..1.06 rows=1 width=14) (actual time=0.003..0.004 rows=1.00 loops=1)
+        Filter: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (user_id = '00000000-0000-4000-8000-00000000a001'::uuid))
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.011 ms  plan:
+Query Text: SELECT id, platform, display_handle FROM scope_accounts WHERE scope_id = $1 AND ($2::uuid IS NULL OR id = $2) AND ($2::uuid IS NOT NULL OR $3::timestamptz IS NULL OR created_at <= $3) ORDER BY created_at, id
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = NULL, $3 = NULL
+Sort  (cost=1.20..1.21 rows=4 width=33) (actual time=0.008..0.008 rows=4.00 loops=1)
+  Sort Key: created_at, id
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=1
+  ->  Seq Scan on scope_accounts  (cost=0.00..1.16 rows=4 width=33) (actual time=0.004..0.005 rows=4.00 loops=1)
+        Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Rows Removed by Filter: 9
+        Buffers: shared hit=1
+
+duration: 0.771 ms  plan:
+Query Text: WITH page AS (
+         SELECT posts.id, posts.account_id, posts.published_at, accounts.platform
+         FROM posts JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
+         WHERE posts.scope_id = $1 AND posts.deletion_state = 'ACTIVE' AND posts.published_at >= $2 AND posts.published_at <= $3
+           AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
+           AND ($6::timestamptz IS NULL OR (posts.published_at, posts.id) < ($6::timestamptz, $7::uuid))
+         ORDER BY posts.published_at DESC, posts.id DESC
+         LIMIT $8
+       )
+       SELECT page.id AS post_id, page.account_id, page.published_at, page.platform, latest.id AS latest_id, latest.post_id AS latest_post_id, latest.observed_at AS latest_observed_at, latest.collected_at AS latest_collected_at, latest.impressions::text AS latest_impressions, latest.likes::text AS latest_likes, latest.replies::text AS latest_replies, latest.reposts::text AS latest_reposts, latest.quality::text AS latest_quality, latest.metric_metadata AS latest_metric_metadata, latest.source_kind::text AS latest_source_kind, latest.source_version AS latest_source_version, latest.metric_schema_version AS latest_metric_schema_version, latest.supersedes_snapshot_id AS latest_supersedes_snapshot_id, latest.trust::text AS latest_trust
+       FROM page
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = page.id AND s.scope_id = $1 AND 
+  s.observed_at <= $3 AND s.collected_at <= $4
+  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = s.id AND correction.observed_at <= $3 AND correction.collected_at <= $4)
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) latest ON true
+       ORDER BY page.published_at DESC, page.id DESC
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '2026-11-20 00:00:00+00', $3 = '2026-12-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = NULL, $6 = '2026-12-12 12:00:00+00', $7 = '9eca8bde-3520-4760-bf8c-449fba86396e', $8 = '51'
+Nested Loop Left Join  (cost=21.86..2249.68 rows=51 width=705) (actual time=0.039..0.618 rows=51.00 loops=1)
+  Buffers: shared hit=430
+  ->  Limit  (cost=0.29..121.69 rows=51 width=42) (actual time=0.021..0.099 rows=51.00 loops=1)
+        Buffers: shared hit=52
+        ->  Nested Loop  (cost=0.29..493.03 rows=207 width=42) (actual time=0.020..0.094 rows=51.00 loops=1)
+              Join Filter: (accounts.id = posts.account_id)
+              Rows Removed by Join Filter: 64
+              Buffers: shared hit=52
+              ->  Index Scan Backward using posts_scope_id_published_at_id_idx on posts  (cost=0.29..480.01 rows=207 width=56) (actual time=0.014..0.061 rows=51.00 loops=1)
+                    Index Cond: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (published_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (published_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (ROW(published_at, id) < ROW('2026-12-12 12:00:00+00'::timestamp with time zone, '9eca8bde-3520-4760-bf8c-449fba86396e'::uuid)))
+                    Filter: ((discovered_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (deletion_state = 'ACTIVE'::text))
+                    Index Searches: 1
+                    Buffers: shared hit=51
+              ->  Materialize  (cost=0.00..1.18 rows=4 width=34) (actual time=0.000..0.000 rows=2.25 loops=51)
+                    Storage: Memory  Maximum Storage: 17kB
+                    Buffers: shared hit=1
+                    ->  Seq Scan on scope_accounts accounts  (cost=0.00..1.16 rows=4 width=34) (actual time=0.004..0.005 rows=4.00 loops=1)
+                          Filter: (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+                          Rows Removed by Filter: 9
+                          Buffers: shared hit=1
+  ->  Limit  (cost=21.58..41.67 rows=1 width=663) (actual time=0.009..0.009 rows=1.00 loops=51)
+        Buffers: shared hit=378
+        ->  Incremental Sort  (cost=21.58..463.59 rows=22 width=663) (actual time=0.009..0.009 rows=1.00 loops=51)
+              Sort Key: s.observed_at DESC, s.collected_at DESC, s.id DESC
+              Presorted Key: s.observed_at
+              Full-sort Groups: 51  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+              Buffers: shared hit=378
+              ->  Nested Loop Anti Join  (cost=0.57..462.60 rows=22 width=663) (actual time=0.006..0.007 rows=2.00 loops=51)
+                    Buffers: shared hit=378
+                    ->  Index Scan Backward using post_snapshots_post_id_observed_at_id_idx on post_snapshots s  (cost=0.42..358.59 rows=22 width=483) (actual time=0.004..0.005 rows=2.00 loops=51)
+                          Index Cond: ((post_id = posts.id) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+                          Rows Removed by Filter: 0
+                          Index Searches: 51
+                          Buffers: shared hit=276
+                    ->  Index Scan using post_snapshots_supersedes_snapshot_id_idx on post_snapshots correction  (cost=0.14..4.53 rows=1 width=16) (actual time=0.000..0.000 rows=0.00 loops=102)
+                          Index Cond: (supersedes_snapshot_id = s.id)
+                          Filter: ((observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                          Index Searches: 102
+                          Buffers: shared hit=102
+
+=== audience page 2 via cursor (30 days, limit 100): completed, wall 6.1 ms, 8 statements, 0 with a sequential scan on a large table
+duration: 0.006 ms  plan:
+Query Text: SELECT email, hosted_domain FROM users WHERE id = $1 AND status = 'ACTIVE' FOR SHARE
+Query Parameters: $1 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.02 rows=1 width=36) (actual time=0.005..0.005 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on users  (cost=0.00..1.01 rows=1 width=36) (actual time=0.002..0.002 rows=1.00 loops=1)
+        Filter: ((id = '00000000-0000-4000-8000-00000000a001'::uuid) AND (status = 'ACTIVE'::user_status))
+        Buffers: shared hit=1
+
+duration: 0.003 ms  plan:
+Query Text: SELECT kind, personal_owner_user_id, lifecycle FROM scopes WHERE id = $1 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+LockRows  (cost=0.00..1.06 rows=1 width=30) (actual time=0.002..0.003 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on scopes  (cost=0.00..1.05 rows=1 width=30) (actual time=0.001..0.002 rows=1.00 loops=1)
+        Filter: (id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.003 ms  plan:
+Query Text: SELECT role, status FROM memberships WHERE scope_id = $1 AND user_id = $2 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.07 rows=1 width=14) (actual time=0.002..0.002 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on memberships  (cost=0.00..1.06 rows=1 width=14) (actual time=0.001..0.001 rows=1.00 loops=1)
+        Filter: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (user_id = '00000000-0000-4000-8000-00000000a001'::uuid))
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.009 ms  plan:
+Query Text: SELECT id, platform, display_handle FROM scope_accounts WHERE scope_id = $1 AND ($2::uuid IS NULL OR id = $2) AND ($2::uuid IS NOT NULL OR $3::timestamptz IS NULL OR created_at <= $3) ORDER BY created_at, id
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf', $3 = NULL
+Sort  (cost=1.21..1.21 rows=1 width=33) (actual time=0.007..0.008 rows=1.00 loops=1)
+  Sort Key: created_at
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=1
+  ->  Seq Scan on scope_accounts  (cost=0.00..1.20 rows=1 width=33) (actual time=0.004..0.005 rows=1.00 loops=1)
+        Filter: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid))
+        Rows Removed by Filter: 12
+        Buffers: shared hit=1
+
+duration: 0.146 ms  plan:
+Query Text: SELECT id, observed_at, collected_at, followers::text, COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) AS quality,
+  COALESCE(metric_metadata -> 'followers' ->> 'availability', CASE WHEN followers IS NULL THEN 'NOT_RETURNED' ELSE 'PRESENT' END) AS availability,
+  metric_metadata -> 'followers' ->> 'display' AS display, trust::text, source_kind::text, source_version, metric_schema_version FROM account_snapshots
+     WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5
+       AND followers IS NOT NULL AND COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) = 'EXACT'
+     ORDER BY observed_at DESC, collected_at DESC, id DESC LIMIT 1
+Query Parameters: $1 = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $3 = '2026-11-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = '2026-12-20 00:00:00+00'
+Limit  (cost=327.78..327.78 rows=1 width=256) (actual time=0.142..0.143 rows=1.00 loops=1)
+  Buffers: shared hit=19
+  ->  Sort  (cost=327.78..327.78 rows=1 width=256) (actual time=0.142..0.142 rows=1.00 loops=1)
+        Sort Key: observed_at DESC, collected_at DESC, id DESC
+        Sort Method: top-N heapsort  Memory: 25kB
+        Buffers: shared hit=19
+        ->  Bitmap Heap Scan on account_snapshots  (cost=9.80..327.77 rows=1 width=256) (actual time=0.021..0.111 rows=120.00 loops=1)
+              Recheck Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+              Filter: ((followers IS NOT NULL) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (COALESCE(((metric_metadata -> 'followers'::text) ->> 'quality'::text), (quality)::text) = 'EXACT'::text))
+              Rows Removed by Filter: 1
+              Heap Blocks: exact=15
+              Buffers: shared hit=19
+              ->  Bitmap Index Scan on account_snapshots_account_id_observed_at_id_idx  (cost=0.00..9.80 rows=121 width=0) (actual time=0.012..0.012 rows=121.00 loops=1)
+                    Index Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                    Index Searches: 1
+                    Buffers: shared hit=4
+
+duration: 0.061 ms  plan:
+Query Text: SELECT count(DISTINCT observed_at) FILTER (WHERE followers IS NOT NULL AND COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) = 'EXACT')::int AS exact_instants,
+            count(*)::int AS observations
+     FROM account_snapshots WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5
+Query Parameters: $1 = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $3 = '2026-11-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = '2026-12-20 00:00:00+00'
+Aggregate  (cost=327.56..327.58 rows=1 width=8) (actual time=0.060..0.060 rows=1.00 loops=1)
+  Buffers: shared hit=19
+  ->  Sort  (cost=326.96..327.04 rows=30 width=114) (actual time=0.038..0.041 rows=120.00 loops=1)
+        Sort Key: observed_at
+        Sort Method: quicksort  Memory: 40kB
+        Buffers: shared hit=19
+        ->  Bitmap Heap Scan on account_snapshots  (cost=9.81..326.23 rows=30 width=114) (actual time=0.012..0.026 rows=120.00 loops=1)
+              Recheck Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+              Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+              Rows Removed by Filter: 1
+              Heap Blocks: exact=15
+              Buffers: shared hit=19
+              ->  Bitmap Index Scan on account_snapshots_account_id_observed_at_id_idx  (cost=0.00..9.80 rows=121 width=0) (actual time=0.008..0.008 rows=121.00 loops=1)
+                    Index Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                    Index Searches: 1
+                    Buffers: shared hit=4
+
+duration: 0.095 ms  plan:
+Query Text: SELECT id, observed_at, collected_at, followers::text, COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) AS quality,
+  COALESCE(metric_metadata -> 'followers' ->> 'availability', CASE WHEN followers IS NULL THEN 'NOT_RETURNED' ELSE 'PRESENT' END) AS availability,
+  metric_metadata -> 'followers' ->> 'display' AS display, trust::text, source_kind::text, source_version, metric_schema_version FROM account_snapshots
+     WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at < $4 AND collected_at <= $5
+       AND followers IS NOT NULL AND COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) = 'EXACT'
+       AND trust::text = $6 AND metric_schema_version = $8 AND ($6 = 'SELF_REPORTED' OR source_version = $7)
+     ORDER BY observed_at, collected_at DESC, id LIMIT 1
+Query Parameters: $1 = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $3 = '2026-11-20 00:00:00+00', $4 = '2026-12-19 18:00:00+00', $5 = '2026-12-20 00:00:00+00', $6 = 'API_VERIFIED', $7 = 'x-v2', $8 = 'observation-manual-stub-v1'
+Limit  (cost=324.75..324.75 rows=1 width=256) (actual time=0.093..0.093 rows=1.00 loops=1)
+  Buffers: shared hit=19
+  ->  Sort  (cost=324.75..324.75 rows=1 width=256) (actual time=0.092..0.092 rows=1.00 loops=1)
+        Sort Key: observed_at, collected_at DESC, id
+        Sort Method: top-N heapsort  Memory: 25kB
+        Buffers: shared hit=19
+        ->  Bitmap Heap Scan on account_snapshots  (cost=9.78..324.74 rows=1 width=256) (actual time=0.012..0.076 rows=119.00 loops=1)
+              Recheck Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at < '2026-12-19 18:00:00+00'::timestamp with time zone))
+              Filter: ((followers IS NOT NULL) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (metric_schema_version = 'observation-manual-stub-v1'::text) AND (source_version = 'x-v2'::text) AND ((trust)::text = 'API_VERIFIED'::text) AND (COALESCE(((metric_metadata -> 'followers'::text) ->> 'quality'::text), (quality)::text) = 'EXACT'::text))
+              Heap Blocks: exact=15
+              Buffers: shared hit=19
+              ->  Bitmap Index Scan on account_snapshots_account_id_observed_at_id_idx  (cost=0.00..9.78 rows=119 width=0) (actual time=0.006..0.006 rows=119.00 loops=1)
+                    Index Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at < '2026-12-19 18:00:00+00'::timestamp with time zone))
+                    Index Searches: 1
+                    Buffers: shared hit=4
+
+duration: 0.031 ms  plan:
+Query Text: SELECT id, observed_at, collected_at, followers::text, COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) AS quality,
+  COALESCE(metric_metadata -> 'followers' ->> 'availability', CASE WHEN followers IS NULL THEN 'NOT_RETURNED' ELSE 'PRESENT' END) AS availability,
+  metric_metadata -> 'followers' ->> 'display' AS display, trust::text, source_kind::text, source_version, metric_schema_version FROM account_snapshots
+       WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5
+         AND ($6::timestamptz IS NULL OR (observed_at, id) > ($6::timestamptz, $7::uuid))
+       ORDER BY observed_at, id LIMIT $8
+Query Parameters: $1 = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $3 = '2026-11-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = '2026-12-20 00:00:00+00', $6 = '2026-12-14 18:00:00+00', $7 = '28acad08-e748-458d-8e6e-34b99e91417f', $8 = '101'
+Limit  (cost=12.10..12.10 rows=1 width=256) (actual time=0.021..0.023 rows=20.00 loops=1)
+  Buffers: shared hit=6
+  ->  Sort  (cost=12.10..12.10 rows=1 width=256) (actual time=0.021..0.021 rows=20.00 loops=1)
+        Sort Key: observed_at, id
+        Sort Method: quicksort  Memory: 30kB
+        Buffers: shared hit=6
+        ->  Bitmap Heap Scan on account_snapshots  (cost=4.32..12.09 rows=1 width=256) (actual time=0.008..0.016 rows=20.00 loops=1)
+              Recheck Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (ROW(observed_at, id) > ROW('2026-12-14 18:00:00+00'::timestamp with time zone, '28acad08-e748-458d-8e6e-34b99e91417f'::uuid)))
+              Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+              Rows Removed by Filter: 1
+              Heap Blocks: exact=3
+              Buffers: shared hit=6
+              ->  Bitmap Index Scan on account_snapshots_account_id_observed_at_id_idx  (cost=0.00..4.32 rows=2 width=0) (actual time=0.005..0.005 rows=21.00 loops=1)
+                    Index Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (ROW(observed_at, id) > ROW('2026-12-14 18:00:00+00'::timestamp with time zone, '28acad08-e748-458d-8e6e-34b99e91417f'::uuid)))
+                    Index Searches: 1
+                    Buffers: shared hit=3
+
+=== audience, 30 days, limit 100: completed, wall 5.4 ms, 8 statements, 0 with a sequential scan on a large table
+duration: 0.006 ms  plan:
+Query Text: SELECT email, hosted_domain FROM users WHERE id = $1 AND status = 'ACTIVE' FOR SHARE
+Query Parameters: $1 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.02 rows=1 width=36) (actual time=0.005..0.005 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on users  (cost=0.00..1.01 rows=1 width=36) (actual time=0.002..0.003 rows=1.00 loops=1)
+        Filter: ((id = '00000000-0000-4000-8000-00000000a001'::uuid) AND (status = 'ACTIVE'::user_status))
+        Buffers: shared hit=1
+
+duration: 0.008 ms  plan:
+Query Text: SELECT kind, personal_owner_user_id, lifecycle FROM scopes WHERE id = $1 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'
+LockRows  (cost=0.00..1.06 rows=1 width=30) (actual time=0.007..0.007 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on scopes  (cost=0.00..1.05 rows=1 width=30) (actual time=0.001..0.002 rows=1.00 loops=1)
+        Filter: (id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid)
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.003 ms  plan:
+Query Text: SELECT role, status FROM memberships WHERE scope_id = $1 AND user_id = $2 FOR SHARE
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = '00000000-0000-4000-8000-00000000a001'
+LockRows  (cost=0.00..1.07 rows=1 width=14) (actual time=0.002..0.002 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  ->  Seq Scan on memberships  (cost=0.00..1.06 rows=1 width=14) (actual time=0.001..0.001 rows=1.00 loops=1)
+        Filter: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (user_id = '00000000-0000-4000-8000-00000000a001'::uuid))
+        Rows Removed by Filter: 3
+        Buffers: shared hit=1
+
+duration: 0.005 ms  plan:
+Query Text: SELECT id, platform, display_handle FROM scope_accounts WHERE scope_id = $1 AND ($2::uuid IS NULL OR id = $2) AND ($2::uuid IS NOT NULL OR $3::timestamptz IS NULL OR created_at <= $3) ORDER BY created_at, id
+Query Parameters: $1 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $2 = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf', $3 = NULL
+Sort  (cost=1.21..1.21 rows=1 width=33) (actual time=0.004..0.004 rows=1.00 loops=1)
+  Sort Key: created_at
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=1
+  ->  Seq Scan on scope_accounts  (cost=0.00..1.20 rows=1 width=33) (actual time=0.001..0.002 rows=1.00 loops=1)
+        Filter: ((scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid))
+        Rows Removed by Filter: 12
+        Buffers: shared hit=1
+
+duration: 0.086 ms  plan:
+Query Text: SELECT id, observed_at, collected_at, followers::text, COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) AS quality,
+  COALESCE(metric_metadata -> 'followers' ->> 'availability', CASE WHEN followers IS NULL THEN 'NOT_RETURNED' ELSE 'PRESENT' END) AS availability,
+  metric_metadata -> 'followers' ->> 'display' AS display, trust::text, source_kind::text, source_version, metric_schema_version FROM account_snapshots
+     WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5
+       AND followers IS NOT NULL AND COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) = 'EXACT'
+     ORDER BY observed_at DESC, collected_at DESC, id DESC LIMIT 1
+Query Parameters: $1 = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $3 = '2026-11-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = '2026-12-20 00:00:00+00'
+Limit  (cost=327.78..327.78 rows=1 width=256) (actual time=0.084..0.084 rows=1.00 loops=1)
+  Buffers: shared hit=19
+  ->  Sort  (cost=327.78..327.78 rows=1 width=256) (actual time=0.084..0.084 rows=1.00 loops=1)
+        Sort Key: observed_at DESC, collected_at DESC, id DESC
+        Sort Method: top-N heapsort  Memory: 25kB
+        Buffers: shared hit=19
+        ->  Bitmap Heap Scan on account_snapshots  (cost=9.80..327.77 rows=1 width=256) (actual time=0.013..0.067 rows=120.00 loops=1)
+              Recheck Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+              Filter: ((followers IS NOT NULL) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (COALESCE(((metric_metadata -> 'followers'::text) ->> 'quality'::text), (quality)::text) = 'EXACT'::text))
+              Rows Removed by Filter: 1
+              Heap Blocks: exact=15
+              Buffers: shared hit=19
+              ->  Bitmap Index Scan on account_snapshots_account_id_observed_at_id_idx  (cost=0.00..9.80 rows=121 width=0) (actual time=0.007..0.007 rows=121.00 loops=1)
+                    Index Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                    Index Searches: 1
+                    Buffers: shared hit=4
+
+duration: 0.056 ms  plan:
+Query Text: SELECT count(DISTINCT observed_at) FILTER (WHERE followers IS NOT NULL AND COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) = 'EXACT')::int AS exact_instants,
+            count(*)::int AS observations
+     FROM account_snapshots WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5
+Query Parameters: $1 = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $3 = '2026-11-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = '2026-12-20 00:00:00+00'
+Aggregate  (cost=327.56..327.58 rows=1 width=8) (actual time=0.055..0.056 rows=1.00 loops=1)
+  Buffers: shared hit=19
+  ->  Sort  (cost=326.96..327.04 rows=30 width=114) (actual time=0.034..0.037 rows=120.00 loops=1)
+        Sort Key: observed_at
+        Sort Method: quicksort  Memory: 40kB
+        Buffers: shared hit=19
+        ->  Bitmap Heap Scan on account_snapshots  (cost=9.81..326.23 rows=30 width=114) (actual time=0.009..0.022 rows=120.00 loops=1)
+              Recheck Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+              Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+              Rows Removed by Filter: 1
+              Heap Blocks: exact=15
+              Buffers: shared hit=19
+              ->  Bitmap Index Scan on account_snapshots_account_id_observed_at_id_idx  (cost=0.00..9.80 rows=121 width=0) (actual time=0.006..0.006 rows=121.00 loops=1)
+                    Index Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                    Index Searches: 1
+                    Buffers: shared hit=4
+
+duration: 0.150 ms  plan:
+Query Text: SELECT id, observed_at, collected_at, followers::text, COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) AS quality,
+  COALESCE(metric_metadata -> 'followers' ->> 'availability', CASE WHEN followers IS NULL THEN 'NOT_RETURNED' ELSE 'PRESENT' END) AS availability,
+  metric_metadata -> 'followers' ->> 'display' AS display, trust::text, source_kind::text, source_version, metric_schema_version FROM account_snapshots
+     WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at < $4 AND collected_at <= $5
+       AND followers IS NOT NULL AND COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) = 'EXACT'
+       AND trust::text = $6 AND metric_schema_version = $8 AND ($6 = 'SELF_REPORTED' OR source_version = $7)
+     ORDER BY observed_at, collected_at DESC, id LIMIT 1
+Query Parameters: $1 = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $3 = '2026-11-20 00:00:00+00', $4 = '2026-12-19 18:00:00+00', $5 = '2026-12-20 00:00:00+00', $6 = 'API_VERIFIED', $7 = 'x-v2', $8 = 'observation-manual-stub-v1'
+Limit  (cost=324.75..324.75 rows=1 width=256) (actual time=0.143..0.143 rows=1.00 loops=1)
+  Buffers: shared hit=19
+  ->  Sort  (cost=324.75..324.75 rows=1 width=256) (actual time=0.142..0.143 rows=1.00 loops=1)
+        Sort Key: observed_at, collected_at DESC, id
+        Sort Method: top-N heapsort  Memory: 25kB
+        Buffers: shared hit=19
+        ->  Bitmap Heap Scan on account_snapshots  (cost=9.78..324.74 rows=1 width=256) (actual time=0.020..0.118 rows=119.00 loops=1)
+              Recheck Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at < '2026-12-19 18:00:00+00'::timestamp with time zone))
+              Filter: ((followers IS NOT NULL) AND (collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid) AND (metric_schema_version = 'observation-manual-stub-v1'::text) AND (source_version = 'x-v2'::text) AND ((trust)::text = 'API_VERIFIED'::text) AND (COALESCE(((metric_metadata -> 'followers'::text) ->> 'quality'::text), (quality)::text) = 'EXACT'::text))
+              Heap Blocks: exact=15
+              Buffers: shared hit=19
+              ->  Bitmap Index Scan on account_snapshots_account_id_observed_at_id_idx  (cost=0.00..9.78 rows=119 width=0) (actual time=0.011..0.011 rows=119.00 loops=1)
+                    Index Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at < '2026-12-19 18:00:00+00'::timestamp with time zone))
+                    Index Searches: 1
+                    Buffers: shared hit=4
+
+duration: 0.206 ms  plan:
+Query Text: SELECT id, observed_at, collected_at, followers::text, COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) AS quality,
+  COALESCE(metric_metadata -> 'followers' ->> 'availability', CASE WHEN followers IS NULL THEN 'NOT_RETURNED' ELSE 'PRESENT' END) AS availability,
+  metric_metadata -> 'followers' ->> 'display' AS display, trust::text, source_kind::text, source_version, metric_schema_version FROM account_snapshots
+       WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5
+         AND ($6::timestamptz IS NULL OR (observed_at, id) > ($6::timestamptz, $7::uuid))
+       ORDER BY observed_at, id LIMIT $8
+Query Parameters: $1 = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf', $2 = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4', $3 = '2026-11-20 00:00:00+00', $4 = '2026-12-20 00:00:00+00', $5 = '2026-12-20 00:00:00+00', $6 = NULL, $7 = NULL, $8 = '101'
+Limit  (cost=328.01..328.09 rows=30 width=256) (actual time=0.119..0.128 rows=101.00 loops=1)
+  Buffers: shared hit=19
+  ->  Sort  (cost=328.01..328.09 rows=30 width=256) (actual time=0.119..0.122 rows=101.00 loops=1)
+        Sort Key: observed_at, id
+        Sort Method: quicksort  Memory: 55kB
+        Buffers: shared hit=19
+        ->  Bitmap Heap Scan on account_snapshots  (cost=9.81..327.28 rows=30 width=256) (actual time=0.018..0.090 rows=120.00 loops=1)
+              Recheck Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+              Filter: ((collected_at <= '2026-12-20 00:00:00+00'::timestamp with time zone) AND (scope_id = '4ddd1379-f32a-4cf2-8981-4974a5aba2c4'::uuid))
+              Rows Removed by Filter: 1
+              Heap Blocks: exact=15
+              Buffers: shared hit=19
+              ->  Bitmap Index Scan on account_snapshots_account_id_observed_at_id_idx  (cost=0.00..9.80 rows=121 width=0) (actual time=0.010..0.011 rows=121.00 loops=1)
+                    Index Cond: ((account_id = 'd4e4f2fa-3457-4df3-a38e-88a9c2379ddf'::uuid) AND (observed_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (observed_at <= '2026-12-20 00:00:00+00'::timestamp with time zone))
+                    Index Searches: 1
+                    Buffers: shared hit=4

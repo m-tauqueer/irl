@@ -9,8 +9,19 @@ export const MAX_ANALYTICS_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
 /** Bound on posts aggregated by one overview request; a larger selection must use a narrower range or one account. */
 export const MAX_OVERVIEW_POSTS = 5000;
 
+/** Earliest instant analytics accepts; older (or pre-epoch) instants are rejected before reaching PostgreSQL. */
+export const EARLIEST_ANALYTICS_INSTANT = Date.UTC(2000, 0, 1);
+/** ISO 8601 date-time with an explicit Z or offset; other Date-parsable strings are refused. */
+export const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+export function parseAnalyticsInstant(value: string): Date {
+  const parsed = new Date(value);
+  if (!ISO_INSTANT.test(value) || Number.isNaN(parsed.getTime()) || parsed.getTime() < EARLIEST_ANALYTICS_INSTANT) throw new ContractError("VALIDATION_ERROR");
+  return parsed;
+}
+
 export function assertAnalyticsRange(from: Date, to: Date): void {
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to.getTime() < from.getTime() || to.getTime() - from.getTime() > MAX_ANALYTICS_RANGE_MS) {
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from.getTime() < EARLIEST_ANALYTICS_INSTANT || to.getTime() < from.getTime() || to.getTime() - from.getTime() > MAX_ANALYTICS_RANGE_MS) {
     throw new ContractError("VALIDATION_ERROR");
   }
 }
@@ -23,11 +34,18 @@ export async function consistentRead(client: pg.PoolClient): Promise<void> {
   await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
 }
 
-function decodeKeyset(cursor: string): { at: Date; id: string } {
+/** Keyset cursors carry their kind so one endpoint's cursor is refused by another. */
+function decodeKeyset(cursor: string, kind: "posts" | "followers"): { at: Date; id: string } {
   const decoded = decodeCursor(cursor);
-  const at = new Date(decoded.sort);
-  if (Number.isNaN(at.getTime()) || !UUID.test(decoded.id)) throw new SchemaError();
+  if (!decoded.sort.startsWith(`${kind}|`) || !UUID.test(decoded.id)) throw new SchemaError();
+  const iso = decoded.sort.slice(kind.length + 1);
+  const at = new Date(iso);
+  if (!ISO_INSTANT.test(iso) || Number.isNaN(at.getTime()) || at.getTime() < EARLIEST_ANALYTICS_INSTANT) throw new SchemaError();
   return { at, id: decoded.id };
+}
+
+function encodeKeyset(kind: "posts" | "followers", at: string, id: string): string {
+  return encodeCursor({ version: 1, id, sort: `${kind}|${at}` });
 }
 
 /** The effective (not superseded at this boundary) snapshot of a post, latest first. */
@@ -371,7 +389,7 @@ export async function audienceChange(
   try {
     page = parsePageRequest({ ...(input.limit === undefined ? {} : { limit: input.limit }), ...(input.cursor === undefined ? {} : { cursor: input.cursor }) });
     if (page.cursor) {
-      const decoded = decodeKeyset(page.cursor);
+      const decoded = decodeKeyset(page.cursor, "followers");
       after = { observedAt: decoded.at, id: decoded.id };
     }
   } catch {
@@ -411,8 +429,86 @@ export async function audienceChange(
           display: row.display,
           source: { trust: row.trust, sourceKind: row.source_kind, sourceVersion: `${row.source_version}:${row.metric_schema_version}` },
         })),
-        nextCursor: rows.rows.length > page.limit && lastItem ? encodeCursor({ version: 1, id: lastItem.id, sort: lastItem.observed_at.toISOString() }) : null,
+        nextCursor: rows.rows.length > page.limit && lastItem ? encodeKeyset("followers", lastItem.observed_at.toISOString(), lastItem.id) : null,
       },
+      formula: ANALYTICS_FORMULAS,
+      score: null,
+      projection: null,
+    };
+  });
+}
+
+
+/**
+ * Keyset page of posts published in [from, to] (newest first) with each post's latest effective observation
+ * at or before `to`, learned by the cutoff. Values are exact decimal strings or null with a reason. A client
+ * paging through results sends the same from/to/knowledgeCutoffAt with each cursor (the response echoes them).
+ */
+export async function listPostFacts(
+  pool: pg.Pool,
+  input: { actorUserId: string; scopeId: string; from: Date; to: Date; knowledgeCutoffAt: Date; accountId?: string | null; limit?: number; cursor?: string },
+) {
+  assertAnalyticsRange(input.from, input.to);
+  let limit: number;
+  let after: { publishedAt: Date; id: string } | null = null;
+  try {
+    const page = parsePageRequest({ ...(input.limit === undefined ? {} : { limit: input.limit }), ...(input.cursor === undefined ? {} : { cursor: input.cursor }) });
+    limit = page.limit;
+    if (page.cursor) {
+      const decoded = decodeKeyset(page.cursor, "posts");
+      after = { publishedAt: decoded.at, id: decoded.id };
+    }
+  } catch {
+    throw new ContractError("VALIDATION_ERROR");
+  }
+  return withTransaction(pool, async (client) => {
+    await consistentRead(client);
+    await authorize(client, input.actorUserId, input.scopeId, "read");
+    await accountsIn(client, input.scopeId, input.accountId ?? null);
+    const rows = await client.query<Record<string, unknown>>(
+      `WITH page AS (
+         SELECT posts.id, posts.account_id, posts.published_at, accounts.platform
+         FROM posts JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
+         WHERE posts.scope_id = $1 AND posts.deletion_state = 'ACTIVE' AND posts.published_at >= $2 AND posts.published_at <= $3
+           AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
+           AND ($6::timestamptz IS NULL OR (posts.published_at, posts.id) < ($6::timestamptz, $7::uuid))
+         ORDER BY posts.published_at DESC, posts.id DESC
+         LIMIT $8
+       )
+       SELECT page.id AS post_id, page.account_id, page.published_at, page.platform, ${prefixed("latest")}
+       FROM page
+       LEFT JOIN LATERAL (
+         SELECT * FROM post_snapshots s WHERE s.post_id = page.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$3", "$4")}
+         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+       ) latest ON true
+       ORDER BY page.published_at DESC, page.id DESC`,
+      [input.scopeId, input.from, input.to, input.knowledgeCutoffAt, input.accountId ?? null, after?.publishedAt ?? null, after?.id ?? null, limit + 1],
+    );
+    const items = rows.rows.slice(0, limit).map((record) => {
+      const platform = record.platform as string;
+      const latest = rowFrom(record, "latest");
+      return {
+        postId: record.post_id as string,
+        accountId: record.account_id as string,
+        platform,
+        publishedAt: (record.published_at as Date).toISOString(),
+        latestObservation: latest ? { snapshotId: latest.id, observedAt: latest.observed_at.toISOString(), source: { trust: latest.trust, sourceKind: latest.source_kind, sourceVersion: `${latest.source_version}:${latest.metric_schema_version}` } } : null,
+        metrics: Object.fromEntries(POST_METRICS.map((metric) => {
+          const value = latest ? exactMetric(latest, metric, platform) : null;
+          return [metric, { value, reason: value !== null ? null : latest ? metricReason(latest, metric, platform) : "NO_OBSERVATION" }];
+        })) as Record<PostMetric, { value: string | null; reason: string | null }>,
+      };
+    });
+    const last = items.at(-1);
+    return {
+      schemaVersion: ANALYTICS_SCHEMA,
+      algorithmVersion: ANALYTICS_ALGORITHM,
+      scopeId: input.scopeId,
+      accountId: input.accountId ?? null,
+      window: { from: input.from.toISOString(), to: input.to.toISOString() },
+      knowledgeCutoffAt: input.knowledgeCutoffAt.toISOString(),
+      items,
+      nextCursor: rows.rows.length > limit && last ? encodeKeyset("posts", last.publishedAt, last.postId) : null,
       formula: ANALYTICS_FORMULAS,
       score: null,
       projection: null,

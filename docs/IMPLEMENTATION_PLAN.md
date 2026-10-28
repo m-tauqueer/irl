@@ -422,6 +422,7 @@ Previously: partial fixture/manual implementation; complete metering, scheduling
 - Accept: Personal owners/workspace owners/admins create local account/post records and dated manual observations with exact/missing/approximate states; corrections append audited same-subject revisions. Members cannot edit values and writes never establish verified global identity.
 - Validate: member denial, foreign account/scope, invalid time/count, cutoff and handle-squatting cases. Artifacts: manual domain/endpoints and basic entry UI.
 - Result (2026-10-08): members cannot create posts. A manual post does not create a verified profile. The accounts page can add a manual post. Evidence: `docs/evidence/p04-s04.md`.
+- Status check (2026-12-21): DONE stands on the 2026-10-08 evidence, and the P04 suite reran green. The manual-entry form was not browser-checked; that is an owner check. `docs/progress.md` now lists this task on its own row.
 
 **P04.S04.T02 — Implement import preview and idempotent commit [DONE]**
 - Dependencies: P04.S04.T01, P03.S03.T03.
@@ -442,6 +443,7 @@ Previously: partial fixture/manual implementation; complete metering, scheduling
 - Accept: a manual or authorized automatic post shows actual dated observations, gaps, approximate indicators and last successful collection; no index-spaced false time or unavailable zeros.
 - Validate: 10:00/12:30 fixture, failed middle refresh, two scopes and responsive basic chart. Artifacts: minimal post detail/chart and manual-pilot evidence.
 - Result (2026-10-08): the series is 10:00 and 12:30 only. The failed run between them is not a zero. Another scope cannot read the post. Evidence: `docs/evidence/p04-s04.md`.
+- Status check (2026-12-21): DONE stands for the data contract. The "responsive basic chart" part of Validate has not been browser-checked; that is an owner check. Since P05.S02.T02, the source-health line shows the last *automatic* collection, with manual entry and imports listed separately. `docs/progress.md` now lists this task on its own row.
 
 **P04.S04.T04 — Verify repeated real X collection [BLOCKED]**
 - Dependencies: P04.S02.T03, P04.S03.T02, P04.S01.T03, P04.S04.T03.
@@ -454,7 +456,17 @@ P04 manual-pilot acceptance can be handed off through S04 while official S01/S02
 
 ## P05 — Deterministic analytics and historical comparison
 
-Status: partial fixture implementation, corrected during the 2026-10-09 review. Later phase code exists, but acceptance gaps remain. Live X facts remain blocked. Indexed query plans were not measured. Goal: produce explainable, age-aligned facts before adding AI. Relevant requirements: FR-027–034, NFR-010/012.
+Status (2026-12-21): accepted under decision 0017 for local PostgreSQL fixtures. All nine tasks are DONE. Commits: d18ddc7 (S01.T03 cohorts), 973e0da (S02.T02 overview and followers), and the S03 commit recorded in `docs/progress.md`.
+- Query plans were measured on a seeded fixture and an index migration was added (`docs/evidence/p05.md`).
+- Open owner checks:
+  - review the metric-help copy and the API explanation fields (P05.S03.T03);
+  - check the overview, audience and post pages in a browser.
+- Live X facts stay blocked on P00.S02.T02; no live data was used.
+- Known v1 limits:
+  - deletion, merge and a replaced publication time are current state, so recomputing after them can differ from a saved report;
+  - post kind is `unclassified` until ingestion classifies it.
+
+Previous status: partial fixture implementation, corrected during the 2026-10-09 review. Goal: produce explainable, age-aligned facts before adding AI. Relevant requirements: FR-027–034, NFR-010/012.
 
 ### P05.S01 — Mathematical contracts
 
@@ -512,20 +524,61 @@ Status: partial fixture implementation, corrected during the 2026-10-09 review. 
 
 ### P05.S03 — Analytics APIs and verification
 
-**P05.S03.T01 — Expose bounded scoped analytics endpoints [IN_PROGRESS]**
+**P05.S03.T01 — Expose bounded scoped analytics endpoints [DONE]**
 - Dependencies: P05.S02.T03, P02.S03.T01.
 - Accept: overview/post/audience responses expose approved facts and explanations with pagination/range constraints and explicit insufficient-data states.
 - Validate: forged scope/subject, excessive range, null values and measured indexed query plans. Artifacts: scoped analytics controllers/DTOs and API integration checks.
+- Result (2026-12-21): endpoints:
+  - `GET /scopes/:id/posts/:postId/analytics`
+  - `GET /scopes/:id/posts/:postId/cohort?metric=`
+  - `GET /scopes/:id/overview`
+  - `GET /scopes/:id/analytics/posts` (keyset pages of at most 100)
+  - `GET /scopes/:id/audience` (keyset pages of at most 100)
 
-**P05.S03.T02 — Compare implementation against a reference dataset [IN_PROGRESS]**
+  Every response carries versioned `formula` metadata (`analytics-v2`, `cohort-v1`), the as-of and knowledge-cutoff times, and `score: null` and `projection: null`. Per metric, `dataState` is one of `NO_EXACT_OBSERVATION`, `SINGLE_OBSERVATION`, `BUILDING_BASELINE`, `BASELINE_UNAVAILABLE` or `READY`. Each unavailable value has a reason.
+
+  Input rules:
+  - The session is checked before any parameter.
+  - Instants must be ISO 8601 with a zone, from 2000 onwards, and no later than one minute after the current time.
+  - The range is at most 366 days.
+  - Cursors are tied to their endpoint kind.
+
+  Plans:
+  - A seeded fixture of 9,125 posts, 773,743 post snapshots and 17,520 follower snapshots was measured with `auto_explain` (ANALYZE, BUFFERS) on the exact statements.
+  - Before the new migration `20261221160000_analytics_indexes`, the overview timed out at over 20 s and the post list took 6.6 s, because the correction check sequentially scanned all post snapshots.
+  - After it, the overview takes 18, 61 and 198 ms for 7-, 90- and 366-day windows, and the list and audience pages take 5–9 ms.
+  - One small sequential scan on `posts` (9,125 rows) remains in the 7-day window-change statement.
+  - This is a single-machine fixture measurement, not a capacity claim.
+
+  Evidence: `docs/evidence/p05.md`, `docs/evidence/p05-plans/`.
+
+**P05.S03.T02 — Compare implementation against a reference dataset [DONE]**
 - Dependencies: P05.S03.T01.
 - Accept: all displayed core facts match hand/reference calculations for irregular/exact/missing/corrected/cohort fixtures; no 0–100 score or reach projection appears.
 - Validate: golden deterministic dataset through database→analytics→API with recorded expected values. Artifacts: analytics acceptance evidence and regression fixtures.
+- Result (2026-12-21): `apps/api/test/analytics-reference.test.ts` starts the real Nest app over HTTP on PostgreSQL with a session cookie. It checks hand-calculated values for:
+  - the 1/3/6-hour example (1066.6667/h and −133.3333/h²);
+  - the engagement rate 168/7200;
+  - a likes cohort: median 145, ×1.0345, +3.4483%, percentile 55;
+  - a velocity cohort: ×2.3333, percentile 100;
+  - a correction (60/h, and 42/h before it was learned);
+  - missing and approximate values, an exact zero, and counts above 2^53 (1/h);
+  - overview totals, the weighted rate and window-change exclusions;
+  - follower change (+90 over 132 h);
+  - keyset pages, including a tie at the same publication instant.
+  No response contains a score, projection or forecast key with a value. The key check is a smoke test, not proof against every wording.
 
 **P05.S03.T03 — Review metric definitions and cold-start UX contract [DONE]**
 - Dependencies: P05.S03.T02.
 - Accept: owner can inspect denominator, interval, cohort and availability reason; unsupported causal/conversion claims and incompatible cross-platform comparisons are absent.
 - Validate: owner-facing result review and PRD scenarios E/F/G. Artifacts: reviewed METRICS/API examples and metric-help copy.
+- Note (2026-12-21): the API now returns the fields the help copy refers to:
+  - the engagement denominator name and value;
+  - velocity and acceleration intervals with endpoint snapshot ids;
+  - cohort size, candidate, examined and exclusion counts, tolerance, baseline and percentile;
+  - an availability reason for every missing value;
+  - `dataState`.
+  Owner review of the help copy is still pending; the task state is unchanged.
 
 ## P06 — Polished analytics-first application
 
