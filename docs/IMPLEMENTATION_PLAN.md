@@ -456,7 +456,7 @@ P04 manual-pilot acceptance can be handed off through S04 while official S01/S02
 
 ## P05 — Deterministic analytics and historical comparison
 
-Status (2026-12-21): accepted under decision 0017 for local PostgreSQL fixtures. All nine tasks are DONE. Commits: d18ddc7 (S01.T03 cohorts), 973e0da (S02.T02 overview and followers), and the S03 commit recorded in `docs/progress.md`.
+Status (2026-12-21): accepted under decision 0017 for local PostgreSQL fixtures. All nine tasks are DONE. Commits: d18ddc7 (S01.T03 cohorts), 973e0da (S02.T02 overview and followers), 2620dbe (S03 endpoints, indexes, reference dataset).
 - Query plans were measured on a seeded fixture and an index migration was added (`docs/evidence/p05.md`).
 - Open owner checks:
   - review the metric-help copy and the API explanation fields (P05.S03.T03);
