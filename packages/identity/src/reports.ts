@@ -122,13 +122,13 @@ export async function requestPostReport(
   return outcome;
 }
 
-export async function exportScopeFacts(pool: pg.Pool, input: { actorUserId: string; scopeId: string }): Promise<{ posts: Array<{ postId: string; publishedAt: string | null }>; reports: Array<{ reportId: string; state: string }> }> {
+export async function exportScopeFacts(pool: pg.Pool, input: { actorUserId: string; scopeId: string }): Promise<{ posts: Array<{ postId: string; publishedAt: string | null; deletionState: string }>; reports: Array<{ reportId: string; state: string }> }> {
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "read");
-    const posts = await client.query<{ id: string; published_at: Date | null }>("SELECT id, published_at FROM posts WHERE scope_id = $1 ORDER BY discovered_at", [input.scopeId]);
+    const posts = await client.query<{ id: string; published_at: Date | null; deletion_state: string }>("SELECT id, published_at, deletion_state FROM posts WHERE scope_id = $1 ORDER BY discovered_at", [input.scopeId]);
     const reports = await client.query<{ id: string; state: string }>("SELECT id, state FROM analysis_reports WHERE scope_id = $1 ORDER BY created_at", [input.scopeId]);
     return {
-      posts: posts.rows.map((row) => ({ postId: row.id, publishedAt: row.published_at?.toISOString() ?? null })),
+      posts: posts.rows.map((row) => ({ postId: row.id, publishedAt: row.published_at?.toISOString() ?? null, deletionState: row.deletion_state })),
       reports: reports.rows.map((row) => ({ reportId: row.id, state: row.state })),
     };
   });

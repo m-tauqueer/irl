@@ -38,3 +38,14 @@
 .post-link { color: var(--ink); font-weight: 650; overflow-wrap: anywhere; display: inline-block; min-height: 24px; }
 .account-card { gap: 12px; }
 .sub { border-top: 1px solid var(--line); padding-top: 14px; }
+@media (forced-colors: active) {
+  .chart .series, .chart .event, .chart .cursor { stroke: CanvasText; }
+  .chart .grid { stroke: GrayText; }
+  .chart text { fill: CanvasText; }
+  .chart .dot, .chart-key .dot { fill: CanvasText; stroke: Canvas; }
+  .chart .dot-corrected { fill: Canvas; stroke: CanvasText; }
+  .strip i, .strip b, .strip em { forced-color-adjust: none; }
+  .strip i { background: GrayText; border-color: Canvas; }
+  .strip em { background: Highlight; border-color: Canvas; }
+  .strip b { border-color: CanvasText; }
+}

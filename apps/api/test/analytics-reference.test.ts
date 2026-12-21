@@ -418,3 +418,18 @@ test("collection status says when a source cannot collect here", async () => {
   // Production's registry holds no `x-v2` adapter, so the bound source is off rather than failing.
   assert.deepEqual((body.accounts as Array<{ source: unknown }>)[0]!.source, { state: "DISABLED", provides: [], missing: [] });
 });
+
+test("an export names its scope in the body and file name, and is refused outside it", async () => {
+  const response = await fetch(`${base}/scopes/${ids.scope}/export`, { headers: { cookie } });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-disposition") ?? "", new RegExp(`^attachment; filename="irl-export-${ids.scope}-\\d{4}-\\d{2}-\\d{2}\\.json"$`));
+  const body = await response.json() as { scopeId: string; posts: Array<{ postId: string }> };
+  const stored = await pool.query<{ id: string }>("SELECT id FROM posts WHERE scope_id = $1", [ids.scope]);
+  assert.equal(body.scopeId, ids.scope);
+  assert.deepEqual(body.posts.map((post) => post.postId).sort(), stored.rows.map((row) => row.id).sort());
+  assert.equal((await get(`/scopes/${ids.scope}/export`, strangerCookie)).status, 403);
+  assert.equal((await get(`/scopes/${ids.scope}/export`, "")).status, 401);
+  // Another workspace's invitation id is not confirmed or denied to an outsider.
+  const revoke = await send(`/workspaces/${ids.scope}/invites/${randomUUID()}/revoke`, {}, strangerCookie);
+  assert.deepEqual([revoke.status, revoke.body.code], [403, "FORBIDDEN_SCOPE"]);
+});

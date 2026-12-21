@@ -1,5 +1,5 @@
 "use client";
-import { useId, useRef, useState, type ReactNode, type FormEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { errorMessage } from "../lib/messages";
 
@@ -16,11 +16,22 @@ export function ActionForm({ endpoint, label, children, redirectTo, confirm, mes
   subject?: string;
 }) {
   const router = useRouter();
+  const [asking, setAsking] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const why = useId();
+  // When the question closes, the button that asked it takes the focus back in the same paint.
+  const asked = useRef(false);
+  useLayoutEffect(() => {
+    if (!asking && asked.current) trigger.current?.focus();
+    asked.current = asking;
+  }, [asking]);
+  useLayoutEffect(() => {
+    const element = form.current;
+    // A refresh can remove this form while it holds the focus; the page keeps it instead of dropping it to the top.
+    return () => { if (element?.contains(document.activeElement)) requestAnimationFrame(() => document.getElementById("content")?.focus()); };
+  }, []);
   const [pending, setPending] = useState(false);
-  const [asking, setAsking] = useState(false);
   const [message, setMessage] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
   const [inviteUrl, setInviteUrl] = useState("");
 
@@ -30,7 +41,6 @@ export function ActionForm({ endpoint, label, children, redirectTo, confirm, mes
     const region = document.getElementById("announce");
     if (region) region.textContent = text;
   }
-  function cancel() { setAsking(false); requestAnimationFrame(() => trigger.current?.focus()); }
   async function send() {
     const body = Object.fromEntries(new FormData(form.current!));
     let leaving = false;
@@ -41,7 +51,7 @@ export function ActionForm({ endpoint, label, children, redirectTo, confirm, mes
       const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const result = response.status === 204 ? {} : await response.json() as Result;
       if (leaving) return;
-      if (!response.ok) { say("bad", messages?.[result.code ?? ""] ?? errorMessage(result.code)); return; }
+      if (!response.ok) { say("bad", messages?.[result.code ?? ""] ?? errorMessage(result.code)); if (result.code === "FORBIDDEN_SCOPE" && !messages?.FORBIDDEN_SCOPE) router.refresh(); return; }
       if (redirectTo) { window.location.assign(redirectTo); return; }
       if (result.postId && result.scopeId) { window.location.assign(`/scopes/${result.scopeId}/posts/${result.postId}`); return; }
       if (result.scopeId) { window.location.assign(`/scopes/${result.scopeId}/overview`); return; }
@@ -64,7 +74,7 @@ export function ActionForm({ endpoint, label, children, redirectTo, confirm, mes
     {asking && confirm ? <div className="stack-tight" role="group" aria-label="Confirm">
       <p id={why}>{confirm}</p>
       <div className="row"><button type="submit" className="btn btn-danger" aria-disabled={pending} aria-describedby={why} autoFocus>{pending ? "Working…" : `Yes, ${label.toLowerCase()}`}</button>
-        <button type="button" className="btn" disabled={pending} onClick={cancel}>Cancel</button></div>
+        <button type="button" className="btn" disabled={pending} onClick={() => setAsking(false)}>Cancel</button></div>
     </div> : <button ref={trigger} type="submit" className={`btn ${look}`} aria-disabled={pending} aria-label={subject && !pending ? `${label}: ${subject}` : undefined}>{pending ? "Working…" : label}</button>}
     {message && <p className={message.tone === "bad" ? "form-bad" : "form-good"}>{message.text}</p>}
     {inviteUrl && <label className="field">Share this invitation link<input className="input" aria-label="Invitation link" value={inviteUrl} readOnly onFocus={(event) => event.currentTarget.select()} /></label>}

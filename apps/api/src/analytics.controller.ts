@@ -1,7 +1,7 @@
-import { Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
+import { Controller, Get, Param, Post, Query, Req, Res } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { audienceChange, listPostFacts, listPostObservations, parseAnalyticsInstant, listScopeReports, liveReportTransport, loadPostAnalytics, loadPostCohort, parsePostMetric, readAnalysisReport, refusingReportTransport, requestPostReport, scopeOverview } from "@ca/identity";
+import { audienceChange, exportScopeFacts, listPostFacts, listPostObservations, parseAnalyticsInstant, listScopeReports, liveReportTransport, loadPostAnalytics, loadPostCohort, parsePostMetric, readAnalysisReport, refusingReportTransport, requestPostReport, scopeOverview } from "@ca/identity";
 import { ApiDatabase } from "./database.service.js";
 import { authenticatedUser, uuid, type ApiRequest } from "./http-contract.js";
 
@@ -99,6 +99,18 @@ export class AnalyticsController {
       actorUserId, scopeId: uuid(id), accountId: uuid(accountId), from: start, to: end, knowledgeCutoffAt: instant(cutoff, now, now),
       ...(page === undefined ? {} : { limit: page }), ...(after === undefined ? {} : { cursor: after }),
     });
+  }
+
+  /** The scope's post and report records as a file. The body and the file name both carry the scope id. */
+  @Get("scopes/:scopeId/export")
+  async export(@Param("scopeId") id: string, @Req() request: ApiRequest, @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void }) {
+    const pool = this.database.getPool();
+    const actorUserId = await authenticatedUser(pool, request);
+    const scopeId = uuid(id);
+    const facts = await exportScopeFacts(pool, { actorUserId, scopeId });
+    const exportedAt = new Date().toISOString();
+    response.setHeader("content-disposition", `attachment; filename="irl-export-${scopeId}-${exportedAt.slice(0, 10)}.json"`);
+    return { format: "irl-scope-export-v1", scopeId, exportedAt, ...facts };
   }
 
   @Get("scopes/:scopeId/reports")

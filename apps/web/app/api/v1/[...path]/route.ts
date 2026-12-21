@@ -17,7 +17,7 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
       ...(request.method === "POST" ? { body: request.body, duplex: "half" } : {}),
     } as RequestInit);
     const outgoing = new Headers({ "cache-control": "no-store", "referrer-policy": "no-referrer" });
-    for (const name of ["content-type", "location", "x-operation-id"]) {
+    for (const name of ["content-type", "content-disposition", "location", "x-operation-id"]) {
       const value = upstream.headers.get(name);
       if (value) outgoing.set(name, value);
     }

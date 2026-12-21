@@ -1,5 +1,5 @@
 "use client";
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { METRIC_LABEL, formatCount, formatUtc } from "../../../../lib/format";
 
@@ -31,6 +31,7 @@ const MESSAGES: Record<string, string> = {
 /** Preview → review → commit. Text is shown as text; nothing in the file is evaluated. */
 export function ImportPanel({ scopeId, accounts }: { scopeId: string; accounts: Array<{ accountId: string; label: string }> }) {
   const router = useRouter();
+  const outcome = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [message, setMessage] = useState("");
   const [problem, setProblem] = useState("");
@@ -57,12 +58,13 @@ export function ImportPanel({ scopeId, accounts }: { scopeId: string; accounts: 
   }
 
   async function commit() {
-    if (!preview) return;
+    if (!preview || pending) return;
     setPending(true); setMessage(""); setProblem("");
     try {
       const result = await call(`imports/${preview.importId}/commit`, { expectedAdditions: preview.summary.additions, acceptExcluded }) as { inserted: number; replayed: number };
       setMessage(`Added ${result.inserted} observation${result.inserted === 1 ? "" : "s"}${result.replayed ? ` (${result.replayed} already stored)` : ""}.`);
       setPreview(null);
+      outcome.current?.focus();
       router.refresh();
     } catch (error) { setProblem(error instanceof Error ? error.message : "The import could not be completed."); }
     finally { setPending(false); }
@@ -86,7 +88,7 @@ export function ImportPanel({ scopeId, accounts }: { scopeId: string; accounts: 
       <label className="field">Rows<textarea className="input" required disabled={pending} rows={6} value={content} spellCheck={false} onChange={(event) => { setContent(event.target.value); setPreview(null); }} /></label>
       <button type="submit" className="btn" aria-disabled={pending}>{pending && !preview ? "Checking…" : "Check file"}</button>
     </form>
-    <div role="status" aria-live="polite">{problem && <p className="form-bad">{problem}</p>}{message && <p className="form-good">{message}</p>}
+    <div ref={outcome} tabIndex={-1} role="status" aria-live="polite">{problem && <p className="form-bad">{problem}</p>}{message && <p className="form-good">{message}</p>}
       {preview && <p><strong>{preview.summary.additions} of {preview.summary.total} rows can be added to {account?.label}.</strong> {preview.summary.alreadyImported} already stored, {excluded.length} left out, {preview.summary.approximateRows} with approximate values, {preview.summary.rowsWithMissingValues} with missing values.</p>}</div>
     {preview && <div className="stack-tight">
       {preview.additions.length > 0 && <div className="table-wrap" tabIndex={0} role="region" aria-label="Rows to add"><table className="table"><thead><tr><th scope="col">Row</th><th scope="col">Post</th><th scope="col">Observed</th>{COUNTS.map((name) => <th key={name} scope="col" className="right">{METRIC_LABEL[name]}</th>)}</tr></thead>
@@ -95,7 +97,7 @@ export function ImportPanel({ scopeId, accounts }: { scopeId: string; accounts: 
       {excluded.length > 0 && <><h3>Rows left out</h3><ul>{excluded.slice(0, SHOWN).map((item, index) => <li key={index}>Row {item.row}: {WHY[item.reason] ?? item.reason.toLowerCase().replaceAll("_", " ")}{item.column ? ` (${item.column})` : ""}</li>)}</ul>
         {excluded.length > SHOWN && <p className="muted">And {excluded.length - SHOWN} more.</p>}
         {preview.summary.additions > 0 && <label className="check"><input type="checkbox" checked={acceptExcluded} onChange={(event) => setAcceptExcluded(event.currentTarget.checked)} /> Add the valid rows without the ones left out</label>}</>}
-      {preview.summary.additions > 0 && <div><button type="button" className="btn btn-primary" onClick={commit} disabled={pending || (excluded.length > 0 && !acceptExcluded)}>{pending ? "Adding…" : `Add ${preview.summary.additions} row${preview.summary.additions === 1 ? "" : "s"}`}</button></div>}
+      {preview.summary.additions > 0 && <div><button type="button" className="btn btn-primary" onClick={commit} aria-disabled={pending} disabled={excluded.length > 0 && !acceptExcluded}>{pending ? "Adding…" : `Add ${preview.summary.additions} row${preview.summary.additions === 1 ? "" : "s"}`}</button></div>}
     </div>}
   </section>;
 }

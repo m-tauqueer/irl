@@ -23,7 +23,7 @@ test("the overview shows the API's totals for the chosen account and range, and 
   const text = await content(page);
   for (const metric of facts.lifetime[0].metrics) assert.ok(text.includes(grouped(metric.total)), `${metric.metric} ${metric.total}`);
   for (const metric of facts.windowChange[0].metrics) assert.ok(text.includes(`+${grouped(metric.netChange)}`), `${metric.metric} change`);
-  assert.equal(await page.getByRole("group", { name: /^Followers:/ }).count(), 1);
+  assert.equal(await page.getByRole("slider", { name: /^Followers:/ }).count(), 1);
   assert.doesNotMatch(text, /@field_notes[,:]|need attention|launch-teaser/);
   await page.reload();
   await ready(page);
@@ -37,7 +37,7 @@ test("the overview shows the API's totals for the chosen account and range, and 
 test("a chart reads real observation times by pointer and keyboard, and a gap is not a zero", async () => {
   await open(page, post("gap", "?metric=likes"));
   const stored = (await api(`/scopes/${app.ids.scopes.northwind}/posts/${app.ids.posts.gap}/observations`)).items;
-  const chart = page.getByRole("group", { name: /^Likes: 23 observations/ });
+  const chart = page.getByRole("slider", { name: /^Likes: 23 observations/ });
   await chart.focus();
   const read = [];
   for (const item of stored) {
@@ -49,7 +49,7 @@ test("a chart reads real observation times by pointer and keyboard, and a gap is
   }
   assert.deepEqual(read, stored.map((item) => item.metrics.likes.value ?? "No value"));
   assert.equal(read[8], "No value");
-  assert.match(await chart.locator("xpath=..").getByRole("status").innerText(), /^190 at .* UTC/);
+  assert.match(await chart.getAttribute("aria-valuetext"), /^190 at .* UTC/);
   // The failed read and the eight-hour pause each open the line; a tick marks the failed read, not a point at zero.
   assert.equal(await chart.locator("polyline").count(), 3);
   assert.equal(await chart.locator("circle").count(), 22);
@@ -73,7 +73,7 @@ test("cold start, approximate, corrected, zero, undated and unobserved posts say
   assert.match(text, /One observation gives a count, not a rate/);
 
   await open(page, post("approximate"));
-  const chart = page.getByRole("group", { name: /^Likes: 3 observations/ });
+  const chart = page.getByRole("slider", { name: /^Likes: 3 observations/ });
   await chart.focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
@@ -81,7 +81,7 @@ test("cold start, approximate, corrected, zero, undated and unobserved posts say
   assert.equal(await chart.locator("polyline").count(), 0);
 
   await open(page, post("corrected"));
-  const fixed = page.getByRole("group", { name: /^Likes: 3 observations/ });
+  const fixed = page.getByRole("slider", { name: /^Likes: 3 observations/ });
   await fixed.focus();
   for (let index = 0; index < 2; index += 1) await page.keyboard.press("ArrowRight");
   assert.match(await page.locator(".chart-tip").innerText(), /^205[\s\S]*Corrected .* it was 2,050/);
@@ -149,7 +149,7 @@ test("stale and disconnected accounts keep their history and show its age", asyn
 
 test("the audience page breaks the line where nothing was observed and invents no demographics", async () => {
   await open(page, only("audience", "northwind", 90));
-  const chart = page.getByRole("group", { name: /^Followers: 165 observations/ });
+  const chart = page.getByRole("slider", { name: /^Followers: 165 observations/ });
   // Three days without a run, and one failed run, split the line in three.
   assert.equal(await chart.locator("polyline").count(), 3);
   assert.match(await content(page), /Age, gender, location and unique reach are not collected/);

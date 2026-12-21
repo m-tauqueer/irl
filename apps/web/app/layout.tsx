@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { load, type ScopeSummary } from "../lib/api";
+import { NamedScopeOnly } from "./named-scope";
 import { Shell } from "./shell";
 import "./ui.css";
 import "./shell.css";
@@ -14,6 +15,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const scopes = await load<ScopeSummary[]>("/scopes");
   return <html lang="en" suppressHydrationWarning>
     <head><script dangerouslySetInnerHTML={{ __html: boot }} /></head>
-    <body>{scopes.ok && scopes.data.length > 0 ? <Shell scopes={scopes.data}>{children}</Shell> : <main className="plain stack">{children}</main>}<div id="announce" className="sr-only" role="status" aria-live="polite" /></body>
+    <body>{scopes.ok && scopes.data.length > 0 ? <Shell scopes={scopes.data}>{children}</Shell> : <main className="plain stack">{scopes.ok || scopes.code === "UNAUTHENTICATED" ? children : <NamedScopeOnly>{children}</NamedScopeOnly>}</main>}<div id="announce" className="sr-only" role="status" aria-live="polite" /></body>
   </html>;
 }

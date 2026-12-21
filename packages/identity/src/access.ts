@@ -197,6 +197,8 @@ export async function acceptInvite(pool: pg.Pool, input: { token: string; userId
 export async function revokeInvite(pool: pg.Pool, input: { actorUserId: string; scopeId: string; inviteId: string }): Promise<void> {
   await withTransaction(pool, async (client) => {
     await lockWorkspace(client, input.scopeId);
+    // Permission first: an outsider or member gets the same refusal whether or not the invitation exists.
+    await authorize(client, input.actorUserId, input.scopeId, "invite_member");
     const target = await client.query<{ role: string }>("SELECT role FROM invites WHERE id = $1 AND scope_id = $2", [input.inviteId, input.scopeId]);
     if (!target.rows[0]) throw new ContractError("INVITE_INVALID");
     await authorize(client, input.actorUserId, input.scopeId, target.rows[0].role === "ADMIN" ? "invite_admin" : "invite_member");

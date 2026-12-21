@@ -35,10 +35,13 @@ export function Shell({ scopes, children }: { scopes: ScopeSummary[]; children: 
   const { scopeId, section } = placeFromPath(path);
   const scope = scopes.find((item) => item.scopeId === scopeId);
   useEffect(() => {
-    // A page restored by Back from the browser's memory was authorized in the past; ask again.
+    // The browser may keep a left page in memory and restore it on Back. That copy was authorized in the past, so it is
+    // hidden as it is stored and asked for again when it returns.
+    const stored = (event: PageTransitionEvent) => { if (event.persisted) document.documentElement.dataset.stored = "true"; };
     const restored = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener("pagehide", stored);
     window.addEventListener("pageshow", restored);
-    return () => window.removeEventListener("pageshow", restored);
+    return () => { window.removeEventListener("pagehide", stored); window.removeEventListener("pageshow", restored); };
   }, []);
   function toggleSide() {
     const collapsed = document.documentElement.classList.toggle("side-collapsed");
@@ -65,8 +68,8 @@ export function Shell({ scopes, children }: { scopes: ScopeSummary[]; children: 
           trigger={<><span className="sr-only">Scope: </span><span className="scope-text"><span className="scope-name">{scope ? scopeName(scope, scopes) : "Choose a scope"}</span>{scope && <span className="scope-kind">{kindOf(scope)}</span>}</span><Icon name="chevron" /></>}>
           {(["PERSONAL", "WORKSPACE"] as const).map((kind) => {
             const group = scopes.filter((item) => item.kind === kind);
-            return group.length > 0 && <div key={kind}><h2>{kind === "PERSONAL" ? "Personal" : "Workspaces"}</h2>
-              <ul>{group.map((item) => <li key={item.scopeId}><a href={`/scopes/${item.scopeId}/${section}`} aria-current={item.scopeId === scope?.scopeId ? "true" : undefined}>
+            return group.length > 0 && <div key={kind}><p className="menu-title" aria-hidden="true">{kind === "PERSONAL" ? "Personal" : "Workspaces"}</p>
+              <ul aria-label={kind === "PERSONAL" ? "Personal" : "Workspaces"}>{group.map((item) => <li key={item.scopeId}><a href={`/scopes/${item.scopeId}/${section}`} aria-current={item.scopeId === scope?.scopeId ? "true" : undefined}>
                 <span>{scopeName(item, scopes)}<span className="muted small"> {ROLE_LABEL[item.role]}</span></span>{item.scopeId === scope?.scopeId && <Icon name="check" />}</a></li>)}</ul></div>;
           })}
           <div className="menu-foot"><a href="/scopes">All scopes and new workspace</a></div>

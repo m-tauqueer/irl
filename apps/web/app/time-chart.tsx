@@ -13,15 +13,14 @@ function tickLabel(at: number, spanMs: number): string {
 }
 
 /**
- * Stored observations on a true time axis. Pointer or arrow keys read one observation at a time; the page also
+ * Stored observations on a true time axis. It is a slider over observations, the pattern screen readers pass arrow
+ * keys to, and its value text is the observation. Pointer or arrow keys read one observation at a time; the page also
  * lists the same values in a table. Lines join neighbouring exact values only and are not measurements.
  */
 export function TimeChart({ points, name, zeroBase = false, table = "The table below lists the same values." }: { points: ChartPoint[]; name: string; /** Start the value axis at 0. */ zeroBase?: boolean; /** Where the same values are listed. */ table?: string }) {
   const root = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(760);
   const [active, setActive] = useState<number | null>(null);
-  // Only keyboard reading is announced; pointer movement would flood a screen reader.
-  const [spoken, setSpoken] = useState("");
   const hint = useId();
   useEffect(() => {
     const element = root.current;
@@ -53,6 +52,7 @@ export function TimeChart({ points, name, zeroBase = false, table = "The table b
   const xTicks = span === 0 ? [domain.from] : timeTicks(domain.from, domain.to, Math.max(3, Math.floor(plot.width / 85)));
   const current = active === null ? null : placed[active] ?? null;
   const words = (point: ChartPoint) => point.value !== null ? formatCount(point.value) : point.approximate ? `About ${point.approximate}` : "No value";
+  const sentence = (point: ChartPoint) => [`${words(point)} at ${formatUtc(point.at)}`, point.value === null ? point.approximate ? "not plotted as a value" : point.missing : null, point.corrected, point.note].filter(Boolean).join(". ");
   const dense = placed.length > 70;
   function near(event: PointerEvent<HTMLDivElement>) {
     const box = event.currentTarget.getBoundingClientRect();
@@ -68,8 +68,6 @@ export function TimeChart({ points, name, zeroBase = false, table = "The table b
     if (next === undefined) return;
     event.preventDefault();
     setActive(next);
-    const point = placed[next]!;
-    setSpoken([`${words(point)} at ${formatUtc(point.at)}`, point.value === null ? point.missing : null, point.corrected, point.note].filter(Boolean).join(". "));
   }
   const exact = placed.filter((point) => point.value !== null);
   const missing = placed.filter((point) => point.value === null && !point.approximate).length;
@@ -77,7 +75,7 @@ export function TimeChart({ points, name, zeroBase = false, table = "The table b
   const corrected = placed.filter((point) => point.corrected && point.value !== null).length;
   const tipSide = current && current.x > plot.width / 2;
   return <div className="chart stack-tight">
-    <div ref={root} className="chart-plot" tabIndex={0} role="group" aria-label={`${name}: ${placed.length} observation${placed.length === 1 ? "" : "s"} from ${formatUtc(placed[0]!.at)} to ${formatUtc(placed.at(-1)!.at)}`} aria-describedby={hint}
+    <div ref={root} className="chart-plot" tabIndex={0} role="slider" aria-orientation="horizontal" aria-valuemin={1} aria-valuemax={placed.length} aria-valuenow={(active ?? placed.length - 1) + 1} aria-valuetext={sentence(placed[active ?? placed.length - 1]!)} aria-label={`${name}: ${placed.length} observation${placed.length === 1 ? "" : "s"} from ${formatUtc(placed[0]!.at)} to ${formatUtc(placed.at(-1)!.at)}`} aria-describedby={hint}
       onPointerMove={near} onPointerDown={near} onPointerLeave={(event) => { if (event.pointerType === "mouse") setActive(null); }} onKeyDown={key} onBlur={() => setActive(null)}>
       <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
         <g transform={`translate(${PAD.left} ${PAD.top})`}>
@@ -99,7 +97,6 @@ export function TimeChart({ points, name, zeroBase = false, table = "The table b
       </div>}
     </div>
     <p className="sr-only" id={hint}>Use the arrow keys to read each observation. {table}</p>
-    <p className="sr-only" role="status" aria-live="polite">{spoken}</p>
     <ul className="chart-key">
       {exact.length > 0 && <li><svg width="14" height="14" aria-hidden="true"><circle className="dot" cx="7" cy="7" r="5" /></svg>{exact.length} exact</li>}
       {corrected > 0 && <li><svg width="14" height="14" aria-hidden="true"><circle className="dot-corrected" cx="7" cy="7" r="4.5" /></svg>{corrected} of them corrected</li>}

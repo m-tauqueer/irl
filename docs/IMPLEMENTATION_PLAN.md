@@ -6,7 +6,7 @@ Planning date: 2026-10-07. Accepted owner decisions are recorded in [PRD.md](PRD
 
 ## Review status correction — 2026-10-09
 
-[Existing-phase review](evidence/p00-p08-logic-review.md) supersedes earlier DONE claims where full task acceptance was not demonstrated. Historical Result paragraphs describe what was tested on their dates; they do not close outstanding requirements. P06 screen code exists, but its task acceptance has not been recorded. Live X, live AI and public distribution remain blocked. This review opens no new phase.
+[Existing-phase review](evidence/p00-p08-logic-review.md) supersedes earlier DONE claims where full task acceptance was not demonstrated. Historical Result paragraphs describe what was tested on their dates; they do not close outstanding requirements. P06 screen code existed without recorded acceptance; it was accepted on 2026-12-22 (see P06). Live X, live AI and public distribution remain blocked. This review opens no new phase.
 
 ## 1. Execution rules
 
@@ -582,7 +582,7 @@ Previous status: partial fixture implementation, corrected during the 2026-10-09
 
 ## P06 — Polished analytics-first application
 
-Status: IN PROGRESS. Visual source is decision 0013: Fern shell structure and component-library controls, reimplemented in irl. Do not copy Fern branding, proprietary fonts, or index-spaced charts. Goal: turn verified data/permission contracts into a coherent usable product. Relevant requirements: FR-006/014/026/035–040, NFR-008.
+Status: ACCEPTED under decision 0017 on local fixtures (2026-12-22). Owner checks: look, copy, a phone and a screen reader. X login, reconnecting and live freshness wait on P00.S02.T02. Visual source is decision 0013: Fern shell structure and component-library controls, reimplemented in irl. Do not copy Fern branding, proprietary fonts, or index-spaced charts. Goal: turn verified data/permission contracts into a coherent usable product. Relevant requirements: FR-006/014/026/035–040, NFR-008.
 
 ### P06.S01 — Design foundations and navigation
 
@@ -614,15 +614,17 @@ Status: IN PROGRESS. Visual source is decision 0013: Fern shell structure and co
 
 ### P06.S03 — UX acceptance and isolation regression
 
-**P06.S03.T01 — Verify accessibility, responsiveness and states [NOT_STARTED]**
+**P06.S03.T01 — Verify accessibility, responsiveness and states [DONE]**
 - Dependencies: P06.S02.T02.
 - Accept: keyboard flows, labels/focus, touch targets, reduced motion, light/dark and narrow/tablet/desktop layouts work for real empty/loading/error states.
 - Validate: browser/manual QA at documented breakpoints with screenshots only where useful; record defects and fixes. Artifacts: UI acceptance checklist and results.
+- Result (2026-12-22): 25 screens at 320, 390, 820 and 1360px in light and dark pass axe, reflow, target-size, keyboard, reduced-motion, forced-colour, loading and failure checks, agent-run in Chromium. No screen reader, phone or other browser was used; those are owner checks. Evidence: `docs/evidence/p06.md`.
 
-**P06.S03.T02 — Verify scope/cache boundaries end to end [NOT_STARTED]**
+**P06.S03.T02 — Verify scope/cache boundaries end to end [DONE]**
 - Dependencies: P06.S03.T01.
 - Accept: delayed responses, cached post details, exports and tabs cannot cross/rename scopes; removed members lose access without relying on hidden buttons.
 - Validate: two-user/two-workspace browser plus direct API negative suite, including known Personal record IDs. Artifacts: scope journey regression and phase acceptance evidence.
+- Result (2026-12-22): every scoped API route, delayed answers, tabs, exports, a second person in one browser and a removed member were tested against known ids, agent-run on fixtures. The journeys were checked by breaking the app. Evidence: `docs/evidence/p06.md`.
 
 ## P07 — Evidence-based AI reports, Claude and OpenAI
 

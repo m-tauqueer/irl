@@ -22,6 +22,7 @@ if (!databaseName.startsWith("irl_fixture") || process.env.NODE_ENV === "product
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
 let ids: FixtureIds;
 const delays = new Map<string, number>();
+let scopeListFails = false;
 
 @Controller()
 class FixtureController {
@@ -42,6 +43,12 @@ class FixtureController {
     delays.set(scope, Number(ms));
     return { ok: true };
   }
+  /** Fails only the scope list, so a journey can see a page whose shell could not load. */
+  @Post("fixture/scope-list")
+  scopeList(@Query("fail") fail: string) {
+    scopeListFails = fail === "true";
+    return { ok: true };
+  }
 }
 
 const reads = FIXTURE_COLLECTORS.find((item) => item.capabilityVersion === "fixture-read-complete")!;
@@ -53,7 +60,8 @@ class FixtureModule {}
 
 const app = await NestFactory.create<NestExpressApplication>(FixtureModule, { logger: ["error", "warn"] });
 configureApp(app);
-app.use((request: { url: string }, _response: unknown, next: () => void) => {
+app.use((request: { url: string }, response: { status(code: number): { json(body: unknown): void } }, next: () => void) => {
+  if (scopeListFails && request.url === "/api/v1/scopes") { response.status(503).json({ code: "SERVICE_UNAVAILABLE" }); return; }
   const wait = [...delays].find(([scope]) => request.url.includes(scope))?.[1] ?? 0;
   if (wait > 0) setTimeout(next, wait); else next();
 });
