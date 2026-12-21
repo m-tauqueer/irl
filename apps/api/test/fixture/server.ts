@@ -1,0 +1,67 @@
+import "reflect-metadata";
+import { writeFileSync } from "node:fs";
+import { Controller, Get, Module, Post, Query, Res } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import pg from "pg";
+import { ContractError } from "@ca/contracts";
+import { FIXTURE_COLLECTORS, LIVE_X_COLLECTOR, createCollectorRegistry, fixtureCollectorRuntime } from "@ca/domain";
+import { createSession, sessionCookie } from "@ca/identity";
+import { CONTROLLERS } from "../../src/app.module.js";
+import { COLLECTOR_REGISTRY } from "../../src/collector-registry.js";
+import { configureApp } from "../../src/configure.js";
+import { ApiDatabase } from "../../src/database.service.js";
+import { seedFixture, type FixtureIds } from "./seed.js";
+
+// The real API with three test-only additions: a sign-in that skips Google, a per-scope delay, and a collector
+// registry in which the fixture source is on. It lives in test/, is never built into dist, and refuses any
+// database that is not named irl_fixture*.
+const databaseName = new URL(process.env.DATABASE_URL ?? "postgresql://invalid/none").pathname.slice(1);
+if (!databaseName.startsWith("irl_fixture") || process.env.NODE_ENV === "production") throw new Error("the fixture server needs a disposable irl_fixture* database");
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
+let ids: FixtureIds;
+const delays = new Map<string, number>();
+
+@Controller()
+class FixtureController {
+  @Get("fixture/login")
+  async login(@Query("as") person: string, @Res() response: { setHeader(name: string, value: string): void; redirect(url: string): void }): Promise<void> {
+    const userId = ids.users[person];
+    if (!userId) throw new ContractError("NOT_FOUND");
+    const client = await pool.connect();
+    try {
+      const session = await createSession(client, { userId, authenticationDomain: "example.com" });
+      response.setHeader("set-cookie", sessionCookie(session.token, false));
+      response.redirect("/scopes");
+    } finally { client.release(); }
+  }
+  /** Slows every request that names this scope, so a journey can leave before the answer arrives. */
+  @Post("fixture/delay")
+  delay(@Query("scope") scope: string, @Query("ms") ms: string) {
+    delays.set(scope, Number(ms));
+    return { ok: true };
+  }
+}
+
+const reads = FIXTURE_COLLECTORS.find((item) => item.capabilityVersion === "fixture-read-complete")!;
+@Module({
+  controllers: [...CONTROLLERS, FixtureController],
+  providers: [ApiDatabase, { provide: COLLECTOR_REGISTRY, useValue: createCollectorRegistry([LIVE_X_COLLECTOR, fixtureCollectorRuntime({ adapterVersion: "fixture-1", definition: reads })], { allowFixtures: true, nodeEnv: "test" }) }],
+})
+class FixtureModule {}
+
+const app = await NestFactory.create<NestExpressApplication>(FixtureModule, { logger: ["error", "warn"] });
+configureApp(app);
+app.use((request: { url: string }, _response: unknown, next: () => void) => {
+  const wait = [...delays].find(([scope]) => request.url.includes(scope))?.[1] ?? 0;
+  if (wait > 0) setTimeout(next, wait); else next();
+});
+await app.init();
+const existing = await pool.query("SELECT count(*)::int AS count FROM users");
+if (existing.rows[0].count > 0) throw new Error("the fixture database is not empty");
+const now = new Date(Math.floor(Date.now() / 60_000) * 60_000);
+ids = await seedFixture(pool, now);
+if (process.env.IRL_FIXTURE_IDS) writeFileSync(process.env.IRL_FIXTURE_IDS, JSON.stringify(ids));
+await app.listen(Number(process.env.PORT ?? 3101), "127.0.0.1");
+process.stdout.write("fixture api ready\n");

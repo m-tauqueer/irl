@@ -40,6 +40,20 @@ Before importing or distributing code, establish accurate LICENSE/NOTICE/origins
 
 Track inherited dependencies and their notices. Validate public self-hosted integration use-case/app registration separately from copyright/license compliance.
 
+## UI asset inventory (P06.S01.T01, 2026-12-22)
+
+| Asset | Origin | License position |
+|---|---|---|
+| Colour, spacing and radius tokens (`apps/web/app/ui.css`) | Written for irl. The `#ff6b3e` accent and the paper/ink idea follow the inspected reference (decision 0013); every other value was chosen here and is measured in `apps/web/test/tokens.test.ts`. | irl source |
+| Buttons, cards, fields, badges, notices, stats, tables, menus | Written for irl in `ui.css`, `ui.tsx`, `menu.tsx`, `action-form.tsx`. No reference file was copied. | irl source |
+| 16 interface icons and the irl mark (`apps/web/app/icons.tsx`) | Drawn for irl as SVG paths. No icon library. | irl source |
+| Fonts | System font stack only. No font file is bundled, fetched or named from the references. | none distributed |
+| Chart data blue `#257de0` / `#338ced` | A plain colour value, checked for contrast on both card colours. | not an asset |
+| `playwright-core` 1.60.0 | Development only (`pnpm test:browser`). Downloads no browser. | Apache-2.0 |
+| `axe-core` 4.14.1 | Development only (`pnpm test:browser`). | MPL-2.0 |
+
+`/gallery` shows every primitive in both themes. It answers 404 unless `IRL_UI_GALLERY=true`.
+
 ## UI references
 
 Engram and the Desktop component showcase are design/security references. See [REFERENCES](REFERENCES.md) for exact inspected paths. No source file, font, or logo from those projects is imported. Decision 0013 records the owner request to follow that visual system by reimplementing shell, card, button, and input patterns in irl.

@@ -1,9 +1,10 @@
-import { Controller, Get, Param, Post, Query, Req, Res } from "@nestjs/common";
+import { Controller, Get, Inject, Param, Post, Query, Req, Res } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
 import { collectionStatus, providerAllowanceState, providerUsageSummary, addManualObservation, beginOAuthAttempt, createManualPost, createManualStub, credentialKeyring, disconnectVerifiedAccount, listAccountHealth, listScopePosts, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
-import { productionCollectorRegistry } from "@ca/domain";
+import type { CollectorRegistry } from "@ca/domain";
 import { requestAccountRefresh } from "@ca/queue";
+import { COLLECTOR_REGISTRY } from "./collector-registry.js";
 import { ApiDatabase } from "./database.service.js";
 import { authenticatedSession, authenticatedUser, textField, uuid, type ApiRequest } from "./http-contract.js";
 
@@ -14,7 +15,7 @@ function optionalText(value: unknown, max: number): string | undefined {
 
 @Controller()
 export class AccountController {
-  constructor(private readonly database: ApiDatabase) {}
+  constructor(private readonly database: ApiDatabase, @Inject(COLLECTOR_REGISTRY) private readonly registry: CollectorRegistry) {}
 
   @Get("scopes/:scopeId/accounts")
   async list(@Param("scopeId") id: string, @Req() request: ApiRequest) {
@@ -92,11 +93,9 @@ export class AccountController {
     const pool = this.database.getPool();
     const actorUserId = await authenticatedUser(pool, request, true);
     const config = loadOperatorConfig();
-    // Production wiring can only resolve the live X collector, which refuses until the real X gate passes.
-    const registry = productionCollectorRegistry();
     return requestAccountRefresh(pool, async () => (await this.database.getQueue()).boss, {
       actorUserId, scopeId: uuid(id), accountId: uuid(accountId), requestIdentity: textField(request.body?.requestIdentity, 96),
-      registry, paidCollectionEnabled: config.paidCollectionEnabled,
+      registry: this.registry, paidCollectionEnabled: config.paidCollectionEnabled,
     });
   }
 

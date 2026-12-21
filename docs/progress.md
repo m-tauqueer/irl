@@ -60,6 +60,7 @@ The table below preserves historical implementation evidence. Where it previousl
 | P05.S03.T02 | DONE | 2026-12-21: a golden dataset goes through PostgreSQL, analytics and HTTP with hand-calculated values. No score or projection appears. 143/143 tests. Evidence: `docs/evidence/p05.md`. |
 | P05.S03.T03 | DONE (owner review pending) | The API now returns denominator, interval, cohort and availability-reason fields for the help copy. The owner has not yet reviewed the copy. |
 | P05 | ACCEPTED (decision 0017, local fixtures) | 2026-12-21: commits d18ddc7 (S01), 973e0da (S02) and 2620dbe (S03). Owner checks: metric-help copy review, and a browser check of the overview, audience and post pages. Live X facts stay blocked on P00.S02.T02. |
+| P06.S01.T01–T02 | DONE | 2026-12-22: tokens, primitives, gallery, shell and scope navigation. 150/150 tests and 8/8 agent-run browser journeys with fixture sessions. Evidence: `docs/evidence/p06.md`. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
 | P01.S03.T04 | DONE | 2026-12-21. Next.js 16.4.6, NestJS 12.7.3, Prisma 7.10.1 and same-major overrides. `pnpm audit` clean; 102/102 tests. Evidence: `docs/evidence/p01-s03-t04.md`. |
 

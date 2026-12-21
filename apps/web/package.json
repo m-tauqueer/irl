@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "next build",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "test:browser": "node --test --test-concurrency=1 e2e/*.e2e.mjs"
   },
   "dependencies": {
     "next": "16.4.6",
@@ -16,6 +18,8 @@
     "@types/node": "24.10.1",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
+    "axe-core": "4.14.1",
+    "playwright-core": "1.60.0",
     "typescript": "5.9.3"
   }
 }

@@ -1,4 +1,5 @@
 import { apiFetch, type ScopeDetail } from "../../../../lib/api";
+import { Unavailable } from "../../../unavailable";
 
 interface Range { min: string | null; max: string | null }
 interface LifetimeMetric { metric: string; status: string; total: string | null; postsWithValue: number; postsMissing: number; missingReasons: Record<string, number> ; observedRange: Range }
@@ -23,7 +24,7 @@ function reasons(counts: Record<string, number>): string {
 export default async function OverviewPage({ params }: { params: Promise<{ scopeId: string }> }) {
   const { scopeId } = await params;
   const response = await apiFetch(`/scopes/${encodeURIComponent(scopeId)}`);
-  if (!response.ok) return <main><h1>Overview unavailable</h1><p>Your session or membership does not allow access to this scope.</p></main>;
+  if (!response.ok) return <Unavailable code={((await response.json().catch(() => ({}))) as { code?: string }).code ?? "SERVICE_UNAVAILABLE"} title="Overview" />;
   const scope = await response.json() as ScopeDetail;
   const overviewResponse = await apiFetch(`/scopes/${encodeURIComponent(scopeId)}/overview`);
   const overview = overviewResponse.ok ? await overviewResponse.json() as Overview : undefined;
@@ -31,7 +32,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ scope
   const accounts = accountsResponse.ok ? await accountsResponse.json() as AccountHealth[] : [];
   const postsResponse = await apiFetch(`/scopes/${encodeURIComponent(scopeId)}/posts`);
   const posts = postsResponse.ok ? await postsResponse.json() as ListedPost[] : [];
-  return <main className="stack">
+  return <div className="stack">
     <header>
       <h1>Overview</h1>
       <p className="muted">{scope.name}. {overview ? `Window ${overview.window.from} to ${overview.window.to}; data learned by ${overview.knowledgeCutoffAt}.` : "Analytics unavailable."} Missing counts stay missing. No score or projection is calculated.</p>
@@ -66,5 +67,5 @@ export default async function OverviewPage({ params }: { params: Promise<{ scope
       <h2>Recent posts</h2>
       {posts.length === 0 ? <p>No posts in this scope. A chart uses the stored observation time.</p> : <ul>{posts.slice(0, 6).map((post) => <li key={post.postId}><a href={`/scopes/${scopeId}/posts/${post.postId}`}>{post.displayHandle ?? "Post"} · {post.publishedAt ?? "publication time missing"}</a></li>)}</ul>}
     </section>
-  </main>;
+  </div>;
 }

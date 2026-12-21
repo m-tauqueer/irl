@@ -11,7 +11,9 @@
     "test": "pnpm -r --if-present test",
     "verify:gate": "node scripts/expect-red-fixture.mjs",
     "build": "pnpm -r --if-present build",
-    "test:db:offline": "python3 scripts/check-database-offline.py"
+    "test:db:offline": "python3 scripts/check-database-offline.py",
+    "fixture:app": "node scripts/fixture-app.mjs",
+    "test:browser": "pnpm --filter @ca/web test:browser"
   },
   "devDependencies": {
     "oxlint": "1.30.0"

@@ -9,7 +9,7 @@ export default async function PostSeriesPage({ params }: { params: Promise<{ sco
   const scope = scopeResponse.ok ? await scopeResponse.json() as ScopeDetail : undefined;
   const canEdit = scope?.role === "OWNER" || scope?.role === "ADMIN" || scope?.role === "PERSONAL_OWNER";
   const response = await apiFetch(`/scopes/${encodeURIComponent(scopeId)}/posts/${encodeURIComponent(postId)}/series`);
-  if (!response.ok) return <main><h1>Post unavailable</h1><a href={`/scopes/${scopeId}`}>Back to the scope</a></main>;
+  if (!response.ok) return <div><h1>Post unavailable</h1><a href={`/scopes/${scopeId}`}>Back to the scope</a></div>;
   const points = await response.json() as Point[];
   const analyticsResponse = await apiFetch(`/scopes/${encodeURIComponent(scopeId)}/posts/${encodeURIComponent(postId)}/analytics`);
   const facts = analyticsResponse.ok ? await analyticsResponse.json() as { velocityPerHour: number | null; velocityStatus: string; intervalHours: number | null; engagementRate: number | null; engagementRateStatus: string; denominator: string; score: null; projection: null } : undefined;
@@ -27,7 +27,7 @@ export default async function PostSeriesPage({ params }: { params: Promise<{ sco
     return { x, y, label: `${point.observedAt}: ${point.likes}` };
   });
   const coordinates = placed.map((point) => `${point.x},${point.y}`).join(" ");
-  return <main>
+  return <div>
     <h1>Post observations</h1>
     <p>Each point is a stored observation. Gaps are not filled with zeros.</p>
     <p><a href={`/scopes/${scopeId}/analyst?postId=${postId}`}>Ask AI Analyst about this post</a></p>
@@ -43,5 +43,5 @@ export default async function PostSeriesPage({ params }: { params: Promise<{ sco
       <label>Likes<input name="likes" required /></label>
       <label>Key<input name="observationKey" required /></label>
     </ActionForm>}
-  </main>;
+  </div>;
 }

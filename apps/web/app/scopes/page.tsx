@@ -1,11 +1,19 @@
-import { apiFetch, type ScopeSummary } from "../../lib/api";
+import { load, type ScopeSummary } from "../../lib/api";
+import { ROLE_LABEL, scopeName } from "../../lib/format";
 import { ActionForm } from "../action-form";
+import { Card, PageHead } from "../ui";
+import { Unavailable } from "../unavailable";
 
+export const metadata = { title: "Scopes" };
 export default async function ScopesPage() {
-  const response = await apiFetch("/scopes");
-  if (!response.ok) return <main><h1>Scopes</h1><p>Sign in to see your scopes.</p><a href="/login">Sign in</a></main>;
-  const scopes = await response.json() as ScopeSummary[];
-  return <main><h1>Scopes</h1><ul>{scopes.map((scope) => <li key={scope.scopeId}><a href={`/scopes/${scope.scopeId}`}>{scope.name}</a> ({scope.role})</li>)}</ul>
-    <h2>Create a workspace</h2><ActionForm endpoint="/api/v1/workspaces" label="Create workspace"><label>Name<input name="name" required maxLength={120} /></label></ActionForm>
-  </main>;
+  const scopes = await load<ScopeSummary[]>("/scopes");
+  if (!scopes.ok) return <Unavailable code={scopes.code} title="Scopes" />;
+  return <div className="stack">
+    <PageHead title="Scopes">A scope keeps its accounts, posts and reports to itself. Personal is private to you; workspace data is shared with its members.</PageHead>
+    <div className="grid-2">
+      <Card title="Your scopes"><ul className="link-list">{scopes.data.map((scope) => <li key={scope.scopeId}><a href={`/scopes/${scope.scopeId}/overview`}><strong>{scopeName(scope, scopes.data)}</strong><span className="muted small">{scope.kind === "PERSONAL" ? "Private to you" : ROLE_LABEL[scope.role]}</span></a></li>)}</ul></Card>
+      <Card title="Create a workspace"><p className="muted">You become its owner. It starts empty, and nothing moves out of Personal.</p>
+        <ActionForm endpoint="/api/v1/workspaces" label="Create workspace"><label className="field">Name<input className="input" name="name" required maxLength={120} autoComplete="off" /></label></ActionForm></Card>
+    </div>
+  </div>;
 }

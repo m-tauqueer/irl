@@ -20,12 +20,12 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   const { scopeId } = await params;
   const { x } = await searchParams;
   const scopeResponse = await apiFetch(`/scopes/${encodeURIComponent(scopeId)}`);
-  if (!scopeResponse.ok) return <main><h1>Accounts unavailable</h1><a href="/scopes">Choose a scope</a></main>;
+  if (!scopeResponse.ok) return <div><h1>Accounts unavailable</h1><a href="/scopes">Choose a scope</a></div>;
   const scope = await scopeResponse.json() as ScopeDetail;
   const accountsResponse = await apiFetch(`/scopes/${encodeURIComponent(scopeId)}/accounts`);
   const accounts = accountsResponse.ok ? await accountsResponse.json() as AccountHealth[] : [];
   const canManage = scope.role === "OWNER" || scope.role === "ADMIN" || scope.role === "PERSONAL_OWNER";
-  return <main className="stack">
+  return <div className="stack">
     <h1>{scope.name} accounts</h1>
     <p className="muted">Connect X on one account. The login is saved on that row. Profile and posts are not read until the credits check is confirmed.</p>
     {x === "pending" && <p>X login saved. This row is still not a verified profile, and no posts were downloaded.</p>}
@@ -43,5 +43,5 @@ export default async function AccountsPage({ params, searchParams }: { params: P
       <label>Platform<input name="platform" required defaultValue="x" /></label>
       <label>Handle<input name="displayHandle" required /></label>
     </ActionForm></section>}
-  </main>;
+  </div>;
 }

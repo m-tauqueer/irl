@@ -1,98 +1,89 @@
 "use client";
-import { useState, type ReactNode } from "react";
-import { usePathname, useRouter } from "next/navigation";
-import { ActionForm } from "./action-form";
-import { ThemeToggle } from "./theme";
+import { useEffect, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { ROLE_LABEL, scopeName } from "../lib/format";
 import type { ScopeSummary } from "../lib/api";
+import { ActionForm } from "./action-form";
+import { Icon, Mark, type IconName } from "./icons";
+import { Menu } from "./menu";
+import { ThemeToggle } from "./theme";
 
-const PRIMARY = [
-  ["overview", "Overview"],
-  ["posts", "Posts"],
-  ["audience", "Audience"],
-  ["analyst", "AI Analyst"],
-  ["accounts", "Accounts"],
-] as const;
+const PRIMARY: ReadonlyArray<readonly [IconName, string, string]> = [
+  ["overview", "Overview", "Overview"],
+  ["posts", "Posts", "Posts"],
+  ["audience", "Audience", "Audience"],
+  ["analyst", "AI Analyst", "Analyst"],
+  ["accounts", "Accounts", "Accounts"],
+];
+const SECTIONS = new Set<string>([...PRIMARY.map(([key]) => key), "settings"]);
 
-function scopeFromPath(path: string): string | undefined {
-  return path.match(/^\/(?:scopes|workspaces)\/([^/]+)/)?.[1];
+/** The scope and section come from the address alone, so a tab, a refresh and Back always name the same scope. */
+export function placeFromPath(path: string): { scopeId: string | undefined; section: string } {
+  const match = path.match(/^\/scopes\/([^/]+)(?:\/([^/]+))?/);
+  const section = match?.[2] ?? "overview";
+  return { scopeId: match?.[1], section: SECTIONS.has(section) ? section : "overview" };
 }
 
-function sectionFromPath(path: string, scopeId: string | undefined): string {
-  if (!scopeId) return "overview";
-  if (path.startsWith(`/workspaces/${scopeId}`)) return "settings";
-  return path.match(new RegExp(`^/scopes/${scopeId}/([^/]+)`))?.[1] ?? "overview";
+function kindOf(scope: ScopeSummary): string {
+  return scope.kind === "PERSONAL" ? "Personal, private to you" : `Workspace, ${ROLE_LABEL[scope.role]?.toLowerCase() ?? scope.role}`;
 }
 
-function hrefFor(scope: ScopeSummary, section: string): string {
-  if (section === "settings") return scope.kind === "WORKSPACE" ? `/workspaces/${scope.scopeId}` : `/scopes/${scope.scopeId}/settings`;
-  return `/scopes/${scope.scopeId}/${section}`;
-}
-
-function canAddAccount(scope: ScopeSummary | undefined): boolean {
-  return scope?.role === "OWNER" || scope?.role === "ADMIN" || scope?.role === "PERSONAL_OWNER";
-}
-
+// Navigation uses ordinary links. Each page load asks the API again for the scope list and the page, so nothing from
+// another scope or an earlier membership is kept in a client cache.
 export function Shell({ scopes, children }: { scopes: ScopeSummary[]; children: ReactNode }) {
   const path = usePathname();
-  const router = useRouter();
-  const [collapsed, setCollapsed] = useState(false);
-  const scopeId = scopeFromPath(path);
+  const { scopeId, section } = placeFromPath(path);
   const scope = scopes.find((item) => item.scopeId === scopeId);
-  const section = sectionFromPath(path, scope?.scopeId);
-  return <div className={collapsed ? "shell is-collapsed" : "shell"}>
+  useEffect(() => {
+    // A page restored by Back from the browser's memory was authorized in the past; ask again.
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
+  function toggleSide() {
+    const collapsed = document.documentElement.classList.toggle("side-collapsed");
+    try { localStorage.setItem("irl-side", collapsed ? "collapsed" : "open"); } catch { /* Not remembered. */ }
+  }
+  const settings = scope ? `/scopes/${scope.scopeId}/settings` : "/scopes";
+  return <div className="shell">
+    <a className="btn skip" href="#content">Skip to content</a>
     <div className="side-slot">
-      <aside className="side">
+      <aside className="side" aria-label="Sidebar">
         <div className="side-head">
-          <a className="brand" href="/scopes"><span className="brand-mark" aria-hidden="true" /><span className="brand-word">irl</span></a>
-          <button type="button" className="icon-btn" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setCollapsed((value) => !value)}><MenuIcon /></button>
+          <a className="brand" href="/scopes" aria-label="irl, all scopes"><Mark />irl</a>
+          <button type="button" className="btn btn-icon btn-quiet" aria-label="Show or hide menu labels" title="Show or hide menu labels" onClick={toggleSide}><Icon name="menu" /></button>
         </div>
-        {scope ? <nav className="nav" aria-label="Dashboard">
-          <div className="nav-group">
-            {PRIMARY.map(([key, label]) => <a key={key} href={hrefFor(scope, key)} aria-current={section === key ? "page" : undefined} title={label}><NavIcon name={key} /><span>{label}</span></a>)}
-          </div>
-          <div className="nav-group tail">
-            <a href={hrefFor(scope, "settings")} aria-current={section === "settings" ? "page" : undefined} title="Settings"><NavIcon name="settings" /><span>Settings</span></a>
-          </div>
-        </nav> : <p className="muted">Choose a scope to open its analytics.</p>}
-        <ActionForm endpoint="/api/v1/auth/logout" label="Sign out" redirectTo="/login" />
+        <nav className="nav" aria-label="Main">
+          {scope ? <ul>{PRIMARY.map(([key, label]) => <li key={key}><a href={`/scopes/${scope.scopeId}/${key}`} aria-current={section === key ? "page" : undefined} title={label}><Icon name={key} /><span>{label}</span></a></li>)}</ul> : <span />}
+          <ul><li><a href={settings} aria-current={scope && section === "settings" ? "page" : undefined} title={scope ? "Settings" : "All scopes"}><Icon name="settings" /><span>{scope ? "Settings" : "All scopes"}</span></a></li></ul>
+        </nav>
       </aside>
     </div>
     <div className="main-col">
       <header className="topbar">
-        <div className="topbar-bar">
-          <label className="scope-pill">
-            <span className="scope-dot" aria-hidden="true" />
-            <select aria-label="Scope" value={scope?.scopeId ?? ""} onChange={(event) => {
-              const next = scopes.find((item) => item.scopeId === event.target.value);
-              if (next) router.push(hrefFor(next, section));
-            }}>
-              <option value="" disabled>Choose a scope</option>
-              {scopes.map((item) => <option key={item.scopeId} value={item.scopeId}>{item.name}</option>)}
-            </select>
-          </label>
-        </div>
-        <div className="topbar-actions">
-          <ThemeToggle />
-          {canAddAccount(scope) && scope && <a className="add-account" href={`/scopes/${scope.scopeId}/accounts#add-account`}>Add account</a>}
-        </div>
+        <Menu className="scope" buttonClass="scope-btn"
+          trigger={<><span className="sr-only">Scope: </span><span className="scope-text"><span className="scope-name">{scope ? scopeName(scope, scopes) : "Choose a scope"}</span>{scope && <span className="scope-kind">{kindOf(scope)}</span>}</span><Icon name="chevron" /></>}>
+          {(["PERSONAL", "WORKSPACE"] as const).map((kind) => {
+            const group = scopes.filter((item) => item.kind === kind);
+            return group.length > 0 && <div key={kind}><h2>{kind === "PERSONAL" ? "Personal" : "Workspaces"}</h2>
+              <ul>{group.map((item) => <li key={item.scopeId}><a href={`/scopes/${item.scopeId}/${section}`} aria-current={item.scopeId === scope?.scopeId ? "true" : undefined}>
+                <span>{scopeName(item, scopes)}<span className="muted small"> {ROLE_LABEL[item.role]}</span></span>{item.scopeId === scope?.scopeId && <Icon name="check" />}</a></li>)}</ul></div>;
+          })}
+          <div className="menu-foot"><a href="/scopes">All scopes and new workspace</a></div>
+        </Menu>
+        <span className="spacer" />
+        <ThemeToggle />
+        <Menu buttonClass="btn-icon" align="right" label="Account menu" trigger={<Icon name="user" />}>
+          <ul>
+            {scope && <li><a href={settings}>Settings for {scopeName(scope, scopes)}</a></li>}
+            <li><a href="/scopes">All scopes</a></li>
+          </ul>
+          <div className="menu-foot"><ActionForm endpoint="/api/v1/auth/logout" label="Sign out" redirectTo="/login" variant="quiet" /></div>
+        </Menu>
       </header>
-      <div className="canvas">{children}</div>
+      {/* The heading order and focus target are the same on every page. */}
+      <main className="canvas" id="content" tabIndex={-1}>{children}</main>
     </div>
+    {scope && <nav className="tabbar" aria-label="Main, compact"><ul>{PRIMARY.map(([key, label, short]) => <li key={key}><a href={`/scopes/${scope.scopeId}/${key}`} aria-label={label} aria-current={section === key ? "page" : undefined}><Icon name={key} />{short}</a></li>)}</ul></nav>}
   </div>;
-}
-
-function MenuIcon() {
-  return <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>;
-}
-
-function NavIcon({ name }: { name: string }) {
-  const paths: Record<string, string> = {
-    overview: "M3 3h4.2v4.2H3zM8.8 3H13v4.2H8.8zM3 8.8h4.2V13H3zM8.8 8.8H13V13H8.8z",
-    posts: "M4 2.5h5.2L12.5 5.8V13.5H4zM9 2.8V6h3.2",
-    audience: "M6 6.2a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM2.8 12.5c.4-2 1.7-3 3.2-3s2.8 1 3.2 3M11 6.1a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2zM10.2 9.6c1.2.3 2.1 1.2 2.5 2.9",
-    analyst: "M8 2.2l1.1 3.3 3.3 1.1-3.3 1.1L8 11l-1.1-3.3L3.6 6.6l3.3-1.1z",
-    accounts: "M8 8.2a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8zM3.2 13.2c.7-2.2 2.4-3.3 4.8-3.3s4.1 1.1 4.8 3.3",
-    settings: "M8 10.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4zM8 1.8v1.6M8 12.6v1.6M2.4 4.6l1.4.8M12.2 10.6l1.4.8M2.4 11.4l1.4-.8M12.2 5.4l1.4-.8",
-  };
-  return <svg className="nav-icon" width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d={paths[name] ?? ""} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" /></svg>;
 }

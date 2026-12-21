@@ -22,7 +22,8 @@
         "name": "next"
       }
     ],
-    "noUncheckedIndexedAccess": true
+    "noUncheckedIndexedAccess": true,
+    "allowImportingTsExtensions": true
   },
   "include": [
     "next-env.d.ts",

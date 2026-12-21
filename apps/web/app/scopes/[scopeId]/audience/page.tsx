@@ -7,12 +7,12 @@ export default async function AudiencePage({ params, searchParams }: { params: P
   const { scopeId } = await params;
   const { accountId, cursor } = await searchParams;
   const accountsResponse = await apiFetch(`/scopes/${encodeURIComponent(scopeId)}/accounts`);
-  if (!accountsResponse.ok) return <main><h1>Audience unavailable</h1></main>;
+  if (!accountsResponse.ok) return <div><h1>Audience unavailable</h1></div>;
   const accounts = await accountsResponse.json() as AccountHealth[];
   const selected = accounts.find((account) => account.accountId === accountId) ?? accounts[0];
   const audienceResponse = selected ? await apiFetch(`/scopes/${encodeURIComponent(scopeId)}/audience?accountId=${encodeURIComponent(selected.accountId)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`) : undefined;
   const audience = audienceResponse?.ok ? await audienceResponse.json() as Audience : undefined;
-  return <main className="stack">
+  return <div className="stack">
     <h1>Audience</h1>
     <p className="muted">Follower change uses stored snapshots. Missing counts stay missing. No post is treated as the cause.</p>
     {accounts.length === 0 ? <p>No accounts yet.</p> : <ul>{accounts.map((account) => <li key={account.accountId}><a href={`/scopes/${scopeId}/audience?accountId=${account.accountId}`} aria-current={account.accountId === selected?.accountId ? "page" : undefined}>{account.displayHandle ?? account.accountId}</a></li>)}</ul>}
@@ -24,5 +24,5 @@ export default async function AudiencePage({ params, searchParams }: { params: P
       {selected && audience?.observations.nextCursor && <p><a href={`/scopes/${scopeId}/audience?accountId=${encodeURIComponent(selected.accountId)}&cursor=${encodeURIComponent(audience.observations.nextCursor)}`}>Next observations</a></p>}
       <p>Conversion from a post: {audience?.conversion === null ? "not calculated" : "not calculated"}</p>
     </section>}
-  </main>;
+  </div>;
 }

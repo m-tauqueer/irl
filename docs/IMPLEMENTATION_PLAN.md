@@ -586,15 +586,17 @@ Status: IN PROGRESS. Visual source is decision 0013: Fern shell structure and co
 
 ### P06.S01 — Design foundations and navigation
 
-**P06.S01.T01 — Establish licensed UI tokens and primitives [IN_PROGRESS]**
+**P06.S01.T01 — Establish licensed UI tokens and primitives [DONE]**
 - Dependencies: P05.S03.T03, P00.S01.T01.
 - Accept: coherent cards/buttons/inputs/states, light/dark tokens, accessible focus and licensed fonts/icons; reused components retain provenance and do not duplicate incompatible systems.
 - Validate: primitive/theme gallery and asset/license inventory; keyboard and contrast checks. Artifacts: shared UI foundations, design reference notes and asset provenance.
+- Result (2026-12-22): one token set and primitive set with measured AA contrast in both themes, a `/gallery` page (off by default), and an asset/license inventory in `docs/SOURCE_PROVENANCE.md`. Keyboard, focus and axe checks were agent-run in Chromium. Evidence: `docs/evidence/p06.md`.
 
-**P06.S01.T02 — Build the analytics shell and scope navigation [IN_PROGRESS]**
+**P06.S01.T02 — Build the analytics shell and scope navigation [DONE]**
 - Dependencies: P06.S01.T01, P02.S03.T04.
 - Accept: Overview/Posts/Audience/AI Analyst/Accounts navigation with secondary Settings, permanently visible scope, correct per-scope routes and mobile navigation.
 - Validate: Personal/two-workspace, Back/Forward, refresh and two-tab journeys at narrow/tablet/desktop sizes. Artifacts: app shell/navigation and browser evidence.
+- Result (2026-12-22): Personal and two-workspace journeys with refresh, Back, Forward and two tabs pass at 390, 820 and 1360px, agent-run with fixture sessions. Evidence: `docs/evidence/p06.md`.
 
 ### P06.S02 — Core analytics screens
 
