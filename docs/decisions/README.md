@@ -27,6 +27,8 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 
 - [0017 — Continuous completion run through P08](0017-continuous-completion-run.md): owner instruction. P03–P08 are completed one subphase at a time with review, full suite and local commits. Phase-end manual checks are listed rather than awaited. External gates stay blocked.
 
+- [0018 — Extend the completion run through P10](0018-extend-run-through-p10.md): owner instruction. The same process continues through P10. LinkedIn and Instagram live gates stay blocked.
+
 ## Change protocol
 
 Record context, decision, rejected alternatives, consequences, evidence, affected documents and implementation tasks. Supersede an old record instead of deleting the history. Changing a default must not silently migrate existing observations or invalidate historical report semantics.

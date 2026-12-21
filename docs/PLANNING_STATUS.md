@@ -30,7 +30,7 @@ The current review corrects local logic while preserving earlier uncommitted X-l
 
 ## Next execution
 
-Resume unfinished acceptance in the existing phases from `docs/IMPLEMENTATION_PLAN.md` and the review evidence. Do not begin P09 or claim P08 acceptance. Recheck owner browser journeys after the corrections. Real provider credentials and usage authorization are separate external gates, not substitutes for unfinished local implementation.
+Resume unfinished acceptance in the existing phases from `docs/IMPLEMENTATION_PLAN.md` and the review evidence. Decisions 0017 and 0018 direct local work through P10; do not claim P08, P09 or P10 live acceptance. Recheck owner browser journeys after the corrections. Real provider credentials and usage authorization are separate external gates, not substitutes for unfinished local implementation.
 
 ## Deferred owner inputs
 
