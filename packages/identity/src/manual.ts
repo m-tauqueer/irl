@@ -20,11 +20,13 @@ export async function createManualPost(
     if (!cutoff) throw new ContractError("NOT_FOUND");
     if (input.publishedAt && (!Number.isFinite(Date.parse(input.publishedAt)) || Date.parse(input.publishedAt) < cutoff.getTime())) throw new ContractError("VALIDATION_ERROR");
     const postId = randomUUID();
-    await client.query(
+    const inserted = await client.query(
       `INSERT INTO posts (id, scope_id, account_id, manual_dedup_key, published_at, discovered_at, metadata_source)
-       VALUES ($1, $2, $3, $4, $5, clock_timestamp(), 'MANUAL')`,
+       VALUES ($1, $2, $3, $4, $5, clock_timestamp(), 'MANUAL')
+       ON CONFLICT DO NOTHING`,
       [postId, input.scopeId, input.accountId, input.dedupKey, input.publishedAt ?? null],
     );
+    if (inserted.rowCount !== 1) throw new ContractError("CONFLICT");
     return { postId };
   });
 }

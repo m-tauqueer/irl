@@ -12,6 +12,9 @@ const PEOPLE = ["alice", "bo", "cleo", "dana"] as const;
 export type Person = (typeof PEOPLE)[number];
 export interface FixtureIds { users: Record<string, string>; scopes: Record<string, string>; accounts: Record<string, string>; posts: Record<string, string>; snapshots: Record<string, string> }
 
+/** The target cadence: hourly for a day, every 4 h for a week, daily for a month, then weekly. */
+const CADENCE = [...Array.from({ length: 24 }, (_, index) => index + 1), ...Array.from({ length: 36 }, (_, index) => 28 + index * 4), ...Array.from({ length: 23 }, (_, index) => 192 + index * 24), 888, 1056];
+
 type Value = string | { approx: string } | { missing: string };
 type Metrics = Partial<Record<"impressions" | "likes" | "replies" | "reposts", Value>>;
 interface Account { id: string; scopeId: string; official: string; manual: string; run: string }
@@ -55,8 +58,8 @@ export async function seedFixture(pool: pg.Pool, now: Date): Promise<FixtureIds>
     const profile = verified ? randomUUID() : null;
     if (profile) await pool.query("INSERT INTO social_profiles (id, platform, identity_namespace, external_account_id, entity_type, verified_at) VALUES ($1, 'x', 'x', $2, 'user', $3)", [profile, `fixture-${id}`, cutoff]);
     await pool.query(
-      "INSERT INTO scope_accounts (id, scope_id, social_profile_id, platform, display_handle, identity_status, connection_status, eligible_posts_since, created_at, collection_not_before) VALUES ($1, $2, $3, 'x', $4, $5, $6, $7, $7, $8)",
-      [id, scopeId, profile, handle, verified ? "VERIFIED" : "UNVERIFIED", status, cutoff, options.holdUntil ?? null],
+      "INSERT INTO scope_accounts (id, scope_id, social_profile_id, platform, display_handle, identity_status, connection_status, eligible_posts_since, created_at, collection_not_before) VALUES ($1, $2, $3, 'x', $4, $5, $6, $7, $9, $8)",
+      [id, scopeId, profile, handle, verified ? "VERIFIED" : "UNVERIFIED", status, cutoff, options.holdUntil ?? null, new Date(cutoff.getTime() + Object.keys(ids.accounts).length * 1000)],
     );
     const live = verified && status !== "DISCONNECTED";
     await pool.query("INSERT INTO collector_bindings (id, scope_id, account_id, source_kind, adapter_version, capability_version, status, superseded_at) VALUES ($1, $2, $3, 'OFFICIAL_API', $4, 'fixture-read-complete', $5, $6)", [official, scopeId, id, options.adapter ?? "fixture-1", live ? "ACTIVE" : "SUPERSEDED", live ? null : cutoff]);
@@ -98,7 +101,7 @@ export async function seedFixture(pool: pg.Pool, now: Date): Promise<FixtureIds>
   }
 
   /** Growth that slows with age, observed at uneven ages until `until`. */
-  async function growth(owner: Account, postId: string, publishedAt: Date, size: number, until: Date, ages = [1, 3, 6, 12, 24, 36, 48, 72, 120, 192, 336, 528, 720, 960]): Promise<void> {
+  async function growth(owner: Account, postId: string, publishedAt: Date, size: number, until: Date, ages = CADENCE): Promise<void> {
     for (const age of ages) {
       const observed = new Date(publishedAt.getTime() + age * H + Math.floor(random() * 14) * 60_000);
       if (observed > until) return;
@@ -127,10 +130,10 @@ export async function seedFixture(pool: pg.Pool, now: Date): Promise<FixtureIds>
     const published = at(8 + index * 27 + Math.floor(random() * 6));
     await growth(main, await post(`northwind${index}`, main, published), published, 5200 + Math.floor(random() * 9000), at(0.5));
   }
-  // A post whose third observation came back without likes: the chart must show a gap, not a zero.
+  // One failed read at 9 h and an eight-hour pause after 12 h: the chart must show both, and no zero.
   const gapped = at(52);
   ids.posts.gap = await post("gap", main, gapped);
-  for (const [age, value] of [[1, "12"], [4, "61"], [9, { missing: "FETCH_ERROR" }], [20, "148"], [31, "171"], [50, "190"]] as Array<[number, Value]>) {
+  for (const [age, value] of [[1, "12"], [2, "24"], [3, "36"], [4, "46"], [5, "55"], [6, "62"], [7, "69"], [8, "75"], [9, { missing: "FETCH_ERROR" }], [10, "88"], [11, "94"], [12, "100"], [20, "148"], [21, "151"], [22, "154"], [23, "157"], [24, "160"], [28, "166"], [32, "172"], [36, "178"], [40, "182"], [44, "186"], [48, "190"]] as Array<[number, Value]>) {
     await snap(main, ids.posts.gap, new Date(gapped.getTime() + age * H), { impressions: typeof value === "string" ? String(Number(value) * 33) : value, likes: value, replies: typeof value === "string" ? "4" : value, reposts: typeof value === "string" ? "3" : value });
   }
   for (let hours = 44 * 24; hours >= 1; hours -= 6) {
@@ -147,7 +150,7 @@ export async function seedFixture(pool: pg.Pool, now: Date): Promise<FixtureIds>
     await growth(stale, await post(`labs${index}`, stale, published), published, 1800 + index * 400, at(5 * 24));
   }
   for (let hours = 14 * 24; hours >= 5 * 24; hours -= 12) await followers(stale, at(hours), String(3100 + Math.round((14 * 24 - hours) / 6)));
-  await health(stale, { attempt: 3, success: 5 * 24, state: "FAILED", reason: "RATE_LIMITED", next: -2 });
+  await health(stale, { attempt: 3, success: 5 * 24, state: "FAILED", reason: "THROTTLE", next: -2 });
 
   // Manual: cold start, approximate, corrected, undated, missing and measured zero.
   const manual = await account("fieldNotes", northwind, "field_notes", "MANUAL_ONLY");
@@ -162,6 +165,7 @@ export async function seedFixture(pool: pg.Pool, now: Date): Promise<FixtureIds>
   ids.snapshots.wrong = await snap(manual, corrected, at(5 * 24), { likes: "2050", replies: "21", reposts: "11", impressions: "7400" }, { manual: true });
   ids.snapshots.right = await snap(manual, corrected, at(5 * 24), { likes: "205", replies: "21", reposts: "11", impressions: "7400" }, { manual: true, supersedes: ids.snapshots.wrong, collectedAt: at(4 * 24) });
   await snap(manual, corrected, at(2 * 24), { likes: "260", replies: "24", reposts: "13", impressions: "9100" }, { manual: true });
+  await pool.query("INSERT INTO collection_runs (id, scope_id, account_id, trigger, idempotency_key, generation, state, finished_at) VALUES ($1, $2, $3, 'MANUAL', 'fixture-manual', 1, 'SUCCEEDED', $4)", [randomUUID(), northwind, manual.id, at(3)]);
   const zero = await post("zero", manual, at(30), "quiet-thread");
   await snap(manual, zero, at(26), { likes: "0", replies: "0", reposts: "0", impressions: "0" }, { manual: true });
   await post("undated", manual, null, "no-date-recorded");
@@ -171,7 +175,7 @@ export async function seedFixture(pool: pg.Pool, now: Date): Promise<FixtureIds>
   const old = at(9 * 24);
   await growth(reauth, await post("press0", reauth, old), old, 2400, at(7 * 24));
   await followers(reauth, at(9 * 24), "902");
-  await health(reauth, { attempt: 6.9 * 24, success: 7 * 24, state: "FAILED", reason: "REAUTH", next: 6 * 24 });
+  await health(reauth, { attempt: 6.9 * 24, success: 7 * 24, state: "FAILED", reason: "PERMISSION", next: 6 * 24 });
   await account("sourceOff", northwind, "northwind_beta", "ACTIVE", { adapter: "x-oauth-pkce-v1" });
   const ended = await account("archive", northwind, "northwind_archive", "DISCONNECTED");
   const past = at(20 * 24);

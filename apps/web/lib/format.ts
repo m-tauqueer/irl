@@ -53,7 +53,7 @@ export const METRIC_LABEL: Record<string, string> = {
 
 const REASONS: Record<string, string> = {
   NO_OBSERVATION: "no observation stored",
-  NOT_RETURNED: "not returned by the source",
+  NOT_RETURNED: "not provided by the source",
   PERMISSION_DENIED: "the source denied permission",
   WINDOW_EXPIRED: "the source no longer provides it at this age",
   FETCH_ERROR: "the fetch failed",

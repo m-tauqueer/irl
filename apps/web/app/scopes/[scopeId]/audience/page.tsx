@@ -1,28 +1,53 @@
-import { apiFetch } from "../../../../lib/api";
+import { load, type ScopeDetail } from "../../../../lib/api";
+import { loadAccounts } from "../../../../lib/accounts";
+import { loadFollowers } from "../../../../lib/followers";
+import { formatCount, formatHours, formatRate, formatSigned, reasonText } from "../../../../lib/format";
+import { pageQuery, selectionFrom } from "../../../../lib/range";
+import { Filters } from "../../../filters";
+import { FollowerChart } from "../../../follower-chart";
+import { Badge, Card, Empty, Notice, PageHead, Stat, Time } from "../../../ui";
+import { Unavailable } from "../../../unavailable";
 
-interface AccountHealth { accountId: string; displayHandle: string | null }
-interface Audience { status: string; reason: string | null; net: string | null; elapsedHours: number | null; velocityPerHour: number | null; growthPercent: number | null; start: { observedAt: string; value: string } | null; end: { observedAt: string; value: string } | null; conversion: null; coverage: { observations: number; exactInstants: number }; observations: { items: Array<{ snapshotId: string; observedAt: string; value: string | null; availability: string; display: string | null }>; nextCursor: string | null } }
+export const metadata = { title: "Audience" };
 
-export default async function AudiencePage({ params, searchParams }: { params: Promise<{ scopeId: string }>; searchParams: Promise<{ accountId?: string; cursor?: string }> }) {
+export default async function AudiencePage({ params, searchParams }: { params: Promise<{ scopeId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { scopeId } = await params;
-  const { accountId, cursor } = await searchParams;
-  const accountsResponse = await apiFetch(`/scopes/${encodeURIComponent(scopeId)}/accounts`);
-  if (!accountsResponse.ok) return <div><h1>Audience unavailable</h1></div>;
-  const accounts = await accountsResponse.json() as AccountHealth[];
-  const selected = accounts.find((account) => account.accountId === accountId) ?? accounts[0];
-  const audienceResponse = selected ? await apiFetch(`/scopes/${encodeURIComponent(scopeId)}/audience?accountId=${encodeURIComponent(selected.accountId)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`) : undefined;
-  const audience = audienceResponse?.ok ? await audienceResponse.json() as Audience : undefined;
+  const query = await searchParams;
+  const now = new Date();
+  const base = `/scopes/${encodeURIComponent(scopeId)}`;
+  const [scope, loaded] = await Promise.all([load<ScopeDetail>(base), loadAccounts(scopeId, now)]);
+  if (!scope.ok) return <Unavailable code={scope.code} title="Audience" />;
+  if (!loaded.ok) return <Unavailable code={loaded.code} title="Audience" />;
+  const { accounts } = loaded.data;
+  if (accounts.length === 0) return <div className="stack"><PageHead title="Audience" /><Empty title="No accounts in this scope" action={<a className="btn" href={`${base}/accounts`}>Accounts</a>}>Follower history starts with the first stored count of an account.</Empty></div>;
+  const asked = selectionFrom(query, now, 30);
+  // An account from another scope is refused by the API; it is not replaced with one of these.
+  const selection = { ...asked, accountId: asked.accountId ?? accounts[0]!.accountId };
+  const account = accounts.find((item) => item.accountId === selection.accountId);
+  const cursor = typeof query.cursor === "string" ? query.cursor : null;
+  const audience = await loadFollowers(scopeId, selection, cursor);
+  if (!audience.ok || !account) return <div className="stack"><Unavailable code={audience.ok ? "NOT_FOUND" : audience.code} title="Audience" /></div>;
+  const { data } = audience;
+  const items = data.observations.items;
+  const provides = account.status?.source.provides.includes("followers");
   return <div className="stack">
-    <h1>Audience</h1>
-    <p className="muted">Follower change uses stored snapshots. Missing counts stay missing. No post is treated as the cause.</p>
-    {accounts.length === 0 ? <p>No accounts yet.</p> : <ul>{accounts.map((account) => <li key={account.accountId}><a href={`/scopes/${scopeId}/audience?accountId=${account.accountId}`} aria-current={account.accountId === selected?.accountId ? "page" : undefined}>{account.displayHandle ?? account.accountId}</a></li>)}</ul>}
-    {selected && <section className="card">
-      <h2>{selected.displayHandle ?? "Account"}</h2>
-      <p>Follower observations in the last 7 days: {audience ? `${audience.coverage.observations} stored, ${audience.coverage.exactInstants} exact` : "unavailable"}</p>
-      <p>Follower change: {audience?.status === "AVAILABLE" ? `${audience.net} (${audience.start?.value} at ${audience.start?.observedAt} → ${audience.end?.value} at ${audience.end?.observedAt}; ${audience.velocityPerHour}/h${audience.growthPercent === null ? "" : `, ${audience.growthPercent}%`})` : `unavailable${audience?.reason ? ` (${audience.reason.toLowerCase().replaceAll("_", " ")})` : ""}`}</p>
-      {audience && audience.observations.items.length > 0 && <ul>{audience.observations.items.map((item) => <li key={item.snapshotId}>{item.observedAt}: {item.value ?? item.display ?? `missing (${item.availability.toLowerCase().replaceAll("_", " ")})`}</li>)}</ul>}
-      {selected && audience?.observations.nextCursor && <p><a href={`/scopes/${scopeId}/audience?accountId=${encodeURIComponent(selected.accountId)}&cursor=${encodeURIComponent(audience.observations.nextCursor)}`}>Next observations</a></p>}
-      <p>Conversion from a post: {audience?.conversion === null ? "not calculated" : "not calculated"}</p>
-    </section>}
+    <PageHead title="Audience" actions={<Badge tone={account.health.tone}>{account.health.label}</Badge>}>Stored follower counts of one account.</PageHead>
+    <Filters selection={selection} accounts={accounts} allAccounts={false} />
+    {selection.problem && <Notice tone="warn">{selection.problem}</Notice>}
+    {account.health.stale && <Notice tone="warn" title={account.health.label}>{account.health.detail} Newest follower count: <Time at={account.status?.lastFollowerObservationAt} fallback="none" />.</Notice>}
+    <div className="stats">
+      <Stat label="Latest in the range" value={data.end ? formatCount(data.end.value) : null} missing="No count" note={data.end ? <Time at={data.end.observedAt} /> : reasonText(data.reason)} />
+      <Stat label="Net change" value={data.net === null ? null : formatSigned(data.net)} missing="Not measurable" note={data.net === null ? reasonText(data.reason) : <>from {formatCount(data.start!.value)} on <Time at={data.start!.observedAt} /></>} />
+      <Stat label="Growth" value={data.growthPercent === null ? null : `${data.growthPercent > 0 ? "+" : ""}${formatRate(data.growthPercent)}%`} missing="Not measurable" note={data.net === null ? reasonText(data.reason) : data.growthPercent === null ? "the starting count was 0" : `in ${formatHours(data.elapsedHours ?? 0)}`} />
+      <Stat label="Change per day" value={data.velocityPerHour === null ? null : formatRate(data.velocityPerHour * 24)} missing="Not measurable" note={data.velocityPerHour === null ? reasonText(data.reason) : "Average over the same time"} />
+    </div>
+    {items.length === 0 ? <Empty title="No follower counts in this range">{account.connectionStatus === "MANUAL_ONLY" ? "Follower counts come from a connected source. Manual entry covers post counts only." : provides ? "The source provides follower counts. Try a longer range." : "This source is not providing follower counts."}</Empty> : <Card title="Followers over time" aside={<span className="muted small">{data.coverage.observations} stored, {data.coverage.exactInstants} exact</span>}>
+      {(cursor || data.observations.nextCursor) && <p className="muted small">The chart and table show {items.length} of {data.coverage.observations} observations. The figures above cover the whole range.</p>}
+      <FollowerChart items={items} />
+      <div className="row">{cursor && <a className="btn" href={`?${pageQuery(selection)}`}>Back to the start</a>}{data.observations.nextCursor && <a className="btn" href={`?${pageQuery(selection, { cursor: data.observations.nextCursor }, true)}`}>Later observations</a>}</div>
+      <details className="more"><summary>These observations as a table</summary><div className="table-wrap" tabIndex={0} role="region" aria-label="Stored follower counts"><table className="table"><thead><tr><th scope="col">Observed</th><th scope="col" className="right">Followers</th></tr></thead><tbody>
+        {items.toReversed().map((item) => <tr key={item.snapshotId}><td><Time at={item.observedAt} /></td><td className="right">{item.value !== null ? formatCount(item.value) : <span className="muted">{item.display ? `About ${item.display}` : "No value"}<span className="reason">{reasonText(item.availability === "PRESENT" ? item.quality : item.availability)}</span></span>}</td></tr>)}</tbody></table></div></details>
+    </Card>}
+    <Card title="What this page leaves out"><p>Net change only: follows and unfollows are not reported apart, and no follower is credited to a post. Age, gender, location and unique reach are not collected, so they are not shown.</p></Card>
   </div>;
 }

@@ -1,9 +1,17 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { METRIC_LABEL, formatCount, formatUtc } from "../../../../lib/format";
 
 const FORMAT = "irl-import-csv-v1";
 const HEADER = "post_id,observed_at,observation_key,likes,replies,reposts,impressions";
+const COUNTS = ["likes", "replies", "reposts", "impressions"] as const;
+const SHOWN = 50;
+const WHY: Record<string, string> = {
+  COLUMN_COUNT: "the number of columns is wrong", UNKNOWN_POST: "the post is not on this account", POST_INACTIVE: "the post was removed", UNKNOWN_PUBLICATION: "the post has no publication time",
+  MISSING_OBSERVED_AT: "the observation time is missing", INVALID_OBSERVED_AT: "the time is not ISO 8601 with a zone", FUTURE_OBSERVED_AT: "the time is in the future", BEFORE_PUBLICATION: "the time is before publication",
+  INVALID_KEY: "the observation key is not valid", INVALID_METRIC: "a count is not valid", NO_METRICS: "no count is given", DUPLICATE_IN_FILE: "the row repeats another row", ALREADY_IMPORTED: "it is already stored", CONFLICTS_WITH_STORED: "a different value is stored under this key",
+};
 
 interface Preview {
   importId: string;
@@ -15,7 +23,7 @@ interface Preview {
 const MESSAGES: Record<string, string> = {
   IMPORT_INVALID: "The file was not accepted. Use the irl-import-csv-v1 columns, at most 1,000 rows and 256 KB.",
   INSUFFICIENT_ROLE: "Only owners and admins can import.",
-  CONFLICT: "The preview changed or expired. Preview the file again.",
+  CONFLICT: "The check expired or the data changed. Check the file again.",
   NOT_FOUND: "That account or import is not in this scope.",
   UNAUTHENTICATED: "Please sign in again.",
 };
@@ -25,6 +33,9 @@ export function ImportPanel({ scopeId, accounts }: { scopeId: string; accounts: 
   const router = useRouter();
   const [preview, setPreview] = useState<Preview | null>(null);
   const [message, setMessage] = useState("");
+  const [problem, setProblem] = useState("");
+  const [content, setContent] = useState(`${HEADER}\n`);
+  const [accountId, setAccountId] = useState(accounts[0]?.accountId ?? "");
   const [pending, setPending] = useState(false);
   const [acceptExcluded, setAcceptExcluded] = useState(false);
 
@@ -37,47 +48,54 @@ export function ImportPanel({ scopeId, accounts }: { scopeId: string; accounts: 
 
   async function submitPreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    setPending(true); setMessage(""); setPreview(null); setAcceptExcluded(false);
+    if (pending) return;
+    setPending(true); setMessage(""); setProblem(""); setPreview(null); setAcceptExcluded(false);
     try {
-      setPreview(await call("imports/preview", { accountId: form.get("accountId"), format: FORMAT, content: form.get("content") }) as Preview);
-    } catch (error) { setMessage(error instanceof Error ? error.message : "The import could not be completed."); }
+      setPreview(await call("imports/preview", { accountId, format: FORMAT, content }) as Preview);
+    } catch (error) { setProblem(error instanceof Error ? error.message : "The import could not be completed."); }
     finally { setPending(false); }
   }
 
   async function commit() {
     if (!preview) return;
-    setPending(true); setMessage("");
+    setPending(true); setMessage(""); setProblem("");
     try {
       const result = await call(`imports/${preview.importId}/commit`, { expectedAdditions: preview.summary.additions, acceptExcluded }) as { inserted: number; replayed: number };
-      setMessage(`Imported ${result.inserted} observation${result.inserted === 1 ? "" : "s"}${result.replayed ? ` (${result.replayed} already stored)` : ""}.`);
+      setMessage(`Added ${result.inserted} observation${result.inserted === 1 ? "" : "s"}${result.replayed ? ` (${result.replayed} already stored)` : ""}.`);
       setPreview(null);
       router.refresh();
-    } catch (error) { setMessage(error instanceof Error ? error.message : "The import could not be completed."); }
+    } catch (error) { setProblem(error instanceof Error ? error.message : "The import could not be completed."); }
     finally { setPending(false); }
   }
 
+  async function choose(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
+    if (file.size > 256 * 1024) { setProblem(MESSAGES.IMPORT_INVALID!); return; }
+    setContent(await file.text()); setPreview(null); setProblem("");
+  }
   const excluded = preview?.summary.excluded ?? [];
-  return <section className="card" id="import">
-    <h2>Import observations</h2>
-    <p className="muted">CSV with the header <code>{HEADER}</code>. Times are ISO 8601 with a zone. A blank count is missing, not zero; a value such as 1.2K stays approximate. Imported values are self-reported.</p>
-    <form onSubmit={submitPreview}>
-      <label>Account<select name="accountId" required>{accounts.map((account) => <option key={account.accountId} value={account.accountId}>{account.label}</option>)}</select></label>
-      <label>CSV<textarea name="content" required rows={6} defaultValue={`${HEADER}\n`} /></label>
-      <button type="submit" disabled={pending}>{pending && !preview ? "Checking…" : "Preview"}</button>
+  const account = accounts.find((item) => item.accountId === accountId);
+  return <section className="card" id="import" aria-labelledby="import-title">
+    <h2 id="import-title">Import observations</h2>
+    <p className="muted">Check a CSV first, then store it. Nothing is stored by the check. A blank count is missing, not 0; a value such as 1.2K stays approximate. Imported values are marked self-reported.</p>
+    <details className="more"><summary>File format</summary><p>First line: <code>{HEADER}</code></p><p>Times are ISO 8601 with a zone, such as 2026-10-07T10:00:00Z. Each post page shows its <code>post_id</code>. At most 1,000 rows and 256 KB.</p></details>
+    <form className="form" onSubmit={submitPreview}>
+      <div className="fields"><label className="field">Account<select className="input" disabled={pending} value={accountId} onChange={(event) => { setAccountId(event.target.value); setPreview(null); }}>{accounts.map((item) => <option key={item.accountId} value={item.accountId}>{item.label}</option>)}</select></label>
+        <label className="field">CSV file<input className="input" type="file" disabled={pending} accept=".csv,text/csv" onChange={choose} /></label></div>
+      <label className="field">Rows<textarea className="input" required disabled={pending} rows={6} value={content} spellCheck={false} onChange={(event) => { setContent(event.target.value); setPreview(null); }} /></label>
+      <button type="submit" className="btn" aria-disabled={pending}>{pending && !preview ? "Checking…" : "Check file"}</button>
     </form>
-    {preview && <div className="stack">
-      <p role="status">{preview.summary.total} rows: {preview.summary.additions} to add, {preview.summary.alreadyImported} already stored, {excluded.length} excluded. {preview.summary.approximateRows} approximate, {preview.summary.rowsWithMissingValues} with missing values.</p>
-      {preview.additions.length > 0 && <table><thead><tr><th>Row</th><th>Post</th><th>Observed at</th><th>Likes</th><th>Replies</th><th>Reposts</th><th>Impressions</th></tr></thead>
-        <tbody>{preview.additions.slice(0, 50).map((row) => <tr key={row.row}><td>{row.row}</td><td>{row.postId.slice(0, 8)}</td><td>{row.observedAt}</td>{["likes", "replies", "reposts", "impressions"].map((name) => <td key={name}>{row.values[name] ?? "—"}</td>)}</tr>)}</tbody></table>}
-      {preview.additions.length > 50 && <p className="muted">Showing 50 of {preview.additions.length} rows to add; all {preview.additions.length} are committed.</p>}
-      {excluded.length > 0 && <>
-        <ul>{excluded.slice(0, 50).map((item) => <li key={item.row}>Row {item.row}: {item.reason}{item.column ? ` (${item.column})` : ""}</li>)}</ul>
-        {excluded.length > 50 && <p className="muted">And {excluded.length - 50} more excluded rows.</p>}
-        <label><input type="checkbox" checked={acceptExcluded} onChange={(event) => setAcceptExcluded(event.currentTarget.checked)} /> Import the {preview.summary.additions} valid rows and leave the excluded rows out</label>
-      </>}
-      <button type="button" onClick={commit} disabled={pending || preview.summary.additions === 0 || (excluded.length > 0 && !acceptExcluded)}>{pending ? "Importing…" : `Commit ${preview.summary.additions} rows`}</button>
+    <div role="status" aria-live="polite">{problem && <p className="form-bad">{problem}</p>}{message && <p className="form-good">{message}</p>}
+      {preview && <p><strong>{preview.summary.additions} of {preview.summary.total} rows can be added to {account?.label}.</strong> {preview.summary.alreadyImported} already stored, {excluded.length} left out, {preview.summary.approximateRows} with approximate values, {preview.summary.rowsWithMissingValues} with missing values.</p>}</div>
+    {preview && <div className="stack-tight">
+      {preview.additions.length > 0 && <div className="table-wrap" tabIndex={0} role="region" aria-label="Rows to add"><table className="table"><thead><tr><th scope="col">Row</th><th scope="col">Post</th><th scope="col">Observed</th>{COUNTS.map((name) => <th key={name} scope="col" className="right">{METRIC_LABEL[name]}</th>)}</tr></thead>
+        <tbody>{preview.additions.slice(0, SHOWN).map((row) => <tr key={row.row}><td>{row.row}</td><td><code>{row.postId.slice(0, 8)}</code></td><td>{formatUtc(row.observedAt)}</td>{COUNTS.map((name) => <td key={name} className="right">{row.values[name] ? formatCount(row.values[name]) : <span className="muted">missing</span>}</td>)}</tr>)}</tbody></table></div>}
+      {preview.additions.length > SHOWN && <p className="muted">Showing {SHOWN} of {preview.additions.length}. All of them are added.</p>}
+      {excluded.length > 0 && <><h3>Rows left out</h3><ul>{excluded.slice(0, SHOWN).map((item, index) => <li key={index}>Row {item.row}: {WHY[item.reason] ?? item.reason.toLowerCase().replaceAll("_", " ")}{item.column ? ` (${item.column})` : ""}</li>)}</ul>
+        {excluded.length > SHOWN && <p className="muted">And {excluded.length - SHOWN} more.</p>}
+        {preview.summary.additions > 0 && <label className="check"><input type="checkbox" checked={acceptExcluded} onChange={(event) => setAcceptExcluded(event.currentTarget.checked)} /> Add the valid rows without the ones left out</label>}</>}
+      {preview.summary.additions > 0 && <div><button type="button" className="btn btn-primary" onClick={commit} disabled={pending || (excluded.length > 0 && !acceptExcluded)}>{pending ? "Adding…" : `Add ${preview.summary.additions} row${preview.summary.additions === 1 ? "" : "s"}`}</button></div>}
     </div>}
-    {message && <p role="status">{message}</p>}
   </section>;
 }

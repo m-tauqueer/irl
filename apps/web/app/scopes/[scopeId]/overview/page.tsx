@@ -1,71 +1,78 @@
-import { apiFetch, type ScopeDetail } from "../../../../lib/api";
+import { canManage, load, type ScopeDetail } from "../../../../lib/api";
+import { loadAccounts } from "../../../../lib/accounts";
+import { postName, type LifetimeMetric, type Overview, type PostPage, type WindowMetric } from "../../../../lib/analytics";
+import { METRIC_LABEL, formatAgo, formatCount, formatRate, formatSigned, formatUtc, reasonCounts, reasonText } from "../../../../lib/format";
+import { PLATFORM_LABEL } from "../../../../lib/health";
+import { loadFollowers } from "../../../../lib/followers";
+import { apiQuery, pageQuery, selectionFrom } from "../../../../lib/range";
+import { Filters } from "../../../filters";
+import { FollowerChart, followerWords } from "../../../follower-chart";
+import { Value } from "../../../reading";
+import { Badge, Card, Empty, Notice, PageHead, Stat, Time } from "../../../ui";
 import { Unavailable } from "../../../unavailable";
 
-interface Range { min: string | null; max: string | null }
-interface LifetimeMetric { metric: string; status: string; total: string | null; postsWithValue: number; postsMissing: number; missingReasons: Record<string, number> ; observedRange: Range }
-interface WindowMetric { metric: string; status: string; netChange: string | null; postsWithChange: number; postsDecreased: number; excluded: Record<string, number>; startObservedRange: Range; endObservedRange: Range }
-interface WeightedRate { status: string; numerator: string | null; denominatorValue: string | null; percent: number | null; postsIncluded: number; postsExcluded: number; excluded: Record<string, number> }
-interface FollowerChange { accountId: string; displayHandle: string | null; status: string; reason: string | null; net: string | null; elapsedHours: number | null; start: { observedAt: string; value: string } | null; end: { observedAt: string; value: string } | null }
-interface Overview {
-  window: { from: string; to: string };
-  knowledgeCutoffAt: string;
-  lifetime: Array<{ platform: string; posts: number; metrics: LifetimeMetric[]; weightedEngagementRate: WeightedRate }>;
-  windowChange: Array<{ platform: string; posts: number; metrics: WindowMetric[] }>;
-  audience: FollowerChange[];
-}
-interface AccountHealth { accountId: string; displayHandle: string | null; connectionStatus: string; lastCollectedAt: string | null; lastManualEntryAt: string | null }
-interface ListedPost { postId: string; displayHandle: string | null; publishedAt: string | null }
+export const metadata = { title: "Overview" };
+const posts = (count: number): string => `${count} post${count === 1 ? "" : "s"}`;
 
-function reasons(counts: Record<string, number>): string {
-  const entries = Object.entries(counts);
-  return entries.length === 0 ? "" : entries.map(([reason, count]) => `${reason.toLowerCase().replaceAll("_", " ")} ${count}`).join(", ");
+function WindowStats({ metrics }: { metrics: WindowMetric[] }) {
+  return <div className="stats">{metrics.map((item) => <Stat key={item.metric} label={METRIC_LABEL[item.metric]!} value={item.netChange === null ? null : formatSigned(item.netChange)} missing="Not measurable"
+    note={item.netChange === null ? reasonText(item.reason) : `${posts(item.postsWithChange)} measured${item.postsDecreased ? `, ${item.postsDecreased} went down` : ""}`} />)}</div>;
+}
+function LifetimeStats({ metrics }: { metrics: LifetimeMetric[] }) {
+  return <div className="stats">{metrics.map((item) => <Stat key={item.metric} label={METRIC_LABEL[item.metric]!} value={item.total === null ? null : formatCount(item.total)} missing="Unavailable"
+    note={item.total === null ? reasonText(item.reason) : `${posts(item.postsWithValue)}${item.postsMissing ? `, ${item.postsMissing} without a value` : ""}`} />)}</div>;
 }
 
-export default async function OverviewPage({ params }: { params: Promise<{ scopeId: string }> }) {
+export default async function OverviewPage({ params, searchParams }: { params: Promise<{ scopeId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { scopeId } = await params;
-  const response = await apiFetch(`/scopes/${encodeURIComponent(scopeId)}`);
-  if (!response.ok) return <Unavailable code={((await response.json().catch(() => ({}))) as { code?: string }).code ?? "SERVICE_UNAVAILABLE"} title="Overview" />;
-  const scope = await response.json() as ScopeDetail;
-  const overviewResponse = await apiFetch(`/scopes/${encodeURIComponent(scopeId)}/overview`);
-  const overview = overviewResponse.ok ? await overviewResponse.json() as Overview : undefined;
-  const accountsResponse = await apiFetch(`/scopes/${encodeURIComponent(scopeId)}/accounts`);
-  const accounts = accountsResponse.ok ? await accountsResponse.json() as AccountHealth[] : [];
-  const postsResponse = await apiFetch(`/scopes/${encodeURIComponent(scopeId)}/posts`);
-  const posts = postsResponse.ok ? await postsResponse.json() as ListedPost[] : [];
+  const now = new Date();
+  const selection = selectionFrom(await searchParams, now, 7);
+  const base = `/scopes/${encodeURIComponent(scopeId)}`;
+  const [scope, loaded, overview, recent] = await Promise.all([load<ScopeDetail>(base), loadAccounts(scopeId, now), load<Overview>(`${base}/overview?${apiQuery(selection)}`), load<PostPage>(`${base}/analytics/posts?${apiQuery(selection, { limit: "5" })}`)]);
+  if (!scope.ok) return <Unavailable code={scope.code} title="Overview" />;
+  if (!loaded.ok) return <Unavailable code={loaded.code} title="Overview" />;
+  const { accounts } = loaded.data;
+  if (accounts.length === 0) return <div className="stack"><PageHead title="Overview" /><Empty title="No accounts in this scope" action={canManage(scope.data.role) ? <a className="btn btn-primary" href={`${base}/accounts#add-account`}>Add an account</a> : undefined}>
+    {canManage(scope.data.role) ? "Add an account, then enter or import its first counts. Tracking starts then; earlier growth is not filled in." : "An owner or admin can add the first one. Tracking starts then."}</Empty></div>;
+  const names = new Map(accounts.map((account) => [account.accountId, account.label]));
+  const shown = accounts.filter((account) => !selection.accountId || account.accountId === selection.accountId);
+  const attention = shown.filter((account) => account.health.attention);
+  const single = shown.length === 1 ? shown[0]! : null;
+  const followers = single ? await loadFollowers(scopeId, { ...selection, accountId: single.accountId }) : null;
+  const platformTitle = (platform: string, count: number) => count > 1 ? ` on ${PLATFORM_LABEL[platform] ?? platform}` : "";
   return <div className="stack">
-    <header>
-      <h1>Overview</h1>
-      <p className="muted">{scope.name}. {overview ? `Window ${overview.window.from} to ${overview.window.to}; data learned by ${overview.knowledgeCutoffAt}.` : "Analytics unavailable."} Missing counts stay missing. No score or projection is calculated.</p>
-    </header>
-    {overview?.lifetime.map((group) => <section className="card" key={`lifetime-${group.platform}`}>
-      <h2>Lifetime totals · {group.platform}</h2>
-      <p className="muted">Posts published in the window ({group.posts}), each counted once at its latest observation. These are lifetime totals, not activity received in the window.</p>
-      <table><thead><tr><th>Metric</th><th>Total</th><th>Posts with a value</th><th>Missing</th></tr></thead><tbody>
-        {group.metrics.map((metric) => <tr key={metric.metric}><td>{metric.metric.replaceAll("_", " ")}</td><td>{metric.total ?? "unavailable"}</td><td>{metric.postsWithValue}</td><td>{metric.postsMissing}{metric.postsMissing > 0 ? ` (${reasons(metric.missingReasons)})` : ""}</td></tr>)}
-      </tbody></table>
-      <p>Weighted engagement rate (core engagements ÷ impressions): {group.weightedEngagementRate.percent === null ? "unavailable" : `${group.weightedEngagementRate.percent}% = ${group.weightedEngagementRate.numerator} ÷ ${group.weightedEngagementRate.denominatorValue}`} · {group.weightedEngagementRate.postsIncluded} posts included, {group.weightedEngagementRate.postsExcluded} excluded{group.weightedEngagementRate.postsExcluded > 0 ? ` (${reasons(group.weightedEngagementRate.excluded)})` : ""}</p>
-    </section>)}
-    {overview?.windowChange.map((group) => <section className="card" key={`window-${group.platform}`}>
-      <h2>Change during the window · {group.platform}</h2>
-      <p className="muted">Posts observed in the window ({group.posts}). A post without an observation at or before the window start is excluded, not counted from zero.</p>
-      <table><thead><tr><th>Metric</th><th>Net change</th><th>Posts</th><th>Excluded</th></tr></thead><tbody>
-        {group.metrics.map((metric) => <tr key={metric.metric}><td>{metric.metric.replaceAll("_", " ")}</td><td>{metric.netChange ?? "unavailable"}{metric.postsDecreased > 0 ? ` (${metric.postsDecreased} decreased)` : ""}</td><td>{metric.postsWithChange}</td><td>{reasons(metric.excluded) || "none"}</td></tr>)}
-      </tbody></table>
-    </section>)}
-    <div className="board">
-      <section className="card">
-        <h2>Followers</h2>
-        {!overview || overview.audience.length === 0 ? <p>No accounts yet.</p> : <ul>{overview.audience.map((item) => <li key={item.accountId}>{item.displayHandle ?? item.accountId}: {item.status === "AVAILABLE" ? `${item.net} net over ${item.elapsedHours} h (${item.start?.value} → ${item.end?.value})` : `unavailable (${(item.reason ?? "").toLowerCase().replaceAll("_", " ")})`}</li>)}</ul>}
-        <p className="muted">Net change between stored observations. It does not say which post caused a follow.</p>
-      </section>
-      <section className="card">
-        <h2>Accounts</h2>
-        {accounts.length === 0 ? <p>No accounts yet.</p> : <ul>{accounts.map((account) => <li key={account.accountId}>{account.displayHandle ?? account.accountId} · {account.connectionStatus} · last automatic collection {account.lastCollectedAt ?? "none"} · last manual entry {account.lastManualEntryAt ?? "none"}</li>)}</ul>}
-      </section>
+    <PageHead title="Overview">{formatUtc(`${selection.from.slice(0, 16)}Z`)} to {formatUtc(`${selection.to.slice(0, 16)}Z`)}</PageHead>
+    <Filters selection={selection} accounts={accounts} />
+    {selection.problem && <Notice tone="warn">{selection.problem}</Notice>}
+    {attention.length > 0 && <Notice tone={attention.some((account) => account.health.tone === "bad") ? "bad" : "warn"} title={attention.length === 1 ? "1 account needs attention" : `${attention.length} accounts need attention`}>
+      <ul>{attention.map((account) => <li key={account.accountId}><strong>{account.label}</strong>: {account.health.label.toLowerCase()}. Newest post counts: <Time at={account.status?.lastPostObservationAt} fallback="none" />.</li>)}</ul>
+      <p><a href={`${base}/accounts`}>See account health</a></p></Notice>}
+    {!overview.ok ? <Notice tone="warn" title="Totals are unavailable">{overview.code === "NOT_FOUND" ? "The chosen account is not in this scope. Choose another account." : overview.code === "VALIDATION_ERROR" ? "This selection holds too many posts to add up at once. Choose a shorter range or one account." : "Reload to try again. Stored data is not affected."}</Notice> : <>
+      {overview.data.windowChange.map((group) => <Card key={group.platform} title={`Change during the range${platformTitle(group.platform, overview.data.windowChange.length)}`} aside={<span className="muted small">{posts(group.posts)} observed</span>}>
+        <WindowStats metrics={group.metrics} />
+        <p className="muted small">Each post&apos;s last value in the range minus its value at the start. A post with no observation before the start is left out, not counted from 0.</p>
+        {group.metrics.some((item) => reasonCounts(item.excluded)) && <details className="more"><summary>Posts left out and why</summary><dl className="facts">{group.metrics.filter((item) => reasonCounts(item.excluded)).map((item) => <div key={item.metric}><dt>{METRIC_LABEL[item.metric]}</dt><dd>{reasonCounts(item.excluded)}</dd></div>)}</dl></details>}
+      </Card>)}
+      {overview.data.lifetime.map((group) => { const rate = group.weightedEngagementRate; return <Card key={group.platform} title={`Posts published in the range${platformTitle(group.platform, overview.data.lifetime.length)}`} aside={<span className="muted small">{posts(group.posts)}</span>}>
+        <LifetimeStats metrics={group.metrics} />
+        <p>Engagement rate: {rate.percent === null ? <span className="muted">unavailable, {reasonText(rate.reason)}</span> : <><strong className="num">{formatRate(rate.percent)}%</strong> <span className="muted">({formatCount(rate.numerator!)} core engagements ÷ {formatCount(rate.denominatorValue!)} impressions, {posts(rate.postsIncluded)}{rate.postsExcluded ? `, ${rate.postsExcluded} left out` : ""})</span></>}</p>
+        <p className="muted small">Lifetime totals as stored at the end of the range, each post once. They are not activity received during the range.</p>
+        {(rate.postsExcluded > 0 || group.metrics.some((item) => item.postsMissing > 0)) && <details className="more"><summary>Missing values and why</summary><dl className="facts">{group.metrics.filter((item) => item.postsMissing > 0).map((item) => <div key={item.metric}><dt>{METRIC_LABEL[item.metric]}</dt><dd>{reasonCounts(item.missingReasons)}</dd></div>)}{rate.postsExcluded > 0 && <div><dt>Engagement rate</dt><dd>{reasonCounts(rate.excluded)}</dd></div>}</dl></details>}
+      </Card>; })}
+    </>}
+    <div className="grid-2">
+      <Card title="Followers" aside={<a href={`${base}/audience${single ? `?${pageQuery({ ...selection, accountId: single.accountId })}` : ""}`}>Audience</a>}>
+        {single && followers?.ok ? <><p><strong>{followerWords(followers.data)}</strong></p>{followers.data.observations.items.length > 0 && <FollowerChart items={followers.data.observations.items} table="The Audience page lists the same values." />}{followers.data.observations.nextCursor && <p className="muted small">The chart shows the first 500 observations. Audience has all of them.</p>}</>
+          : !overview.ok ? <p className="muted">Unavailable.</p> : <dl className="facts">{overview.data.audience.map((item) => <div key={item.accountId}><dt>{names.get(item.accountId)}</dt><dd>{item.net === null ? <span className="muted">{followerWords(item)}</span> : <span className="num">{followerWords(item)}</span>}</dd></div>)}</dl>}
+        <p className="muted small">Net change between stored counts. It does not say which post brought a follower.</p>
+      </Card>
+      <Card title="Collection health"><ul className="people">{shown.map((account) => <li key={account.accountId}><div><strong>{account.label}</strong><span className="muted small">{account.connectionStatus === "MANUAL_ONLY" ? <>Last entry: <Time at={account.lastManualEntryAt} /></> : <>Newest post counts: <Time at={account.status?.lastPostObservationAt} fallback="none" /></>}</span></div><Badge tone={account.health.tone}>{account.health.label}</Badge></li>)}</ul></Card>
     </div>
-    <section className="card">
-      <h2>Recent posts</h2>
-      {posts.length === 0 ? <p>No posts in this scope. A chart uses the stored observation time.</p> : <ul>{posts.slice(0, 6).map((post) => <li key={post.postId}><a href={`/scopes/${scopeId}/posts/${post.postId}`}>{post.displayHandle ?? "Post"} · {post.publishedAt ?? "publication time missing"}</a></li>)}</ul>}
-    </section>
+    <Card title="Recent posts" aside={<a href={`${base}/posts?${pageQuery(selection)}`}>All posts</a>}>
+      {!recent.ok ? <p className="muted">Unavailable. Reload to try again.</p> : recent.data.items.length === 0 ? <p className="muted">No posts were published in this range.</p> : <table className="table table-stack" role="table"><caption className="sr-only">Newest posts in the range</caption>
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Post</th><th scope="col" role="columnheader" className="right">Impressions</th><th scope="col" role="columnheader" className="right">Likes</th><th scope="col" role="columnheader">Observed</th></tr></thead>
+        <tbody role="rowgroup">{recent.data.items.map((post) => <tr key={post.postId} role="row"><td role="cell"><a className="post-link" href={`${base}/posts/${post.postId}`}>{postName(post)}</a><span className="reason">{names.get(post.accountId) ?? "Account"}, <Time at={post.publishedAt} /></span></td>
+          <td role="cell" className="right" data-label="Impressions"><Value reading={post.metrics.impressions} /></td><td role="cell" className="right" data-label="Likes"><Value reading={post.metrics.likes} /></td><td role="cell" data-label="Observed" className="wide">{post.latestObservation ? formatAgo(post.latestObservation.observedAt, now) : "Never"}</td></tr>)}</tbody></table>}
+    </Card>
   </div>;
 }

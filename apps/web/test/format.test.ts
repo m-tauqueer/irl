@@ -29,7 +29,7 @@ test("times are shown in UTC with the stored second", () => {
 });
 
 test("reason codes read as plain words, with the failing part named", () => {
-  assert.equal(reasonText("COMPONENT_REPLIES_NOT_RETURNED"), "replies: not returned by the source");
+  assert.equal(reasonText("COMPONENT_REPLIES_NOT_RETURNED"), "replies: not provided by the source");
   assert.equal(reasonText("DENOMINATOR_PERMISSION_DENIED"), "impressions: the source denied permission");
   assert.equal(reasonText("END_COMPONENT_LIKES_APPROXIMATE"), "at the end: likes: only an approximate value is stored");
   assert.equal(reasonText("SOMETHING_NEW"), "something new");

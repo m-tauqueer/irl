@@ -1,7 +1,7 @@
 import { Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { audienceChange, listPostFacts, parseAnalyticsInstant, listScopeReports, liveReportTransport, loadPostAnalytics, loadPostCohort, parsePostMetric, readAnalysisReport, refusingReportTransport, requestPostReport, scopeOverview } from "@ca/identity";
+import { audienceChange, listPostFacts, listPostObservations, parseAnalyticsInstant, listScopeReports, liveReportTransport, loadPostAnalytics, loadPostCohort, parsePostMetric, readAnalysisReport, refusingReportTransport, requestPostReport, scopeOverview } from "@ca/identity";
 import { ApiDatabase } from "./database.service.js";
 import { authenticatedUser, uuid, type ApiRequest } from "./http-contract.js";
 
@@ -42,6 +42,13 @@ export class AnalyticsController {
     const now = new Date();
     const pool = this.database.getPool();
     return loadPostAnalytics(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), postId: uuid(postId), asOf: instant(asOf, now, now), knowledgeCutoffAt: instant(cutoff, now, now) });
+  }
+
+  @Get("scopes/:scopeId/posts/:postId/observations")
+  async observations(@Param("scopeId") id: string, @Param("postId") postId: string, @Query("asOf") asOf: unknown, @Query("knowledgeCutoffAt") cutoff: unknown, @Req() request: ApiRequest) {
+    const now = new Date();
+    const pool = this.database.getPool();
+    return listPostObservations(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), postId: uuid(postId), asOf: instant(asOf, now, now), knowledgeCutoffAt: instant(cutoff, now, now) });
   }
 
   @Get("scopes/:scopeId/posts/:postId/cohort")

@@ -1,0 +1,40 @@
+.chart { position: relative; }
+.chart-plot { position: relative; border-radius: 10px; touch-action: pan-y; }
+.chart-plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { fill: var(--muted); font-size: 12px; font-family: var(--font); font-variant-numeric: tabular-nums; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .series { fill: none; stroke: var(--data); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .dot, .chart-key .dot { fill: var(--data); stroke: var(--card); stroke-width: 2; }
+.chart .dot-corrected { fill: var(--card); stroke: var(--data); stroke-width: 2.5; }
+.chart .event { stroke: var(--muted); stroke-width: 2; }
+.chart .event-approx { stroke-dasharray: 3 3; }
+.chart .cursor { stroke: var(--ink); stroke-width: 1; }
+.chart-tip { position: absolute; top: 0; z-index: 5; width: max-content; max-width: min(260px, 80%); padding: 8px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--control-line); box-shadow: 0 6px 18px rgb(0 0 0 / 0.16); font-size: 13px; pointer-events: none; display: grid; }
+.chart-tip strong { font-size: 16px; }
+.chart-key { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 13px; list-style: none; padding: 0; }
+.chart-key li { display: inline-flex; align-items: center; gap: 7px; }
+
+.strip { position: relative; height: 54px; margin: 18px 8px 0; }
+.strip-axis { position: absolute; left: 0; right: 0; top: 26px; border-top: 1px solid var(--control-line); }
+.strip i { position: absolute; top: 21px; width: 11px; height: 11px; margin-left: -5.5px; border-radius: 50%; background: var(--data-soft); border: 1.5px solid var(--card); }
+.strip b { position: absolute; top: 12px; height: 29px; border-left: 2px solid var(--ink); margin-left: -1px; }
+.strip em { position: absolute; top: 17px; width: 19px; height: 19px; margin-left: -9.5px; border-radius: 50%; background: var(--data); border: 2px solid var(--card); }
+.strip-ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin: 0 8px; }
+
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.filters .field { width: auto; flex: 1 1 150px; max-width: 260px; }
+@media (max-width: 560px) { .filters .field { max-width: none; flex-basis: calc(50% - 6px); } .filters .btn { width: 100%; } }
+
+.table-stack td:first-child { min-width: 170px; }
+@media (max-width: 760px) {
+  .table-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table-stack, .table-stack tbody { display: block; }
+  .table-stack tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .table-stack tr:last-child { border-bottom: 0; }
+  .table-stack td, .table-stack .right { display: block; padding: 0; border: 0; text-align: left; }
+  .table-stack td:first-child, .table-stack td.wide { grid-column: 1 / -1; }
+  .table-stack td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12.5px; }
+}
+.post-link { color: var(--ink); font-weight: 650; overflow-wrap: anywhere; display: inline-block; min-height: 24px; }
+.account-card { gap: 12px; }
+.sub { border-top: 1px solid var(--line); padding-top: 14px; }

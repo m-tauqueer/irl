@@ -342,6 +342,8 @@ export interface PurposeHealth {
   lastOutcome: "SUCCEEDED" | "PARTIAL" | "FAILED" | "RUNNING" | null;
   lastFailureReason: string | null;
   nextRunAt: string | null;
+  /** Why the scheduler last passed over this purpose (for example BUDGET_PAUSED_LIMITS); null when it was planned. */
+  lastPlanOutcome: string | null;
   inFlight: boolean;
 }
 
@@ -349,6 +351,8 @@ export interface AccountCollectionStatus {
   accountId: string;
   displayHandle: string | null;
   connectionStatus: string;
+  /** Adapter of the current official binding; null when nothing is connected. */
+  adapterVersion: string | null;
   heldUntil: string | null;
   lastPostObservationAt: string | null;
   lastFollowerObservationAt: string | null;
@@ -362,8 +366,10 @@ export interface AccountCollectionStatus {
 export async function collectionStatus(pool: pg.Pool, input: { actorUserId: string; scopeId: string }): Promise<AccountCollectionStatus[]> {
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "read");
-    const accounts = await client.query<{ id: string; display_handle: string | null; connection_status: string; collection_not_before: Date | null; last_post: Date | null; last_follower: Date | null }>(
+    const accounts = await client.query<{ id: string; display_handle: string | null; connection_status: string; collection_not_before: Date | null; adapter_version: string | null; last_post: Date | null; last_follower: Date | null }>(
       `SELECT id, display_handle, connection_status, collection_not_before,
+              (SELECT adapter_version FROM collector_bindings WHERE collector_bindings.account_id = scope_accounts.id AND collector_bindings.scope_id = scope_accounts.scope_id
+                 AND source_kind = 'OFFICIAL_API' AND superseded_at IS NULL ORDER BY created_at DESC LIMIT 1) AS adapter_version,
               (SELECT max(observed_at) FROM post_snapshots WHERE post_snapshots.account_id = scope_accounts.id AND post_snapshots.source_kind = 'OFFICIAL_API') AS last_post,
               (SELECT max(observed_at) FROM account_snapshots WHERE account_snapshots.account_id = scope_accounts.id AND account_snapshots.source_kind = 'OFFICIAL_API') AS last_follower
        FROM scope_accounts WHERE scope_id = $1 ORDER BY created_at, id LIMIT 200`,
@@ -389,8 +395,8 @@ export async function collectionStatus(pool: pg.Pool, input: { actorUserId: stri
        WHERE accounts.scope_id = $1`,
       [input.scopeId],
     );
-    const schedules = await client.query<{ account_id: string; purpose: CollectionPurpose; next_run_at: Date }>(
-      "SELECT account_id, purpose, next_run_at FROM collection_schedules WHERE scope_id = $1",
+    const schedules = await client.query<{ account_id: string; purpose: CollectionPurpose; next_run_at: Date; last_outcome: string | null }>(
+      "SELECT account_id, purpose, next_run_at, last_outcome FROM collection_schedules WHERE scope_id = $1",
       [input.scopeId],
     );
     const flying = await client.query<{ coalesce_key: string }>(
@@ -402,6 +408,7 @@ export async function collectionStatus(pool: pg.Pool, input: { actorUserId: stri
       accountId: account.id,
       displayHandle: account.display_handle,
       connectionStatus: account.connection_status,
+      adapterVersion: account.adapter_version,
       heldUntil: account.collection_not_before?.toISOString() ?? null,
       lastPostObservationAt: account.last_post?.toISOString() ?? null,
       lastFollowerObservationAt: account.last_follower?.toISOString() ?? null,
@@ -416,6 +423,7 @@ export async function collectionStatus(pool: pg.Pool, input: { actorUserId: stri
           lastOutcome: outcome,
           lastFailureReason: run?.state === "FAILED" ? run.failure_reason : null,
           nextRunAt: schedule?.next_run_at.toISOString() ?? null,
+          lastPlanOutcome: schedule?.last_outcome ?? null,
           inFlight: inFlight.has(`collect:${account.id}:${purpose}`),
         } satisfies PurposeHealth;
       }),

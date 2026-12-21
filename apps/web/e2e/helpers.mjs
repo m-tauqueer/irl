@@ -14,7 +14,9 @@ export async function launch(databaseName) {
   const app = await startFixtureApp({ databaseName, webPort: Number(process.env.IRL_E2E_PORT ?? 3110), apiPort: Number(process.env.IRL_E2E_API_PORT ?? 3111), quiet: true });
   // The matching cached browser, or the system Chrome. Nothing is downloaded.
   const bundled = chromium.executablePath();
-  const browser = await chromium.launch(existsSync(bundled) ? {} : { channel: "chrome" }).catch(async (error) => { await app.stop(); throw error; });
+  // Playwright moves Chromium's shared memory to /tmp by default. Compositor crashes were seen while /tmp was full
+  // (docs/evidence/p06.md), so it stays in /dev/shm.
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--disable-dev-shm-usage"], ...(existsSync(bundled) ? {} : { channel: "chrome" }) }).catch(async (error) => { await app.stop(); throw error; });
   return {
     ...app, browser,
     async close() { await browser.close(); await app.stop(); },

@@ -600,15 +600,17 @@ Status: IN PROGRESS. Visual source is decision 0013: Fern shell structure and co
 
 ### P06.S02 — Core analytics screens
 
-**P06.S02.T01 — Deliver Overview and post exploration [IN_PROGRESS]**
+**P06.S02.T01 — Deliver Overview and post exploration [DONE]**
 - Dependencies: P06.S01.T02, P05.S03.T01.
 - Accept: bounded account/range filters, recent posts, growth detail, truthful timestamp charts, comparisons/cohort explanations, metric availability and collection health.
 - Validate: seeded normal/empty/stale/cold-start/approximate/correction datasets; chart tooltips show actual observation times. Artifacts: Overview/Posts screens and selected browser checks.
+- Result (2026-12-22): Overview, Posts and post detail read the P05 endpoints with bounded filters, true-time charts, reasons, comparisons and collection health. Every listed dataset was checked in agent-run browser journeys on fixtures. Evidence: `docs/evidence/p06.md`.
 
-**P06.S02.T02 — Deliver Audience, Accounts and Settings [IN_PROGRESS]**
+**P06.S02.T02 — Deliver Audience, Accounts and Settings [DONE]**
 - Dependencies: P06.S02.T01, P03.S02.T04, P04.S01.T02.
 - Accept: follower history/capabilities, safe account health, manual ingestion, permission-aware connector settings and member refresh actions reflect API truth; no unavailable demographics invented.
 - Validate: OWNER/ADMIN/MEMBER/Personal journeys, quota denials, reconnect-required and source-disabled screens. Artifacts: audience/account/settings screens and role/state evidence.
+- Result (2026-12-22): owner, admin, member and Personal journeys, quota denial, reconnect-required and source-disabled states pass, agent-run on fixtures. Reconnecting a verified profile waits on P00.S02.T02 and the page says so. Evidence: `docs/evidence/p06.md`.
 
 ### P06.S03 — UX acceptance and isolation regression
 

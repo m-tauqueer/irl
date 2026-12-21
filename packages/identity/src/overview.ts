@@ -1,9 +1,9 @@
 import type pg from "pg";
 import { ContractError, decodeCursor, encodeCursor, parsePageRequest, SchemaError } from "@ca/contracts";
-import { ANALYTICS_ALGORITHM, ANALYTICS_FORMULAS, ANALYTICS_SCHEMA, roundFact } from "@ca/domain";
+import { ANALYTICS_ALGORITHM, ANALYTICS_FORMULAS, ANALYTICS_SCHEMA, DEFAULT_POLLING_POLICY, postCadenceMs, roundFact } from "@ca/domain";
 import { withTransaction } from "@ca/database";
 import { authorize } from "./access.js";
-import { POST_METRICS, SNAPSHOT_COLUMNS, exactMetric, metricReason, type PostMetric, type SnapshotRow } from "./analytics-points.js";
+import { COUNTER_COLUMNS, POST_METRICS, SNAPSHOT_COLUMNS, exactMetric, metricReason, scopedPost, type PostMetric, type SnapshotRow } from "./analytics-points.js";
 
 export const MAX_ANALYTICS_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
 /** Bound on posts aggregated by one overview request; a larger selection must use a narrower range or one account. */
@@ -420,8 +420,9 @@ export async function audienceChange(
       knowledgeCutoffAt: input.knowledgeCutoffAt.toISOString(),
       ...change,
       observations: {
-        items: items.map((row) => ({
+        items: items.map((row, index) => ({
           snapshotId: row.id,
+          gapBefore: isCollectionGap(items[index - 1]?.observed_at ?? after?.observedAt ?? null, row.observed_at, row.source_kind === "OFFICIAL_API" ? DEFAULT_POLLING_POLICY.accountMetricsEveryMs : null),
           observedAt: row.observed_at.toISOString(),
           value: row.quality === "EXACT" ? row.followers : null,
           availability: row.availability,
@@ -438,6 +439,79 @@ export async function audienceChange(
   });
 }
 
+/** Posts without a publication time returned beside a page (the total is always given). */
+export const MAX_UNDATED_POSTS = 20;
+/** Newest effective observations returned for one post; the total is given when more are stored. */
+export const MAX_POST_OBSERVATIONS = 500;
+
+/**
+ * METRICS.md section 11: more than twice the target cadence between two collected observations is a collection gap.
+ * Hand-entered observations have no cadence, so nothing is said about them.
+ */
+function isCollectionGap(previous: Date | null, at: Date, cadenceMs: number | null): boolean {
+  return previous !== null && cadenceMs !== null && at.getTime() - previous.getTime() > 2 * cadenceMs;
+}
+
+/** Provider display text of an approximate counter (for example 1.2K), kept apart from exact values. */
+function displayOf(row: SnapshotRow | null, metric: PostMetric): string | null {
+  return row && metric !== "core_engagements" ? row.metric_metadata[metric]?.display ?? null : null;
+}
+
+/**
+ * Every effective observation of one post at a replay boundary, oldest first, with each metric's exact value or
+ * reason. A corrected observation keeps the values it replaced, so a chart can say what changed and when.
+ */
+export async function listPostObservations(
+  pool: pg.Pool,
+  input: { actorUserId: string; scopeId: string; postId: string; asOf: Date; knowledgeCutoffAt: Date },
+) {
+  return withTransaction(pool, async (client) => {
+    await consistentRead(client);
+    await authorize(client, input.actorUserId, input.scopeId, "read");
+    const post = await scopedPost(client, input.scopeId, input.postId);
+    const identity = await client.query<{ external_post_id: string | null; manual_dedup_key: string | null }>("SELECT external_post_id, manual_dedup_key FROM posts WHERE id = $1 AND scope_id = $2", [input.postId, input.scopeId]);
+    const rows = await client.query<SnapshotRow & { total: number }>(
+      `SELECT ${SNAPSHOT_COLUMNS}, count(*) OVER ()::int AS total FROM post_snapshots s
+       WHERE s.post_id = $1 AND s.scope_id = $2 AND ${EFFECTIVE("s", "$3", "$4")}
+       ORDER BY observed_at DESC, collected_at DESC, id DESC LIMIT ${MAX_POST_OBSERVATIONS}`,
+      [input.postId, input.scopeId, input.asOf, input.knowledgeCutoffAt],
+    );
+    const replacedIds = rows.rows.map((row) => row.supersedes_snapshot_id).filter((id): id is string => id !== null);
+    const replaced = replacedIds.length === 0 ? [] : (await client.query<SnapshotRow>(`SELECT ${SNAPSHOT_COLUMNS} FROM post_snapshots WHERE id = ANY($1::uuid[]) AND post_id = $2 AND scope_id = $3`, [replacedIds, input.postId, input.scopeId])).rows;
+    const metricsOf = (row: SnapshotRow) => Object.fromEntries(POST_METRICS.map((metric) => {
+      const value = exactMetric(row, metric, post.platform);
+      return [metric, { value, reason: value === null ? metricReason(row, metric, post.platform) : null, display: displayOf(row, metric) }];
+    })) as Record<PostMetric, { value: string | null; reason: string | null; display: string | null }>;
+    const total = rows.rows[0]?.total ?? 0;
+    let collectedBefore: Date | null = null;
+    return {
+      scopeId: input.scopeId,
+      postId: input.postId,
+      post: { accountId: post.accountId, platform: post.platform, publishedAt: post.publishedAt?.toISOString() ?? null, externalPostId: identity.rows[0]!.external_post_id, manualKey: identity.rows[0]!.manual_dedup_key },
+      asOf: input.asOf.toISOString(),
+      knowledgeCutoffAt: input.knowledgeCutoffAt.toISOString(),
+      counters: COUNTER_COLUMNS,
+      total,
+      omittedOlder: total - rows.rows.length,
+      items: rows.rows.reverse().map((row) => {
+        const cadence = row.source_kind === "OFFICIAL_API" ? postCadenceMs(DEFAULT_POLLING_POLICY, { publishedAt: post.publishedAt, now: row.observed_at }) ?? DEFAULT_POLLING_POLICY.oldPostEveryMs : null;
+        const gapBefore = isCollectionGap(collectedBefore, row.observed_at, cadence);
+        if (row.source_kind === "OFFICIAL_API") collectedBefore = row.observed_at;
+        const original = replaced.find((item) => item.id === row.supersedes_snapshot_id);
+        return {
+          snapshotId: row.id,
+          observedAt: row.observed_at.toISOString(),
+          collectedAt: row.collected_at.toISOString(),
+          segment: segment(row),
+          gapBefore,
+          source: { trust: row.trust, sourceKind: row.source_kind, sourceVersion: `${row.source_version}:${row.metric_schema_version}` },
+          metrics: metricsOf(row),
+          correction: original ? { replacedSnapshotId: original.id, correctedAt: row.collected_at.toISOString(), replaced: metricsOf(original) } : null,
+        };
+      }),
+    };
+  });
+}
 
 /**
  * Keyset page of posts published in [from, to] (newest first) with each post's latest effective observation
@@ -467,7 +541,7 @@ export async function listPostFacts(
     await accountsIn(client, input.scopeId, input.accountId ?? null);
     const rows = await client.query<Record<string, unknown>>(
       `WITH page AS (
-         SELECT posts.id, posts.account_id, posts.published_at, accounts.platform
+         SELECT posts.id, posts.account_id, posts.published_at, posts.external_post_id, posts.manual_dedup_key, accounts.platform
          FROM posts JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
          WHERE posts.scope_id = $1 AND posts.deletion_state = 'ACTIVE' AND posts.published_at >= $2 AND posts.published_at <= $3
            AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
@@ -475,7 +549,7 @@ export async function listPostFacts(
          ORDER BY posts.published_at DESC, posts.id DESC
          LIMIT $8
        )
-       SELECT page.id AS post_id, page.account_id, page.published_at, page.platform, ${prefixed("latest")}
+       SELECT page.id AS post_id, page.account_id, page.published_at, page.external_post_id, page.manual_dedup_key, page.platform, ${prefixed("latest")}
        FROM page
        LEFT JOIN LATERAL (
          SELECT * FROM post_snapshots s WHERE s.post_id = page.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$3", "$4")}
@@ -491,15 +565,24 @@ export async function listPostFacts(
         postId: record.post_id as string,
         accountId: record.account_id as string,
         platform,
+        externalPostId: record.external_post_id as string | null,
+        manualKey: record.manual_dedup_key as string | null,
         publishedAt: (record.published_at as Date).toISOString(),
         latestObservation: latest ? { snapshotId: latest.id, observedAt: latest.observed_at.toISOString(), source: { trust: latest.trust, sourceKind: latest.source_kind, sourceVersion: `${latest.source_version}:${latest.metric_schema_version}` } } : null,
         metrics: Object.fromEntries(POST_METRICS.map((metric) => {
           const value = latest ? exactMetric(latest, metric, platform) : null;
-          return [metric, { value, reason: value !== null ? null : latest ? metricReason(latest, metric, platform) : "NO_OBSERVATION" }];
-        })) as Record<PostMetric, { value: string | null; reason: string | null }>,
+          return [metric, { value, reason: value !== null ? null : latest ? metricReason(latest, metric, platform) : "NO_OBSERVATION", display: displayOf(latest, metric) }];
+        })) as Record<PostMetric, { value: string | null; reason: string | null; display: string | null }>,
       };
     });
     const last = items.at(-1);
+    // Posts without a publication time belong to no range; they are listed apart instead of being dropped.
+    const undated = await client.query<{ id: string; account_id: string; external_post_id: string | null; manual_dedup_key: string | null; total: number }>(
+      `SELECT id, account_id, external_post_id, manual_dedup_key, count(*) OVER ()::int AS total FROM posts
+       WHERE scope_id = $1 AND deletion_state = 'ACTIVE' AND published_at IS NULL AND discovered_at <= $2 AND ($3::uuid IS NULL OR account_id = $3)
+       ORDER BY discovered_at DESC, id LIMIT ${MAX_UNDATED_POSTS}`,
+      [input.scopeId, input.knowledgeCutoffAt, input.accountId ?? null],
+    );
     return {
       schemaVersion: ANALYTICS_SCHEMA,
       algorithmVersion: ANALYTICS_ALGORITHM,
@@ -508,6 +591,7 @@ export async function listPostFacts(
       window: { from: input.from.toISOString(), to: input.to.toISOString() },
       knowledgeCutoffAt: input.knowledgeCutoffAt.toISOString(),
       items,
+      undated: { total: undated.rows[0]?.total ?? 0, items: undated.rows.map((row) => ({ postId: row.id, accountId: row.account_id, externalPostId: row.external_post_id, manualKey: row.manual_dedup_key })) },
       nextCursor: rows.rows.length > limit && last ? encodeKeyset("posts", last.publishedAt, last.postId) : null,
       formula: ANALYTICS_FORMULAS,
       score: null,

@@ -296,13 +296,15 @@ test("golden overview, post list and audience match hand calculations and pagina
   const page1 = await get(`/scopes/${ids.scope}/analytics/posts?${window}&limit=2`);
   const items1 = page1.body.items as Array<{ postId: string; metrics: Record<string, { value: string | null; reason: string | null }> }>;
   assert.deepEqual(items1.map((item) => item.postId), [ids.A, ids.D]);
-  assert.deepEqual(items1[1]!.metrics.likes, { value: "9007199254740995", reason: null });
+  assert.deepEqual(items1[1]!.metrics.likes, { value: "9007199254740995", reason: null, display: null });
+  // E has no publication time: it is in no range, and is listed apart.
+  assert.deepEqual([(page1.body.undated as { total: number }).total, (page1.body.undated as { items: Array<{ postId: string }> }).items.map((item) => item.postId)], [1, [ids.E]]);
   const page2 = await get(`/scopes/${ids.scope}/analytics/posts?${window}&limit=2&cursor=${encodeURIComponent(page1.body.nextCursor as string)}`);
   const items2 = page2.body.items as Array<{ postId: string; metrics: Record<string, { value: string | null; reason: string | null }> }>;
   assert.deepEqual(items2.map((item) => item.postId), [ids.C, ids.B]);
-  assert.deepEqual(items2[1]!.metrics.impressions, { value: null, reason: "APPROXIMATE" });
+  assert.deepEqual(items2[1]!.metrics.impressions, { value: null, reason: "APPROXIMATE", display: "1.2K" });
   // The list reads the corrected 250, not the superseded 205.
-  assert.deepEqual(items2[1]!.metrics.likes, { value: "250", reason: null });
+  assert.deepEqual(items2[1]!.metrics.likes, { value: "250", reason: null, display: null });
   assert.equal(page2.body.nextCursor, null);
   assert.equal((page2.body.formula as Record<string, string>).algorithmVersion, "analytics-v2");
   // Three posts share one publication instant: pages of two walk them once each, in id order (newest first, id descending).
@@ -363,4 +365,56 @@ test("API refuses forged scopes and subjects, excessive ranges, future boundarie
   await expect(`/scopes/${ids.scope}/overview?from=-010000-01-01T00:00:00Z&to=-010000-06-01T00:00:00Z`, 400, "VALIDATION_ERROR");
   // The session is checked before parameters.
   await expect(`/scopes/${ids.scope}/analytics/posts?limit=abc`, 401, "UNAUTHENTICATED", "");
+});
+
+async function send(path: string, body: unknown, sessionCookie = cookie): Promise<{ status: number; body: Record<string, unknown> }> {
+  const response = await fetch(`${base}${path}`, { method: "POST", headers: { cookie: sessionCookie, origin: "https://irl.example", "content-type": "application/json" }, body: JSON.stringify(body) });
+  return { status: response.status, body: await response.json() as Record<string, unknown> };
+}
+
+test("post observations keep times, reasons and what a correction replaced, at the replay boundary", async () => {
+  type Item = { snapshotId: string; gapBefore: boolean; observedAt: string; metrics: Record<string, { value: string | null; reason: string | null; display: string | null }>; correction: { replaced: Record<string, { value: string | null }> } | null };
+  const later = await get(`/scopes/${ids.scope}/posts/${ids.B}/observations?asOf=2026-11-16T00:00:00.000Z&knowledgeCutoffAt=2026-11-16T00:00:00.000Z`);
+  assert.equal(later.status, 200);
+  const items = later.body.items as Item[];
+  const last = items.at(-1)!;
+  assert.deepEqual([items.length, last.snapshotId, last.metrics.likes!.value, last.correction!.replaced.likes!.value], [2, ids.B13, "250", "205"]);
+  // Hand-entered observations have no cadence. Collected ones do: hourly in the first day, so for post A 1 h to 3 h
+  // is exactly twice the target (no gap) and 3 h to 6 h is more (a gap).
+  assert.deepEqual(items.map((item) => item.gapBefore), [false, false]);
+  const a = await get(`/scopes/${ids.scope}/posts/${ids.A}/observations?${A_QUERY}`);
+  assert.deepEqual((a.body.items as Item[]).map((item) => item.gapBefore), [false, false, true]);
+  assert.deepEqual(last.metrics.impressions, { value: null, reason: "APPROXIMATE", display: "1.2K" });
+  assert.deepEqual([...items].sort((a, b) => a.observedAt.localeCompare(b.observedAt)), items);
+  // Before the correction was learned the original is the effective one, with nothing marked corrected.
+  const before = await get(`/scopes/${ids.scope}/posts/${ids.B}/observations?asOf=2026-11-16T00:00:00.000Z&knowledgeCutoffAt=2026-11-15T23:00:00.000Z`);
+  assert.deepEqual([(before.body.items as Item[]).at(-1)!.metrics.likes!.value, (before.body.items as Item[]).at(-1)!.correction], ["205", null]);
+  assert.equal((await get(`/scopes/${ids.scope}/posts/${ids.B}/observations`, strangerCookie)).status, 403);
+  assert.equal((await get(`/scopes/${ids.otherScope}/posts/${ids.B}/observations`, strangerCookie)).status, 404);
+  assert.equal((await get(`/scopes/${ids.scope}/posts/${ids.B}/observations`, "")).status, 401);
+});
+
+test("manual entry stores blanks as missing, refuses outsiders alike, and reports a reused name", async () => {
+  const accountId = ((await get(`/scopes/${ids.scope}/accounts`)).body as unknown as Array<{ accountId: string; displayHandle: string }>).find((item) => item.displayHandle === "golden-manual")!.accountId;
+  const publishedAt = new Date(Date.now() - 6 * H).toISOString();
+  const made = await send(`/scopes/${ids.scope}/accounts/${accountId}/posts`, { dedupKey: "typed-by-hand", publishedAt });
+  assert.equal(made.status, 201);
+  assert.equal((await send(`/scopes/${ids.scope}/accounts/${accountId}/posts`, { dedupKey: "typed-by-hand", publishedAt })).status, 409);
+  const path = `/scopes/${ids.scope}/posts/${made.body.postId as string}/observations`;
+  const observedAt = new Date(Date.now() - 2 * H).toISOString();
+  assert.equal((await send(path, { observedAt, observationKey: "one", likes: "12", replies: "", impressions: "1.2k" })).status, 201);
+  const [item] = (await get(path)).body.items as Array<{ metrics: Record<string, unknown> }>;
+  assert.deepEqual([item!.metrics.likes, item!.metrics.replies, item!.metrics.impressions], [{ value: "12", reason: null, display: null }, { value: null, reason: "NOT_RETURNED", display: null }, { value: null, reason: "APPROXIMATE", display: "1.2K" }]);
+  assert.equal((await send(path, { observedAt, observationKey: "two" })).status, 400);
+  assert.equal((await send(path, { observedAt, observationKey: "two", likes: "-1" })).status, 400);
+  // An outsider cannot tell a real post id from an invented one.
+  const probe = { observedAt, observationKey: "probe", likes: "1" };
+  assert.deepEqual(await send(path, probe, strangerCookie), await send(`/scopes/${ids.scope}/posts/${randomUUID()}/observations`, probe, strangerCookie));
+  assert.equal((await send(path, probe, strangerCookie)).status, 403);
+});
+
+test("collection status says when a source cannot collect here", async () => {
+  const { body } = await get(`/scopes/${ids.scope}/collection-status`);
+  // Production's registry holds no `x-v2` adapter, so the bound source is off rather than failing.
+  assert.deepEqual((body.accounts as Array<{ source: unknown }>)[0]!.source, { state: "DISABLED", provides: [], missing: [] });
 });

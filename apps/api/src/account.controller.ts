@@ -1,8 +1,9 @@
 import { Controller, Get, Inject, Param, Post, Query, Req, Res } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { collectionStatus, providerAllowanceState, providerUsageSummary, addManualObservation, beginOAuthAttempt, createManualPost, createManualStub, credentialKeyring, disconnectVerifiedAccount, listAccountHealth, listScopePosts, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
-import type { CollectorRegistry } from "@ca/domain";
+import { withTransaction } from "@ca/database";
+import { collectionStatus, providerAllowanceState, providerUsageSummary, addManualObservation, authorize, beginOAuthAttempt, createManualPost, createManualStub, credentialKeyring, disconnectVerifiedAccount, listAccountHealth, listScopePosts, parseImportCount, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
+import { missingCapabilities, supportsPurpose, type CollectorRegistry } from "@ca/domain";
 import { requestAccountRefresh } from "@ca/queue";
 import { COLLECTOR_REGISTRY } from "./collector-registry.js";
 import { ApiDatabase } from "./database.service.js";
@@ -99,17 +100,27 @@ export class AccountController {
     });
   }
 
+  /** Whether an account's source can collect here at all, and what it provides. A disabled source is not a failure. */
+  private sourceOf(adapterVersion: string | null): { state: "NOT_CONNECTED" | "DISABLED" | "AVAILABLE"; provides: string[]; missing: string[] } {
+    if (!adapterVersion) return { state: "NOT_CONNECTED", provides: [], missing: [] };
+    const runtime = this.registry.resolve(adapterVersion);
+    if (!runtime?.available || !supportsPurpose(runtime.definition, "POST_METRICS")) return { state: "DISABLED", provides: [], missing: [] };
+    const { postMetrics, accountMetrics } = runtime.definition;
+    return { state: "AVAILABLE", provides: [...postMetrics.fields, ...(accountMetrics.supported ? accountMetrics.fields : [])], missing: missingCapabilities(runtime.definition) };
+  }
+
   @Get("scopes/:scopeId/collection-status")
   async collection(@Param("scopeId") id: string, @Req() request: ApiRequest) {
     const pool = this.database.getPool();
     const actorUserId = await authenticatedUser(pool, request);
     const scopeId = uuid(id);
+    const config = loadOperatorConfig();
     // Attempt and success freshness, holds, schedules, in-flight work and usage. Estimated and
     // provider-reported usage stay separate; allowance state is installation-wide and carries no scope data.
     const accounts = await collectionStatus(pool, { actorUserId, scopeId });
     const usage = await providerUsageSummary(pool, { actorUserId, scopeId });
-    const allowance = await providerAllowanceState(pool, { provider: "x", paidCollectionEnabled: loadOperatorConfig().paidCollectionEnabled });
-    return { accounts, usage, allowance: { x: allowance } };
+    const allowance = await providerAllowanceState(pool, { provider: "x", paidCollectionEnabled: config.paidCollectionEnabled });
+    return { accounts: accounts.map((account) => ({ ...account, source: this.sourceOf(account.adapterVersion) })), usage, allowance: { x: allowance }, connectable: { x: Boolean(config.xClientId && config.xClientSecret) } };
   }
 
   @Post("scopes/:scopeId/accounts/:accountId/posts")
@@ -132,6 +143,9 @@ export class AccountController {
     const scopeId = uuid(id);
     const post = uuid(postId);
     const pool = this.database.getPool();
+    // Permission first: an outsider gets the same refusal whether or not the post exists.
+    const actorUserId = await authenticatedUser(pool, request, true);
+    await withTransaction(pool, (client) => authorize(client, actorUserId, scopeId, "import_metrics"));
     const found = await pool.query<{ account_id: string }>("SELECT account_id FROM posts WHERE id = $1 AND scope_id = $2", [post, scopeId]);
     const accountId = found.rows[0]?.account_id;
     if (!accountId) throw new ContractError("NOT_FOUND");
@@ -142,8 +156,12 @@ export class AccountController {
   async observe(@Param("scopeId") id: string, @Param("accountId") accountId: string, @Param("postId") postId: string, @Req() request: ApiRequest) {
     const pool = this.database.getPool();
     const actorUserId = await authenticatedUser(pool, request, true);
-    const likes = textField(request.body?.likes, 32);
-    const approximate = likes.includes(".") || /[A-Za-z]/.test(likes);
+    // The import rules: blank is missing (never zero), an integer is exact, `1.2K` stays an approximate display.
+    const metrics = (["likes", "replies", "reposts", "impressions"] as const).flatMap((name) => {
+      const value = optionalText(request.body?.[name], 32);
+      return value === undefined ? [] : [parseImportCount(value, name)];
+    });
+    if (metrics.length === 0) throw new ContractError("VALIDATION_ERROR");
     return addManualObservation(pool, {
       actorUserId,
       scopeId: uuid(id),
@@ -152,7 +170,7 @@ export class AccountController {
       observedAt: textField(request.body?.observedAt, 40),
       collectedAt: new Date().toISOString(),
       observationKey: textField(request.body?.observationKey, 120),
-      metrics: [{ name: "likes", availability: "PRESENT", quality: approximate ? "APPROXIMATE" : "EXACT", value: approximate ? undefined : likes, display: approximate ? likes : undefined }],
+      metrics,
     });
   }
 
