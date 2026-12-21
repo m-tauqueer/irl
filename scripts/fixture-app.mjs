@@ -35,7 +35,8 @@ export async function startFixtureApp({ databaseName = "irl_fixture_app", webPor
   };
   await admin(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`, `CREATE DATABASE "${databaseName}"`);
   execFileSync("pnpm", ["--dir", root, "--filter", "@ca/database", "exec", "prisma", "migrate", "deploy"], { env, stdio: "pipe" });
-  execFileSync("pnpm", ["--dir", root, "--filter", "@ca/api", "exec", "tsc", "-p", "tsconfig.test.json"], { env, stdio: "inherit" });
+  // `pnpm verify` compiles once, because journeys that start together would overwrite each other's files.
+  if (process.env.IRL_FIXTURE_PREBUILT !== "true") execFileSync("pnpm", ["--dir", root, "--filter", "@ca/api", "exec", "tsc", "-p", "tsconfig.test.json"], { env, stdio: "inherit" });
 
   const children = [];
   const start = (command, args, cwd, extra) => {

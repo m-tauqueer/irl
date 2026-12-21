@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { describe } from "node:test";
 import { SIZES, axe, launch, noSidewaysScroll, open, shot } from "./helpers.mjs";
 
 let app;
@@ -25,23 +25,26 @@ const SCREENS = () => {
   };
 };
 
-for (const theme of ["light", "dark"]) for (const [size, viewport] of Object.entries(SIZES)) {
-  if (size === "reflow" && theme === "dark") continue;
-  test(`every screen at ${size} width in ${theme}: axe, no sideways scroll, target size, one h1`, async () => {
-    const { page, context } = await app.as("alice", { viewport, colorScheme: theme, reducedMotion: "reduce" });
-    const errors = [];
-    page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
-    page.on("pageerror", (error) => errors.push(String(error)));
-    const failures = [];
-    for (const [name, path] of Object.entries(SCREENS())) {
-      await open(page, path);
-      await shot(page, `${name}-${size}-${theme}`);
-      for (const check of [() => axe(page, name), () => noSidewaysScroll(page, name), async () => assert.deepEqual(await smallTargets(page), [], `${name}: small targets`), async () => assert.equal(await page.locator("h1").count(), 1, `${name}: h1`)]) {
-        try { await check(); } catch (error) { failures.push(`${error.message.split("\n")[0]} ${JSON.stringify(error.actual ?? "").slice(0, 400)}`); }
+// Each size and theme only reads, in its own browser context, so three run at once.
+describe("every screen", { concurrency: 3 }, () => {
+  for (const theme of ["light", "dark"]) for (const [size, viewport] of Object.entries(SIZES)) {
+    if (size === "reflow" && theme === "dark") continue;
+    test(`every screen at ${size} width in ${theme}: axe, no sideways scroll, target size, one h1`, async () => {
+      const { page, context } = await app.as("alice", { viewport, colorScheme: theme, reducedMotion: "reduce" });
+      const errors = [];
+      page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+      page.on("pageerror", (error) => errors.push(String(error)));
+      const failures = [];
+      for (const [name, path] of Object.entries(SCREENS())) {
+        await open(page, path);
+        await shot(page, `${name}-${size}-${theme}`);
+        for (const check of [() => axe(page, name), () => noSidewaysScroll(page, name), async () => assert.deepEqual(await smallTargets(page), [], `${name}: small targets`), async () => assert.equal(await page.locator("h1").count(), 1, `${name}: h1`)]) {
+          try { await check(); } catch (error) { failures.push(`${error.message.split("\n")[0]} ${JSON.stringify(error.actual ?? "").slice(0, 400)}`); }
+        }
       }
-    }
-    assert.deepEqual(failures, []);
-    assert.deepEqual(errors, []);
-    await context.close();
-  });
-}
+      assert.deepEqual(failures, []);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  }
+});

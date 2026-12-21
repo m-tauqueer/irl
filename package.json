@@ -13,6 +13,7 @@
     "build": "pnpm -r --if-present build",
     "test:db:offline": "python3 scripts/check-database-offline.py",
     "fixture:app": "node scripts/fixture-app.mjs",
+    "verify": "node scripts/verify.mjs",
     "test:browser": "pnpm --filter @ca/web test:browser"
   },
   "devDependencies": {
