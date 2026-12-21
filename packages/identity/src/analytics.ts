@@ -157,6 +157,7 @@ function metricFacts(evidence: LoadedPostEvidence, metric: PostMetric, asOf: Dat
       perHourSquared: accel.value,
       spanHours: accel.elapsedHours,
       startSnapshotId: accel.startId,
+      middleSnapshotId: accel.middleId ?? null,
       endSnapshotId: accel.endId,
     },
     cohort: count,
@@ -192,74 +193,78 @@ async function postRows(client: pg.PoolClient, scopeId: string, postId: string) 
   return { platform: post.rows[0].platform, rows: rows.rows };
 }
 
-export async function loadPostAnalytics(
-  pool: pg.Pool,
-  input: { actorUserId: string; scopeId: string; postId: string; asOf: Date; knowledgeCutoffAt: Date },
-) {
+interface PostAnalyticsInput { actorUserId: string; scopeId: string; postId: string; asOf: Date; knowledgeCutoffAt: Date }
+
+export async function loadPostAnalytics(pool: pg.Pool, input: PostAnalyticsInput) {
   return withTransaction(pool, async (client) => {
     await consistentRead(client);
     await authorize(client, input.actorUserId, input.scopeId, "read");
-    const loaded = await postRows(client, input.scopeId, input.postId);
-    const evidence = await loadPostEvidence(client, input.scopeId, input.postId, input.asOf, input.knowledgeCutoffAt);
-    const points: CountPoint[] = loaded.rows.map((row) => ({
-      id: row.id,
-      observedAt: row.observed_at,
-      collectedAt: row.collected_at,
-      value: numberOrNull(row.likes),
-      exactValue: row.likes,
-      sourceVersion: `${row.source_version}:${row.metric_schema_version}`,
-      exact: (row.metric_metadata.likes?.quality ?? row.quality) === "EXACT" && row.likes !== null,
-      trust: row.trust,
-      supersedesId: row.supersedes_snapshot_id,
-    }));
-    const visible = loaded.rows.filter((row) => row.observed_at <= input.asOf && row.collected_at <= input.knowledgeCutoffAt);
-    const superseded = new Set(visible.map((row) => row.supersedes_snapshot_id));
-    const latest = visible.filter((row) => !superseded.has(row.id)).sort((left, right) => left.observed_at.getTime() - right.observed_at.getTime() || left.collected_at.getTime() - right.collected_at.getTime() || left.id.localeCompare(right.id)).at(-1);
-    const exactLatest = visiblePoints(points, input.asOf, input.knowledgeCutoffAt).at(-1);
-    const engagement = loaded.platform === "x" ? [numberOrNull(latest?.likes ?? null), numberOrNull(latest?.replies ?? null), numberOrNull(latest?.reposts ?? null)] : [null];
-    const impressions = numberOrNull(latest?.impressions ?? null);
-    const core = coreEngagement(engagement);
-    const coreExact = loaded.platform === "x" && latest?.likes != null && latest.replies != null && latest.reposts != null
-      ? BigInt(latest.likes) + BigInt(latest.replies) + BigInt(latest.reposts) : null;
-    const facts = postFacts({ points, asOf: input.asOf, knowledgeCutoffAt: input.knowledgeCutoffAt, engagement, impressions });
-    const metrics = Object.fromEntries(POST_METRICS.map((metric) => [metric, metricFacts(evidence, metric, input.asOf, input.knowledgeCutoffAt)])) as Record<PostMetric, ReturnType<typeof metricFacts>>;
-    const evidenceIds = new Set<string>();
-    for (const metric of Object.values(metrics)) {
-      for (const id of [metric.snapshotId, metric.velocity.startSnapshotId, metric.velocity.endSnapshotId, metric.acceleration.startSnapshotId, metric.acceleration.endSnapshotId, ...cohortEvidence(metric.cohort), ...cohortEvidence(metric.velocityCohort)]) if (id) evidenceIds.add(id);
-    }
-    const rate = engagementRateFacts(evidence, input.asOf, input.knowledgeCutoffAt);
-    if (rate.snapshotId && rate.status !== "UNAVAILABLE") evidenceIds.add(rate.snapshotId);
-    for (const id of facts.velocity.startId && facts.velocity.endId ? [facts.velocity.startId, facts.velocity.endId] : []) evidenceIds.add(id);
-    return {
-      schemaVersion: ANALYTICS_SCHEMA,
-      algorithmVersion: ANALYTICS_ALGORITHM,
-      scopeId: input.scopeId,
-      postId: input.postId,
-      asOf: input.asOf.toISOString(),
-      knowledgeCutoffAt: input.knowledgeCutoffAt.toISOString(),
-      // Legacy likes-based fields (analytics-v2); the per-metric facts are under `metrics`.
-      metric: loaded.platform === "x" ? "x.likes.cumulative" : "manual.likes.cumulative",
-      coreEngagement: coreExact === null ? null : Number.isSafeInteger(Number(coreExact)) ? Number(coreExact) : coreExact.toString(),
-      coreEngagementStatus: core.status,
-      value: exactLatest?.exactValue ?? null,
-      velocityPerHour: facts.velocity.value,
-      velocityStatus: facts.velocity.status,
-      intervalHours: facts.velocity.elapsedHours,
-      accelerationPerHourSquared: facts.acceleration.value,
-      accelerationStatus: facts.acceleration.status,
-      engagementRate: facts.engagementRate.value,
-      engagementRateStatus: facts.engagementRate.status,
-      denominator: facts.engagementRate.denominator,
-      evidenceIds: [facts.velocity.startId, facts.velocity.endId].filter((id): id is string => Boolean(id)),
-      post: { accountId: evidence.post.accountId, platform: evidence.post.platform, postKind: evidence.post.postKind, publishedAt: evidence.post.publishedAt?.toISOString() ?? null },
-      metrics,
-      engagement: rate,
-      evidenceSnapshotIds: [...evidenceIds].sort(),
-      formula: ANALYTICS_FORMULAS,
-      score: null,
-      projection: null,
-    };
+    return postAnalyticsWithin(client, input);
   });
+}
+
+/** The same analysis inside a caller's transaction. The caller has authorized the scope. */
+export async function postAnalyticsWithin(client: pg.PoolClient, input: Omit<PostAnalyticsInput, "actorUserId">) {
+  const loaded = await postRows(client, input.scopeId, input.postId);
+  const evidence = await loadPostEvidence(client, input.scopeId, input.postId, input.asOf, input.knowledgeCutoffAt);
+  const points: CountPoint[] = loaded.rows.map((row) => ({
+    id: row.id,
+    observedAt: row.observed_at,
+    collectedAt: row.collected_at,
+    value: numberOrNull(row.likes),
+    exactValue: row.likes,
+    sourceVersion: `${row.source_version}:${row.metric_schema_version}`,
+    exact: (row.metric_metadata.likes?.quality ?? row.quality) === "EXACT" && row.likes !== null,
+    trust: row.trust,
+    supersedesId: row.supersedes_snapshot_id,
+  }));
+  const visible = loaded.rows.filter((row) => row.observed_at <= input.asOf && row.collected_at <= input.knowledgeCutoffAt);
+  const superseded = new Set(visible.map((row) => row.supersedes_snapshot_id));
+  const latest = visible.filter((row) => !superseded.has(row.id)).sort((left, right) => left.observed_at.getTime() - right.observed_at.getTime() || left.collected_at.getTime() - right.collected_at.getTime() || left.id.localeCompare(right.id)).at(-1);
+  const exactLatest = visiblePoints(points, input.asOf, input.knowledgeCutoffAt).at(-1);
+  const engagement = loaded.platform === "x" ? [numberOrNull(latest?.likes ?? null), numberOrNull(latest?.replies ?? null), numberOrNull(latest?.reposts ?? null)] : [null];
+  const impressions = numberOrNull(latest?.impressions ?? null);
+  const core = coreEngagement(engagement);
+  const coreExact = loaded.platform === "x" && latest?.likes != null && latest.replies != null && latest.reposts != null
+    ? BigInt(latest.likes) + BigInt(latest.replies) + BigInt(latest.reposts) : null;
+  const facts = postFacts({ points, asOf: input.asOf, knowledgeCutoffAt: input.knowledgeCutoffAt, engagement, impressions });
+  const metrics = Object.fromEntries(POST_METRICS.map((metric) => [metric, metricFacts(evidence, metric, input.asOf, input.knowledgeCutoffAt)])) as Record<PostMetric, ReturnType<typeof metricFacts>>;
+  const evidenceIds = new Set<string>();
+  for (const metric of Object.values(metrics)) {
+    for (const id of [metric.snapshotId, metric.velocity.startSnapshotId, metric.velocity.endSnapshotId, metric.acceleration.startSnapshotId, metric.acceleration.middleSnapshotId, metric.acceleration.endSnapshotId, ...cohortEvidence(metric.cohort), ...cohortEvidence(metric.velocityCohort)]) if (id) evidenceIds.add(id);
+  }
+  const rate = engagementRateFacts(evidence, input.asOf, input.knowledgeCutoffAt);
+  if (rate.snapshotId && rate.status !== "UNAVAILABLE") evidenceIds.add(rate.snapshotId);
+  for (const id of facts.velocity.startId && facts.velocity.endId ? [facts.velocity.startId, facts.velocity.endId] : []) evidenceIds.add(id);
+  return {
+    schemaVersion: ANALYTICS_SCHEMA,
+    algorithmVersion: ANALYTICS_ALGORITHM,
+    scopeId: input.scopeId,
+    postId: input.postId,
+    asOf: input.asOf.toISOString(),
+    knowledgeCutoffAt: input.knowledgeCutoffAt.toISOString(),
+    // Legacy likes-based fields (analytics-v2); the per-metric facts are under `metrics`.
+    metric: loaded.platform === "x" ? "x.likes.cumulative" : "manual.likes.cumulative",
+    coreEngagement: coreExact === null ? null : Number.isSafeInteger(Number(coreExact)) ? Number(coreExact) : coreExact.toString(),
+    coreEngagementStatus: core.status,
+    value: exactLatest?.exactValue ?? null,
+    velocityPerHour: facts.velocity.value,
+    velocityStatus: facts.velocity.status,
+    intervalHours: facts.velocity.elapsedHours,
+    accelerationPerHourSquared: facts.acceleration.value,
+    accelerationStatus: facts.acceleration.status,
+    engagementRate: facts.engagementRate.value,
+    engagementRateStatus: facts.engagementRate.status,
+    denominator: facts.engagementRate.denominator,
+    evidenceIds: [facts.velocity.startId, facts.velocity.endId].filter((id): id is string => Boolean(id)),
+    post: { accountId: evidence.post.accountId, platform: evidence.post.platform, postKind: evidence.post.postKind, publishedAt: evidence.post.publishedAt?.toISOString() ?? null },
+    metrics,
+    engagement: rate,
+    evidenceSnapshotIds: [...evidenceIds].sort(),
+    formula: ANALYTICS_FORMULAS,
+    score: null,
+    projection: null,
+  };
 }
 
 /**

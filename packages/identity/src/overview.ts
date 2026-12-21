@@ -140,184 +140,194 @@ async function accountsIn(client: pg.PoolClient, scopeId: string, accountId: str
   return rows.rows;
 }
 
+interface OverviewInput { actorUserId: string; scopeId: string; from: Date; to: Date; knowledgeCutoffAt: Date; accountId?: string | null }
+/** Filled with the exact snapshots counted in each total, change and rate, for a report's evidence. */
+export interface OverviewEvidence { lifetime: Partial<Record<PostMetric, string[]>>; window: Partial<Record<PostMetric, string[]>>; rate: string[] }
+
 /**
  * Scoped overview (METRICS.md section 10). Lifetime totals cover posts published in [from, to]; each
  * post counts once, at its latest effective observation at or before `to` learned by the cutoff.
  * Window change covers posts observed in (from, to] and needs a start observation at or before `from`.
  */
-export async function scopeOverview(
-  pool: pg.Pool,
-  input: { actorUserId: string; scopeId: string; from: Date; to: Date; knowledgeCutoffAt: Date; accountId?: string | null },
-) {
+export async function scopeOverview(pool: pg.Pool, input: OverviewInput) {
   assertAnalyticsRange(input.from, input.to);
-  const asOf = input.to;
   return withTransaction(pool, async (client) => {
     await consistentRead(client);
     await authorize(client, input.actorUserId, input.scopeId, "read");
-    const accounts = await accountsIn(client, input.scopeId, input.accountId ?? null, input.knowledgeCutoffAt);
-    const lifetimeRows = await client.query<Record<string, unknown>>(
-      `WITH selected AS (
-         SELECT posts.id, accounts.platform
-         FROM posts JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
-         WHERE posts.scope_id = $1 AND posts.deletion_state = 'ACTIVE' AND posts.published_at >= $2 AND posts.published_at <= $3
-           AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
-         ORDER BY posts.published_at, posts.id
-         LIMIT ${MAX_OVERVIEW_POSTS + 1}
-       )
-       SELECT selected.id AS post_id, selected.platform, ${prefixed("latest")}
-       FROM selected
-       LEFT JOIN LATERAL (
-         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$3", "$4")}
-         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
-       ) latest ON true`,
-      [input.scopeId, input.from, asOf, input.knowledgeCutoffAt, input.accountId ?? null],
-    );
-    if (lifetimeRows.rows.length > MAX_OVERVIEW_POSTS) throw new ContractError("VALIDATION_ERROR");
-    const windowRows = await client.query<Record<string, unknown>>(
-      `WITH observed AS (
-         SELECT DISTINCT s.post_id FROM post_snapshots s
-         WHERE s.scope_id = $1 AND s.observed_at > $2 AND s.observed_at <= $3 AND s.collected_at <= $4
-       ), selected AS (
-         SELECT posts.id, accounts.platform, posts.published_at
-         FROM observed JOIN posts ON posts.id = observed.post_id AND posts.scope_id = $1
-         JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
-         WHERE posts.deletion_state = 'ACTIVE' AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
-         ORDER BY posts.id
-         LIMIT ${MAX_OVERVIEW_POSTS + 1}
-       )
-       SELECT selected.id AS post_id, selected.platform, selected.published_at, ${prefixed("startobs")}, ${prefixed("endobs")}
-       FROM selected
-       LEFT JOIN LATERAL (
-         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$2", "$4")}
-         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
-       ) startobs ON true
-       LEFT JOIN LATERAL (
-         SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$3", "$4")}
-         ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
-       ) endobs ON true`,
-      [input.scopeId, input.from, asOf, input.knowledgeCutoffAt, input.accountId ?? null],
-    );
-    if (windowRows.rows.length > MAX_OVERVIEW_POSTS) throw new ContractError("VALIDATION_ERROR");
+    return overviewWithin(client, input);
+  });
+}
 
-    const platforms = [...new Set(accounts.map((item) => item.platform))].sort();
-    const lifetime = platforms.map((platform) => {
-      const rows = lifetimeRows.rows.filter((row) => row.platform === platform);
-      const metrics = POST_METRICS.map((metric): LifetimeMetric => {
-        const result: LifetimeMetric = { metric, status: "UNAVAILABLE", reason: rows.length === 0 ? "NO_POSTS_IN_SELECTION" : "NO_POST_HAS_AN_EXACT_VALUE", total: null, postsWithValue: 0, postsMissing: 0, missingReasons: {}, bySegment: {}, observedRange: { min: null, max: null } };
-        let total = 0n;
-        for (const record of rows) {
-          const latest = rowFrom(record, "latest");
-          const value = latest ? exactMetric(latest, metric, platform) : null;
-          if (!latest || value === null) {
-            result.postsMissing += 1;
-            increment(result.missingReasons, latest ? metricReason(latest, metric, platform) : "NO_OBSERVATION");
-            continue;
-          }
-          total += BigInt(value);
-          result.postsWithValue += 1;
-          increment(result.bySegment, segment(latest));
-          widen(result.observedRange, latest.observed_at);
-        }
-        if (result.postsWithValue > 0) {
-          result.status = "AVAILABLE";
-          result.reason = null;
-          result.total = total.toString();
-        }
-        return result;
-      });
-      // Weighted engagement rate: ratio of sums over posts whose latest observation has every component exact.
-      let numerator = 0n;
-      let denominator = 0n;
-      let included = 0;
-      const excluded: Record<string, number> = {};
+/** The same overview inside a caller's transaction. The caller has authorized the scope. */
+export async function overviewWithin(client: pg.PoolClient, input: Omit<OverviewInput, "actorUserId">, evidence?: OverviewEvidence) {
+  assertAnalyticsRange(input.from, input.to);
+  const asOf = input.to;
+  const accounts = await accountsIn(client, input.scopeId, input.accountId ?? null, input.knowledgeCutoffAt);
+  const lifetimeRows = await client.query<Record<string, unknown>>(
+    `WITH selected AS (
+       SELECT posts.id, accounts.platform
+       FROM posts JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
+       WHERE posts.scope_id = $1 AND posts.deletion_state = 'ACTIVE' AND posts.published_at >= $2 AND posts.published_at <= $3
+         AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
+       ORDER BY posts.published_at, posts.id
+       LIMIT ${MAX_OVERVIEW_POSTS + 1}
+     )
+     SELECT selected.id AS post_id, selected.platform, ${prefixed("latest")}
+     FROM selected
+     LEFT JOIN LATERAL (
+       SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$3", "$4")}
+       ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+     ) latest ON true`,
+    [input.scopeId, input.from, asOf, input.knowledgeCutoffAt, input.accountId ?? null],
+  );
+  if (lifetimeRows.rows.length > MAX_OVERVIEW_POSTS) throw new ContractError("VALIDATION_ERROR");
+  const windowRows = await client.query<Record<string, unknown>>(
+    `WITH observed AS (
+       SELECT DISTINCT s.post_id FROM post_snapshots s
+       WHERE s.scope_id = $1 AND s.observed_at > $2 AND s.observed_at <= $3 AND s.collected_at <= $4
+     ), selected AS (
+       SELECT posts.id, accounts.platform, posts.published_at
+       FROM observed JOIN posts ON posts.id = observed.post_id AND posts.scope_id = $1
+       JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id
+       WHERE posts.deletion_state = 'ACTIVE' AND posts.discovered_at <= $4 AND ($5::uuid IS NULL OR posts.account_id = $5)
+       ORDER BY posts.id
+       LIMIT ${MAX_OVERVIEW_POSTS + 1}
+     )
+     SELECT selected.id AS post_id, selected.platform, selected.published_at, ${prefixed("startobs")}, ${prefixed("endobs")}
+     FROM selected
+     LEFT JOIN LATERAL (
+       SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$2", "$4")}
+       ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+     ) startobs ON true
+     LEFT JOIN LATERAL (
+       SELECT * FROM post_snapshots s WHERE s.post_id = selected.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$3", "$4")}
+       ORDER BY s.observed_at DESC, s.collected_at DESC, s.id DESC LIMIT 1
+     ) endobs ON true`,
+    [input.scopeId, input.from, asOf, input.knowledgeCutoffAt, input.accountId ?? null],
+  );
+  if (windowRows.rows.length > MAX_OVERVIEW_POSTS) throw new ContractError("VALIDATION_ERROR");
+
+  const platforms = [...new Set(accounts.map((item) => item.platform))].sort();
+  const lifetime = platforms.map((platform) => {
+    const rows = lifetimeRows.rows.filter((row) => row.platform === platform);
+    const metrics = POST_METRICS.map((metric): LifetimeMetric => {
+      const result: LifetimeMetric = { metric, status: "UNAVAILABLE", reason: rows.length === 0 ? "NO_POSTS_IN_SELECTION" : "NO_POST_HAS_AN_EXACT_VALUE", total: null, postsWithValue: 0, postsMissing: 0, missingReasons: {}, bySegment: {}, observedRange: { min: null, max: null } };
+      let total = 0n;
       for (const record of rows) {
         const latest = rowFrom(record, "latest");
-        if (!latest) { increment(excluded, "NO_OBSERVATION"); continue; }
-        const core = exactMetric(latest, "core_engagements", platform);
-        const impressions = exactMetric(latest, "impressions", platform);
-        if (core === null) { increment(excluded, metricReason(latest, "core_engagements", platform)); continue; }
-        if (impressions === null) { increment(excluded, `DENOMINATOR_${metricReason(latest, "impressions", platform)}`); continue; }
-        if (BigInt(impressions) === 0n) { increment(excluded, "ZERO_DENOMINATOR"); continue; }
-        numerator += BigInt(core);
-        denominator += BigInt(impressions);
-        included += 1;
+        const value = latest ? exactMetric(latest, metric, platform) : null;
+        if (!latest || value === null) {
+          result.postsMissing += 1;
+          increment(result.missingReasons, latest ? metricReason(latest, metric, platform) : "NO_OBSERVATION");
+          continue;
+        }
+        total += BigInt(value);
+        if (evidence) (evidence.lifetime[metric] ??= []).push(latest.id);
+        result.postsWithValue += 1;
+        increment(result.bySegment, segment(latest));
+        widen(result.observedRange, latest.observed_at);
       }
-      const rate = denominator > 0n ? Number(numerator) / Number(denominator) : null;
-      return {
-        platform,
-        posts: rows.length,
-        metrics,
-        weightedEngagementRate: {
-          status: rate === null ? "UNAVAILABLE" : "AVAILABLE",
-          reason: rate !== null ? null : rows.length === 0 ? "NO_POSTS_IN_SELECTION" : "NO_POST_HAS_EXACT_COMPONENTS_AND_POSITIVE_IMPRESSIONS",
-          denominator: "impressions",
-          numerator: included > 0 ? numerator.toString() : null,
-          denominatorValue: included > 0 ? denominator.toString() : null,
-          rate: rate === null ? null : roundFact(rate),
-          percent: rate === null ? null : roundFact(100 * rate),
-          postsIncluded: included,
-          postsExcluded: rows.length - included,
-          excluded,
-        },
-      };
+      if (result.postsWithValue > 0) {
+        result.status = "AVAILABLE";
+        result.reason = null;
+        result.total = total.toString();
+      }
+      return result;
     });
-
-    const windowChange = platforms.map((platform) => {
-      const rows = windowRows.rows.filter((row) => row.platform === platform);
-      const metrics = POST_METRICS.map((metric): WindowMetric => {
-        const result: WindowMetric = { metric, status: "UNAVAILABLE", reason: rows.length === 0 ? "NO_POSTS_OBSERVED_IN_WINDOW" : "NO_POST_HAS_A_COMPARABLE_START_AND_END", netChange: null, postsWithChange: 0, postsDecreased: 0, excluded: {}, startObservedRange: { min: null, max: null }, endObservedRange: { min: null, max: null } };
-        let total = 0n;
-        for (const record of rows) {
-          const start = rowFrom(record, "startobs");
-          const end = rowFrom(record, "endobs")!;
-          const endValue = exactMetric(end, metric, platform);
-          if (endValue === null) { increment(result.excluded, `END_${metricReason(end, metric, platform)}`); continue; }
-          const published = record.published_at as Date | null;
-          if (!start) { increment(result.excluded, published && published.getTime() > input.from.getTime() ? "PUBLISHED_IN_WINDOW_NO_START" : "NO_START_OBSERVATION"); continue; }
-          const startValue = exactMetric(start, metric, platform);
-          if (startValue === null) { increment(result.excluded, `START_${metricReason(start, metric, platform)}`); continue; }
-          if (segment(start) !== segment(end)) { increment(result.excluded, "INCOMPATIBLE_SOURCE"); continue; }
-          const change = BigInt(endValue) - BigInt(startValue);
-          if (change < 0n) result.postsDecreased += 1;
-          total += change;
-          result.postsWithChange += 1;
-          widen(result.startObservedRange, start.observed_at);
-          widen(result.endObservedRange, end.observed_at);
-        }
-        if (result.postsWithChange > 0) {
-          result.status = "AVAILABLE";
-          result.reason = null;
-          result.netChange = total.toString();
-        }
-        return result;
-      });
-      return { platform, posts: rows.length, metrics };
-    });
-
-    const audience = [];
-    for (const item of accounts) audience.push({ accountId: item.id, displayHandle: item.display_handle, platform: item.platform, ...(await followerWindow(client, input.scopeId, item.id, input.from, asOf, input.knowledgeCutoffAt)) });
-
+    // Weighted engagement rate: ratio of sums over posts whose latest observation has every component exact.
+    let numerator = 0n;
+    let denominator = 0n;
+    let included = 0;
+    const excluded: Record<string, number> = {};
+    for (const record of rows) {
+      const latest = rowFrom(record, "latest");
+      if (!latest) { increment(excluded, "NO_OBSERVATION"); continue; }
+      const core = exactMetric(latest, "core_engagements", platform);
+      const impressions = exactMetric(latest, "impressions", platform);
+      if (core === null) { increment(excluded, metricReason(latest, "core_engagements", platform)); continue; }
+      if (impressions === null) { increment(excluded, `DENOMINATOR_${metricReason(latest, "impressions", platform)}`); continue; }
+      if (BigInt(impressions) === 0n) { increment(excluded, "ZERO_DENOMINATOR"); continue; }
+      numerator += BigInt(core);
+      denominator += BigInt(impressions);
+      included += 1;
+      evidence?.rate.push(latest.id);
+    }
+    const rate = denominator > 0n ? Number(numerator) / Number(denominator) : null;
     return {
-      schemaVersion: ANALYTICS_SCHEMA,
-      algorithmVersion: ANALYTICS_ALGORITHM,
-      scopeId: input.scopeId,
-      accountId: input.accountId ?? null,
-      window: { from: input.from.toISOString(), to: asOf.toISOString() },
-      asOf: asOf.toISOString(),
-      knowledgeCutoffAt: input.knowledgeCutoffAt.toISOString(),
-      selection: {
-        accounts: accounts.map((item) => ({ accountId: item.id, platform: item.platform, displayHandle: item.display_handle })),
-        lifetime: "posts published in the window, each at its latest observation at or before the window end",
-        windowChange: "posts observed in the window; change from the latest observation at or before the window start",
+      platform,
+      posts: rows.length,
+      metrics,
+      weightedEngagementRate: {
+        status: rate === null ? "UNAVAILABLE" : "AVAILABLE",
+        reason: rate !== null ? null : rows.length === 0 ? "NO_POSTS_IN_SELECTION" : "NO_POST_HAS_EXACT_COMPONENTS_AND_POSITIVE_IMPRESSIONS",
+        denominator: "impressions",
+        numerator: included > 0 ? numerator.toString() : null,
+        denominatorValue: included > 0 ? denominator.toString() : null,
+        rate: rate === null ? null : roundFact(rate),
+        percent: rate === null ? null : roundFact(100 * rate),
+        postsIncluded: included,
+        postsExcluded: rows.length - included,
+        excluded,
       },
-      lifetime,
-      windowChange,
-      audience,
-      formula: ANALYTICS_FORMULAS,
-      score: null,
-      projection: null,
     };
   });
+
+  const windowChange = platforms.map((platform) => {
+    const rows = windowRows.rows.filter((row) => row.platform === platform);
+    const metrics = POST_METRICS.map((metric): WindowMetric => {
+      const result: WindowMetric = { metric, status: "UNAVAILABLE", reason: rows.length === 0 ? "NO_POSTS_OBSERVED_IN_WINDOW" : "NO_POST_HAS_A_COMPARABLE_START_AND_END", netChange: null, postsWithChange: 0, postsDecreased: 0, excluded: {}, startObservedRange: { min: null, max: null }, endObservedRange: { min: null, max: null } };
+      let total = 0n;
+      for (const record of rows) {
+        const start = rowFrom(record, "startobs");
+        const end = rowFrom(record, "endobs")!;
+        const endValue = exactMetric(end, metric, platform);
+        if (endValue === null) { increment(result.excluded, `END_${metricReason(end, metric, platform)}`); continue; }
+        const published = record.published_at as Date | null;
+        if (!start) { increment(result.excluded, published && published.getTime() > input.from.getTime() ? "PUBLISHED_IN_WINDOW_NO_START" : "NO_START_OBSERVATION"); continue; }
+        const startValue = exactMetric(start, metric, platform);
+        if (startValue === null) { increment(result.excluded, `START_${metricReason(start, metric, platform)}`); continue; }
+        if (segment(start) !== segment(end)) { increment(result.excluded, "INCOMPATIBLE_SOURCE"); continue; }
+        const change = BigInt(endValue) - BigInt(startValue);
+        if (change < 0n) result.postsDecreased += 1;
+        total += change;
+        if (evidence) (evidence.window[metric] ??= []).push(start.id, end.id);
+        result.postsWithChange += 1;
+        widen(result.startObservedRange, start.observed_at);
+        widen(result.endObservedRange, end.observed_at);
+      }
+      if (result.postsWithChange > 0) {
+        result.status = "AVAILABLE";
+        result.reason = null;
+        result.netChange = total.toString();
+      }
+      return result;
+    });
+    return { platform, posts: rows.length, metrics };
+  });
+
+  const audience = [];
+  for (const item of accounts) audience.push({ accountId: item.id, displayHandle: item.display_handle, platform: item.platform, ...(await followerWindow(client, input.scopeId, item.id, input.from, asOf, input.knowledgeCutoffAt)) });
+
+  return {
+    schemaVersion: ANALYTICS_SCHEMA,
+    algorithmVersion: ANALYTICS_ALGORITHM,
+    scopeId: input.scopeId,
+    accountId: input.accountId ?? null,
+    window: { from: input.from.toISOString(), to: asOf.toISOString() },
+    asOf: asOf.toISOString(),
+    knowledgeCutoffAt: input.knowledgeCutoffAt.toISOString(),
+    selection: {
+      accounts: accounts.map((item) => ({ accountId: item.id, platform: item.platform, displayHandle: item.display_handle })),
+      lifetime: "posts published in the window, each at its latest observation at or before the window end",
+      windowChange: "posts observed in the window; change from the latest observation at or before the window start",
+    },
+    lifetime,
+    windowChange,
+    audience,
+    formula: ANALYTICS_FORMULAS,
+    score: null,
+    projection: null,
+  };
 }
 
 interface FollowerRow { id: string; observed_at: Date; collected_at: Date; followers: string | null; quality: string; availability: string | null; display: string | null; trust: string; source_kind: string; source_version: string; metric_schema_version: string }

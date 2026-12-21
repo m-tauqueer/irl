@@ -1,7 +1,6 @@
 import { Controller, Get, Param, Post, Query, Req, Res } from "@nestjs/common";
-import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { audienceChange, exportScopeFacts, listPostFacts, listPostObservations, parseAnalyticsInstant, listScopeReports, liveReportTransport, loadPostAnalytics, loadPostCohort, parsePostMetric, readAnalysisReport, refusingReportTransport, requestPostReport, scopeOverview } from "@ca/identity";
+import { audienceChange, exportScopeFacts, listPostFacts, listPostObservations, parseAnalyticsInstant, listScopeReports, loadPostAnalytics, loadPostCohort, parsePostMetric, readAnalysisReport, scopeOverview } from "@ca/identity";
 import { ApiDatabase } from "./database.service.js";
 import { authenticatedUser, uuid, type ApiRequest } from "./http-contract.js";
 
@@ -121,21 +120,11 @@ export class AnalyticsController {
 
   @Post("scopes/:scopeId/reports")
   async createReport(@Param("scopeId") id: string, @Req() request: ApiRequest) {
-    const config = loadOperatorConfig();
     const pool = this.database.getPool();
-    const now = new Date();
-    return requestPostReport(pool, {
-      actorUserId: await authenticatedUser(pool, request, true),
-      scopeId: uuid(id),
-      postId: uuid(request.body?.postId),
-      asOf: instant(request.body?.asOf, now, now),
-      knowledgeCutoffAt: instant(request.body?.knowledgeCutoffAt, now, now),
-      aiEnabled: config.aiEnabled,
-      provider: config.aiProvider,
-      model: config.aiModel,
-      apiKey: config.aiApiKey,
-      transport: config.aiEnabled && config.aiApiKey ? liveReportTransport() : refusingReportTransport(),
-    });
+    await authenticatedUser(pool, request, true);
+    uuid(id);
+    // Generation needs the durable admission of P07.S02. Until then nothing is counted, queued or sent.
+    throw new ContractError("CAPABILITY_UNAVAILABLE");
   }
 
   @Get("scopes/:scopeId/reports/:reportId")

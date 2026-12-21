@@ -24,6 +24,8 @@ export interface RateFact {
   elapsedHours: number | null;
   startId: string | null;
   endId: string | null;
+  /** Acceleration only: the observation shared by its two intervals. */
+  middleId?: string;
 }
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -80,7 +82,7 @@ export function acceleration(points: CountPoint[]): RateFact {
   const secondVelocity = secondDelta / secondHours;
   if (firstDelta < 0 || secondDelta < 0) return { status: "COUNTER_DECREASE", value: null, elapsedHours: null, startId: first.id, endId: third.id };
   const midpointDelta = (firstHours + secondHours) / 2;
-  return { status: "AVAILABLE", value: roundFact((secondVelocity - firstVelocity) / midpointDelta), elapsedHours: roundFact(firstHours + secondHours), startId: first.id, endId: third.id };
+  return { status: "AVAILABLE", value: roundFact((secondVelocity - firstVelocity) / midpointDelta), elapsedHours: roundFact(firstHours + secondHours), startId: first.id, middleId: second.id, endId: third.id };
 }
 
 function pointDelta(start: CountPoint, end: CountPoint): number {

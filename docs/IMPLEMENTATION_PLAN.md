@@ -632,23 +632,26 @@ Status: partial fixture implementation; durable lifecycle and monetary/token/con
 
 ### P07.S01 — Permitted evidence and provider adapters
 
-**P07.S01.T01 — Establish per-source AI input policy and evidence bundle [IN_PROGRESS]**
+**P07.S01.T01 — Establish per-source AI input policy and evidence bundle [DONE]**
 - Dependencies: P05.S03.T03, P00.S01.T02.
 - Accept: bounded immutable scope-local facts reference exact analyses/snapshots and policy versions; explicitly gate provider-derived facts/text/replies whose external processing is not verified permitted.
 - Validate: permitted manual examples, blocked unresolved API-source policy and cross-scope/source-lineage cases; transformed data never automatically counts as exempt. Artifacts: evidence builder/policy module and reviewed AI_SPEC.
 - Result (2026-10-09): manual facts are allowed. Official and derived API facts stay pending. A fact from another scope is rejected. Evidence: `docs/evidence/p07.md`.
+- Result (2026-12-22): bundles for posts and account periods are frozen, bounded and fingerprinted. They cite the exact analysis and snapshots. Any official record, call or identity check on the account blocks the whole report. Evidence: `docs/evidence/p07.md`.
 
 **P07.S01.T02 — Implement OpenAI report adapter [DONE]**
 - Dependencies: P07.S01.T01, P04.S01.T03.
 - Accept: pinned official interface/model supports shared schema, bounded input/output/deadlines and normalized refusal/error/usage; secret stays operator-side and requests obey permission/admission.
 - Validate: adapter contract fixtures including malformed/refused/truncated output; live calls only if OpenAI is selected and authorized. The unused adapter needs no second deployment key. Artifacts: OpenAI adapter and conformance evidence.
 - Result (2026-10-09): the Responses request uses `store: false` and a shared JSON schema. The key is not part of the stored body. No OpenAI call was sent.
+- Result (2026-12-22): rechecked against current official documentation; instructions and data are now separate fields, and incomplete, refused and failed answers are told apart. Fixtures only.
 
 **P07.S01.T03 — Implement Claude report adapter and active selection [DONE]**
 - Dependencies: P07.S01.T02.
 - Accept: Claude implements the same contract; operator selects exactly one active provider/model/key; no automatic cross-provider fallback or member-level credential setting.
 - Validate: shared adapter conformance suite and missing/multiple/invalid configuration; real end-to-end calls use only the selected authorized provider at final acceptance. Artifacts: Claude adapter, configuration and provider evidence.
 - Result (2026-10-09): Claude uses the Messages API `output_config.format`. Disabled and invalid provider settings do not select an adapter. No Claude call was sent.
+- Result (2026-12-22): rechecked against current official documentation; API version `2026-10-21`, only `end_turn` is success, no array bounds in the schema, and room for thinking in the output limit. Fixtures only.
 
 ### P07.S02 — Report generation and metered execution
 
