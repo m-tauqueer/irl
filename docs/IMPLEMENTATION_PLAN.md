@@ -754,43 +754,49 @@ Status: local work finished 2026-12-22 under decision 0018: S02 and S03.T01 are 
 
 ## P09 — LinkedIn personal profiles and company pages
 
-Status: UNIMPLEMENTED. Goal: support both requested LinkedIn entity types only after separately verified analytics/discovery/policy access. Relevant requirements: FR-013–014/047; applicable common requirements remain mandatory.
+Status: BLOCKED on real LinkedIn access, 2026-12-22. Local work runs under decision 0018, with policy in [decision 0021](decisions/0021-linkedin-contract.md). No LinkedIn API call was made. See [p09](evidence/p09.md). Goal: support both requested LinkedIn entity types only after separately verified analytics/discovery/policy access. Relevant requirements: FR-013–014/047; applicable common requirements remain mandatory.
 
 ### P09.S01 — Access, approval and policy proof
 
-**P09.S01.T01 — Validate member/page capabilities and permitted processing [NOT_STARTED]**
+**P09.S01.T01 — Validate member/page capabilities and permitted processing [BLOCKED]**
 - Dependencies: P08.S03.T01, P00.S01.T02.
 - Accept: refresh current APIs/versions, personal statistics and restricted member discovery, organization statistics/discovery/page roles, app review, quotas, retention/export and external-AI policy.
 - Validate: authorized real profile and page probes separately; publishing authorization is insufficient. Artifacts: LinkedIn evidence and per-entity capability/policy matrix; blocked access remains visible.
+- Result (2026-12-22): the public documentation is reviewed (`docs/evidence/p09-linkedin-research.md`). Blocked on the owner's eligibility as a registered organization, LinkedIn's Community Management approval, and authorized profile and page probes. Evidence: `docs/evidence/p09.md`.
 
-**P09.S01.T02 — Finalize supported LinkedIn collection contracts [NOT_STARTED]**
+**P09.S01.T02 — Finalize supported LinkedIn collection contracts [BLOCKED]**
 - Dependencies: P09.S01.T01.
 - Accept: choose supported OAuth permissions/discovery strategy per entity, metric semantics and deletion/retention actions; define honest manual-only path where native discovery is unavailable.
 - Validate: review profile/page identity namespaces, admin permissions, input-policy gating and source compatibility with METRICS. Artifacts: reviewed LinkedIn adapter/data-policy design and decision record.
+- Result (2026-12-22): decision 0021 records the refusing contract and the manual path. Blocked on P09.S01.T01, LinkedIn's written answer on storing personal metrics, and owner decisions on `rw_organization_admin` and omitted Page metrics. Evidence: `docs/evidence/p09.md`.
 
 ### P09.S02 — Adapters and observations
 
-**P09.S02.T01 — Implement approved profile/page authorization and discovery [NOT_STARTED]**
+**P09.S02.T01 — Implement approved profile/page authorization and discovery [BLOCKED]**
 - Dependencies: P09.S01.T02, P03.S03.T04.
 - Accept: separate entity bindings, verified identities/page authorization and bounded cutoff/checkpoint discovery; support multiple pages per workspace without duplicate/foreign claims.
 - Validate: permission/page-role loss, token expiry, pagination and namespace collision fixtures plus gated live tests. Artifacts: LinkedIn adapters and account/discovery contract suite.
+- Result (2026-12-22): the local part is identity parsing, a page-role check, page discovery mapping and a refusing live collector. Blocked on P09.S01.T02 and on app approval, a real profile and a real page for the live tests. Evidence: `docs/evidence/p09.md`.
 
-**P09.S02.T02 — Implement LinkedIn metrics and lifecycle obligations [NOT_STARTED]**
+**P09.S02.T02 — Implement LinkedIn metrics and lifecycle obligations [BLOCKED]**
 - Dependencies: P09.S02.T01, P04.S01.T03.
 - Accept: versioned supported observations, shared quotas and provider-specific refresh/delete/retention logic; unavailable profile/page metrics remain unavailable and AI policy remains enforced.
 - Validate: missing metric, counter correction, revoked page role, retries and policy expiry fixtures; real repeated observations. Artifacts: mappers/jobs, lifecycle tests and sanitized snapshots evidence.
+- Result (2026-12-22): the local part is metric and failure mapping and a one-year expiry rule; no job or deletion exists. Blocked on P09.S02.T01, permission to store, and real repeated observations. Evidence: `docs/evidence/p09.md`.
 
 ### P09.S03 — UX and live acceptance
 
-**P09.S03.T01 — Add LinkedIn entity/capability UX [NOT_STARTED]**
+**P09.S03.T01 — Add LinkedIn entity/capability UX [BLOCKED]**
 - Dependencies: P09.S02.T02, P06.S03.T02.
 - Accept: distinguish profile vs company page, automatic/manual limitations and available denominator meanings; comparisons do not treat incompatible X/LinkedIn metrics as identical.
 - Validate: Personal profile and workspace page journeys, no-native-discovery fallback and policy-disabled AI. Artifacts: capability-aware screens/help and browser tests.
+- Result (2026-12-22): the local part is the profile/page distinction and manual-path screens. Blocked through its dependency P09.S02.T02. Evidence: `docs/evidence/p09.md`.
 
-**P09.S03.T02 — Accept both entity types and release claims [NOT_STARTED]**
+**P09.S03.T02 — Accept both entity types and release claims [BLOCKED]**
 - Dependencies: P09.S03.T01.
 - Accept: approved real profile and page pass connect/discover/observe/chart/benchmark lifecycle and privacy checks; document supported access/approval limits rather than promising every installation identical capabilities.
 - Validate: owner/provider acceptance checklist, retention/deletion evidence and AI-policy decision; unsupported entity stays blocked. Artifacts: LinkedIn release evidence and capability documentation.
+- Result (2026-12-22): no local part. Blocked on P09.S03.T01, an approved real profile and page, and owner and provider acceptance. Evidence: `docs/evidence/p09.md`.
 
 ## P10 — Instagram Creator/Business analytics
 

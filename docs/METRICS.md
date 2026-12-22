@@ -65,6 +65,12 @@ Instagram core engagements = likes + comments + shares
 
 LinkedIn/Instagram definitions activate only after their field semantics and media-type coverage are verified. If a required component is unavailable, the complete core result is unavailable. Do not substitute zero.
 
+LinkedIn notes ([decision 0021](decisions/0021-linkedin-contract.md)):
+
+- Profile and page counters are not treated as the same metric. Whether a page's `likeCount` covers all reaction types is unverified.
+- LinkedIn's own engagement totals differ from core engagement: the page rate includes clicks, and the profile total includes saves and sends. Do not import either as core engagement.
+- Whether a Page metric omitted from a response means zero is an open question. Until it is decided, the value stays missing.
+
 X quotes and bookmarks are additional useful metrics, displayed separately. A future expanded engagement definition can include them, but cannot silently change historical core engagement.
 
 Engagement rate by impressions:

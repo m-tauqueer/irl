@@ -91,6 +91,20 @@ test("an owner adds an account, a post and counts by hand; a retry stores nothin
   await context.close();
 });
 
+test("a LinkedIn account is manual, unverified and offers no connection", async () => {
+  const { page, context } = await app.as("alice");
+  await open(page, app.scope("blank", "accounts"));
+  await page.getByLabel("Platform").selectOption("linkedin");
+  await page.getByLabel("Handle").fill("https://www.linkedin.com/company/harbor-test/");
+  await page.getByRole("button", { name: "Add account", exact: true }).click();
+  const added = card(page, "linkedin.com/company/harbor-test");
+  await added.waitFor();
+  assert.match(await added.innerText(), /not a verified profile, company page, going by the address entered[\s\S]*Automatic collection is unavailable/);
+  assert.equal(await added.getByText(/^Connect/).count(), 0);
+  assert.equal(await added.getByText("Add a post by hand").count(), 1);
+  await context.close();
+});
+
 test("a CSV is checked, reviewed and added once; excluded rows need a decision", async () => {
   const { page, context } = await app.as("bo", { timezoneId: "Asia/Kolkata" });
   await open(page, app.scope("northwind", "accounts"));

@@ -81,6 +81,22 @@ Company post discovery uses `r_organization_social`; [share statistics](https://
 
 [LinkedIn AI policy](https://learn.microsoft.com/en-us/linkedin/marketing/developer-ai-policy) permits defined uses rather than arbitrary model processing. Third-party comments may be used for sentiment/topic categorization, prioritization and accessibility under the policy; creation/modification and unrelated use cases are restricted. General performance interpretation from API metrics is not clearly enumerated. Sending only derived statistics does not automatically remove the gate. Independently client-provided data has an explicit exemption from these Marketing-API-specific rules, without overriding other applicable obligations. See [AI specification](AI_SPEC.md).
 
+### P09 status (2026-12-22)
+
+Policy: [decision 0021](decisions/0021-linkedin-contract.md). Source: [documentation review](evidence/p09-linkedin-research.md). Nothing here is `AUTHENTICATED_VERIFIED`. Where this differs from the notes above, this is newer.
+
+| Capability | Personal profile | Company page |
+| --- | --- | --- |
+| Automatic discovery | Unavailable: `r_member_social` is closed | `DOCUMENTED`; no access |
+| Post metrics | `DOCUMENTED`; storage disabled without LinkedIn's express permission | `DOCUMENTED`; needs the unapproved, write-capable `rw_organization_admin` |
+| Retention | No documented class for analytics numbers | Statistics: one year at most |
+| External AI on API data | Not sent | Not sent |
+| Live collector | Refuses: `CAPABILITY_UNAVAILABLE` | Refuses: `CAPABILITY_UNAVAILABLE` |
+| Manual entry and import | Working path | Working path |
+
+- Version 202611 is the latest listed and sunsets on 2027-11-16. 202510 is past its sunset.
+- Community Management is documented as open only to registered legal organizations with a commercial use.
+
 ## Instagram
 
 [Meta's official collection](https://www.postman.com/meta/instagram/documentation/6yqw8pt/instagram-api) establishes professional Creator/Business account support and own-media retrieval. Facebook Login requires a linked Facebook Page; Instagram Login avoids that Page requirement. The selected login path is a Phase-0 decision based on current Insights coverage, not publishing convenience.

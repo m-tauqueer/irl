@@ -2,6 +2,7 @@ import { canManage, load, type ScopeDetail } from "../../../../lib/api";
 import { loadAccounts } from "../../../../lib/accounts";
 import { postName, type LifetimeMetric, type Overview, type PostPage, type WindowMetric } from "../../../../lib/analytics";
 import { METRIC_LABEL, formatAgo, formatCount, formatRate, formatSigned, formatUtc, reasonCounts, reasonText } from "../../../../lib/format";
+import { LinkedInMetricHelp } from "../../../linkedin-help";
 import { PLATFORM_LABEL } from "../../../../lib/health";
 import { loadFollowers } from "../../../../lib/followers";
 import { apiQuery, pageQuery, selectionFrom } from "../../../../lib/range";
@@ -55,6 +56,7 @@ export default async function OverviewPage({ params, searchParams }: { params: P
       </Card>)}
       {overview.data.lifetime.map((group) => { const rate = group.weightedEngagementRate; return <Card key={group.platform} title={`Posts published in the range${platformTitle(group.platform, overview.data.lifetime.length)}`} aside={<span className="muted small">{posts(group.posts)}</span>}>
         <LifetimeStats metrics={group.metrics} />
+        {group.platform === "linkedin" && <LinkedInMetricHelp />}
         <p>Engagement rate: {rate.percent === null ? <span className="muted">unavailable, {reasonText(rate.reason)}</span> : <><strong className="num">{formatRate(rate.percent)}%</strong> <span className="muted">({formatCount(rate.numerator!)} core engagements ÷ {formatCount(rate.denominatorValue!)} impressions, {posts(rate.postsIncluded)}{rate.postsExcluded ? `, ${rate.postsExcluded} left out` : ""})</span></>}</p>
         <p className="muted small">Lifetime totals as stored at the end of the range, each post once. They are not activity received during the range.</p>
         {(rate.postsExcluded > 0 || group.metrics.some((item) => item.postsMissing > 0)) && <details className="more"><summary>Missing values and why</summary><dl className="facts">{group.metrics.filter((item) => item.postsMissing > 0).map((item) => <div key={item.metric}><dt>{METRIC_LABEL[item.metric]}</dt><dd>{reasonCounts(item.missingReasons)}</dd></div>)}{rate.postsExcluded > 0 && <div><dt>Engagement rate</dt><dd>{reasonCounts(rate.excluded)}</dd></div>}</dl></details>}

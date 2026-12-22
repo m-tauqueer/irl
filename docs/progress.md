@@ -72,6 +72,7 @@ The table below preserves historical implementation evidence. Where it previousl
 | P08.S02.T01–T02 | DONE | 2026-12-22: encrypted backup and rehearsed restore with a hold on outside calls; whole-scope erasure with content-free tombstones that a restore reapplies; full export; retention sweep (decision 0020). Invented data only. Evidence: `docs/evidence/p08.md`. |
 | P08.S03.T01 | DONE | 2026-12-22: installation guide followed in a clean copy with invented secrets, including upgrade, key change and restore. Owner check: real Google sign-in and TLS. Evidence: `docs/evidence/p08.md`. |
 | P08.S03.T02 | BLOCKED | 2026-12-22: review refreshed, still a no-go. Waits on the owner's license choice and approval, and on real X. Evidence: `docs/DISTRIBUTION.md`. |
+| P09.S01–S03 | BLOCKED | 2026-12-22: documentation reviewed and the contract recorded (decision 0021): manual entry and import are the path, automatic LinkedIn collection is refused. Waits on LinkedIn app approval, storage permission, real profile and page probes, and owner decisions. Evidence: `docs/evidence/p09.md`. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
 | P01.S03.T04 | DONE | 2026-12-21. Next.js 16.4.6, NestJS 12.7.3, Prisma 7.10.1 and same-major overrides. `pnpm audit` clean; 102/102 tests. Evidence: `docs/evidence/p01-s03-t04.md`. |
 

@@ -6,6 +6,7 @@ import { mapLimited } from "../../../../lib/limit";
 import { apiQuery, pageQuery, selectionFrom } from "../../../../lib/range";
 import { Filters } from "../../../filters";
 import { Value, compareWords } from "../../../reading";
+import { LinkedInMetricHelp } from "../../../linkedin-help";
 import { Card, Empty, Notice, PageHead, Time } from "../../../ui";
 import { Unavailable } from "../../../unavailable";
 
@@ -43,6 +44,7 @@ export default async function PostsPage({ params, searchParams }: { params: Prom
               <td role="cell" data-label="Observed">{post.latestObservation ? <>{formatAgo(post.latestObservation.observedAt, now)}<span className="reason">{SOURCE_LABEL[post.latestObservation.source.sourceKind]}</span></> : "Never"}</td>
             </tr>;
           })}</tbody></table>
+        {posts.data.items.some((post) => post.platform === "linkedin") && <LinkedInMetricHelp />}
         <div className="row">{cursor && <a className="btn" href={`?${pageQuery(selection)}`}>Back to newest</a>}{posts.data.nextCursor && <a className="btn" href={`?${pageQuery(selection, { cursor: posts.data.nextCursor }, true)}`}>Older posts</a>}</div>
       </Card>}
     {posts.ok && !cursor && posts.data.undated.total > 0 && <Card title="Posts without a publication time"><p className="muted">These belong to no range and are left out of comparisons and totals by age.</p>
