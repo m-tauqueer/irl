@@ -45,7 +45,7 @@ export function parseXContent(table: string[][], columns: Map<string, number>): 
     const cell = (name: string) => cells[columns.get(name)!]!.trim();
     const id = cell("post id"), link = cell(linkColumn);
     // X lists some posts without a number, linked to /status/undefined. There is nothing to attach a reading to.
-    if (id === "" || /\/status\/undefined$/.test(link)) { skip("NOT_A_POST"); continue; }
+    if (id === "" || link.endsWith("/status/undefined")) { skip("NOT_A_POST"); continue; }
     const address = /^https:\/\/(?:www\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/status\/(\d{1,20})\/?$/.exec(link);
     // A spreadsheet keeps 15 digits of a number. The rest of the post number is gone, so the file is refused.
     if (/^\d(?:[.,]\d+)?e\+?\d+$/i.test(id) || (address && address[2] !== id && /^\d{15}0+$/.test(id))) throw new ExportFileError("X_IDS_ROUNDED", id);

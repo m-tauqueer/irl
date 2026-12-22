@@ -18,7 +18,7 @@ export function parseExportFile(bytes: Uint8Array): ParsedExport {
   const table = readCsv(decodeCsv(bytes));
   const header = table[0];
   if (!header) throw new ExportFileError("EMPTY");
-  if (/^Aggregated engagement metrics for your organic/.test(header[0]!)) throw new ExportFileError("LINKEDIN_PAGE_FILE");
+  if (header[0]!.startsWith("Aggregated engagement metrics for your organic")) throw new ExportFileError("LINKEDIN_PAGE_FILE");
   const columns = columnsOf(header);
   const has = (...names: string[]) => names.every((name) => columns.has(name));
   if (has("observed_at")) throw new ExportFileError("OWN_CSV");
