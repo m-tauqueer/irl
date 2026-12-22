@@ -1,9 +1,10 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readdirSync } from "node:fs";
 import test from "node:test";
 import pg from "pg";
-import { claimReservation, createOperationId, databaseReady, insertAuditEvent, listAuditEvents, withTransaction } from "../dist/index.js";
+import { REQUIRED_MIGRATIONS, claimReservation, createOperationId, databaseReady, dependencyReport, insertAuditEvent, listAuditEvents, withTransaction } from "../dist/index.js";
 
 const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://irl:irl_local_test@127.0.0.1:5433/postgres";
 const databaseName = "irl_tx";
@@ -34,7 +35,9 @@ function migrate(name) {
 
 test("readiness requires every migration used by the current API", async () => {
   await recreate("irl_not_ready");
-  assert.equal(await databaseReady(databaseUrl("irl_not_ready")), false);
+  assert.deepEqual(await dependencyReport(databaseUrl("irl_not_ready")), { database: true, migration: false, queue: false });
+  const directory = readdirSync(new URL("../prisma/migrations", import.meta.url)).filter((name) => /^\d{14}_/.test(name)).sort();
+  assert.deepEqual([...REQUIRED_MIGRATIONS], directory);
   migrate("irl_not_ready");
   assert.equal(await databaseReady(databaseUrl("irl_not_ready")), true);
   const client = new pg.Client({ connectionString: databaseUrl("irl_not_ready") });

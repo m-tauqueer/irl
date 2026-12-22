@@ -1,8 +1,9 @@
 import { hostname } from "node:os";
-import pg from "pg";
 import { loadOperatorConfig } from "@ca/config";
 import { PRODUCT_NAME } from "@ca/contracts";
+import { openPool } from "@ca/database";
 import { productionCollectorRegistry, productionReportRuntime } from "@ca/domain";
+import { connectionLossLogger } from "@ca/observability";
 import { REPORT_SHUTDOWN_MS, collectionHandlers, reportFailures, reportHandlers, startCollectionScheduler, startCommandWorker, startQueueSender, startReportSweeper } from "@ca/queue";
 
 const config = loadOperatorConfig();
@@ -13,14 +14,14 @@ const registry = productionCollectorRegistry();
 // ends as "AI off" and nothing is sent. This factory takes no transport, so no fixture is reachable.
 const reports = productionReportRuntime(config);
 const workerId = `worker:${hostname().slice(0, 64)}:${process.pid}`;
-const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 6 });
+const pool = openPool({ connectionString: config.databaseUrl, max: 6 }, connectionLossLogger("worker"));
 const collection = { pool, registry, paidCollectionEnabled: config.paidCollectionEnabled, workerId };
 const worker = await startCommandWorker(config.databaseUrl, {
   allowedHostedDomains: config.googleAllowedHostedDomains,
   handlers: { ...collectionHandlers(collection), ...reportHandlers({ pool, runtime: reports, allowedHostedDomains: config.googleAllowedHostedDomains }) },
   failures: reportFailures({ pool }),
 });
-const sender = await startQueueSender(config.databaseUrl);
+const sender = await startQueueSender(config.databaseUrl, "worker");
 const scheduler = startCollectionScheduler({ ...collection, boss: sender.boss, intervalMs: 60_000 });
 const sweeper = startReportSweeper({ pool, intervalMs: 60_000 });
 

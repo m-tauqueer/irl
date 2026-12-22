@@ -13,6 +13,7 @@ export async function dependencyReport(databaseUrl: string): Promise<DependencyR
     max: 1,
     connectionTimeoutMillis: 1000,
   });
+  pool.on("error", () => undefined);
   try {
     await pool.query("SELECT 1");
     const migration = await pool.query(
@@ -26,7 +27,9 @@ export async function dependencyReport(databaseUrl: string): Promise<DependencyR
       migration: (migration.rowCount ?? 0) === REQUIRED_MIGRATIONS.length,
       queue: (queue.rowCount ?? 0) === 1,
     };
-  } catch {
+  } catch (error) {
+    // The server answered but was never migrated: the migration table does not exist.
+    if ((error as { code?: string }).code === "42P01") return { database: true, migration: false, queue: false };
     return { database: false, migration: false, queue: false };
   } finally {
     await pool.end();

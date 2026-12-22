@@ -20,17 +20,33 @@ export function createOperationId(): string {
 }
 
 export function classifyOperationalError(error: unknown): ErrorClass {
-  const message = error instanceof Error ? error.message : String(error);
+  const text = typeof error === "object" && error !== null ? (error as { message?: unknown }).message : error;
+  const message = String(text);
   if (/timeout|timed out|etimedout/i.test(message)) {
     return "TIMEOUT";
   }
   if (/econnrefused|startup|cannot find module|config/i.test(message)) {
     return "STARTUP";
   }
-  if (/econnreset|503|429|temporary/i.test(message)) {
+  if (/econnreset|503|429|temporary|connection terminated|terminating connection|connection error/i.test(message)) {
     return "TRANSIENT";
   }
   return "PERMANENT";
+}
+
+const lastReport = new Map<string, number>();
+/**
+ * Reports background database failures, at most one line per kind every ten seconds in a process: an outage closes
+ * many connections at once. A failure that is not a lost connection keeps its own name.
+ */
+export function connectionLossLogger(service: LogEvent["service"]): (error: unknown) => void {
+  return (error) => {
+    const errorClass = classifyOperationalError(error);
+    const outcome = errorClass === "PERMANENT" ? "database_error" : "connection_lost";
+    if (Date.now() - (lastReport.get(outcome) ?? Number.NEGATIVE_INFINITY) < 10_000) return;
+    lastReport.set(outcome, Date.now());
+    writeLog({ service, operationId: "database", outcome, errorClass, message: error instanceof Error ? error.name : "Error" });
+  };
 }
 
 export function formatLog(event: LogEvent): string {

@@ -33,6 +33,7 @@ import {
   type LoadedTarget,
 } from "@ca/identity";
 import { PermanentJobError, TransientJobError, type JobCommand, type JobKind } from "./command.js";
+import { record } from "./record.js";
 import type { JobContext, JobHandler } from "./worker.js";
 
 export interface CollectionOptions {
@@ -328,15 +329,15 @@ async function callProvider(
     if (error instanceof ProviderCallError) {
       const failure = classifyProviderFailure({ status: error.status, retryAfterSeconds: error.retryAfterSeconds });
       // A provider error answer is a known outcome; a 5xx may have been processed, so it stays reserved.
-      await reconcileReservation(options.pool, {
+      await record(() => reconcileReservation(options.pool, {
         reservationId,
         outcome: failure.kind === "TRANSIENT" ? "UNCERTAIN" : "FAILED",
         evidenceSource: failure.kind === "TRANSIENT" ? "ESTIMATE" : "PROVIDER",
         detail: failure.kind,
         now: clock(),
-      }).catch(ignoreConflict);
+      })).catch(ignoreConflict);
       const holdMs = failure.kind === "THROTTLE" ? (failure.retryAfterMs ?? 15 * 60 * 1000) : 0;
-      await fail(failure.kind, { holdUntil: holdMs > 0 ? new Date(clock().getTime() + holdMs) : null, reauthorize: failure.connectionStatus === "REAUTH_REQUIRED" });
+      await record(() => fail(failure.kind, { holdUntil: holdMs > 0 ? new Date(clock().getTime() + holdMs) : null, reauthorize: failure.connectionStatus === "REAUTH_REQUIRED" }));
       if (failure.kind === "TRANSIENT") throw new TransientJobError();
       throw new PermanentJobError();
     }
@@ -349,8 +350,8 @@ async function callProvider(
     }
     // Timeout, abort, a malformed response or a transport failure after dispatch: the outcome is unknown
     // and stays reserved.
-    await reconcileReservation(options.pool, { reservationId, outcome: "FAILED", evidenceSource: "ESTIMATE", detail: "TIMEOUT", now: clock() }).catch(ignoreConflict);
-    await fail("TIMEOUT");
+    await record(() => reconcileReservation(options.pool, { reservationId, outcome: "FAILED", evidenceSource: "ESTIMATE", detail: "TIMEOUT", now: clock() })).catch(ignoreConflict);
+    await record(() => fail("TIMEOUT"));
     throw new TransientJobError();
   } finally {
     clearTimeout(timer);
@@ -365,14 +366,15 @@ async function callProvider(
   });
   try {
     // Capture before settling or persisting: a later database failure must not repeat the provider call.
-    await captureCollectionResponse(options.pool, { scopeId: target.scopeId, runId: input.runId, captured });
+    await record(() => captureCollectionResponse(options.pool, { scopeId: target.scopeId, runId: input.runId, captured }));
   } catch (error) {
     // The run was finished elsewhere (a later delivery took over). The call itself succeeded, so its usage
     // is confirmed; this response is discarded rather than written twice.
     await settle().catch(ignoreConflict);
     throw error;
   }
-  await settle();
+  // A replay after a lost acknowledgement finds it settled already.
+  await record(settle).catch(ignoreConflict);
   return captured;
 }
 

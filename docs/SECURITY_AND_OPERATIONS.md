@@ -115,6 +115,37 @@ Terminate/restart a worker in verification and demonstrate that durable jobs res
 
 For throttling/outage, use bounded backoff and provider reset headers, maintain visible last-success/failure/freshness state and allow manual observations where applicable. Balance exhaustion pauses automated X calls. Credential revocation requests reconnection by authorized users; do not silently scrape as recovery.
 
+### Operator diagnosis
+
+Implemented 2026-12-22. The states below are produced by `apps/api/test/restart.test.ts` and `packages/queue/test/`. Start with `GET /api/v1/ready`: it answers 200, or 503 with `database`, `migration` and `queue` each true or false.
+
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| `/ready` says `database: false`; pages say the service is unavailable | PostgreSQL cannot be reached. The API and worker keep running and reconnect by themselves. | Start PostgreSQL. No restart of irl is needed. |
+| `/ready` says `migration: false` | The database is older than this version. | Run the `migrate` service, then check again. |
+| A log line with `"outcome":"connection_lost"` | A connection dropped. At most one line per ten seconds and process. `database_error` instead means a background query was refused: read the PostgreSQL log. | Nothing if it stops. |
+| "Collection overdue", or jobs stay waiting | No worker is running, or it was killed during a job. A killed worker's job is given out again after its expiry (5 minutes) and the next check (1 minute). | Check that the worker is up. Use the waiting-work query. |
+| "On hold" | The provider asked for a pause (HTTP 429). | Wait. Nothing is sent before the time shown. |
+| "Reconnect required" | The provider refused the grant. | History stays. Connecting a verified account again is not available yet; it waits for the real X check. |
+| "Paused by the usage allowance" | The allowance is used up, expired, not recorded, or a limit is 0. | Record a new allowance only if you hold one. Nothing is bought. |
+| A report failed with "AI off" or "limit reached" | A switch or a ceiling stopped it before a call. | See the operator AI runbook. |
+| `UNCERTAIN` usage | A call was sent and its answer was lost. It stays counted in full. | Compare with the provider's usage page. |
+
+~~~sql
+-- runbook:waiting-work
+SELECT kind, state, count(*) AS jobs, min(created_at) AS oldest FROM application_jobs WHERE state IN ('PENDING', 'RUNNING') GROUP BY kind, state ORDER BY oldest;
+~~~
+
+~~~sql
+-- runbook:recent-failures
+SELECT purpose, failure_reason, count(*) AS runs, max(finished_at) AS latest FROM collection_runs
+WHERE state = 'FAILED' AND finished_at > now() - interval '1 day' GROUP BY purpose, failure_reason ORDER BY latest DESC;
+~~~
+
+After the start messages, logs are one JSON object per line: service, operation id and outcome, with an error class for a failure. They never hold a token, a key, a request body or post text. Give the `x-operation-id` response header of a failed request to find its line.
+
+**Measured limits** (`apps/api/scripts/measure-load.mjs`, one laptop, short runs): see `docs/evidence/p08.md`. One API process answers readers through 8 database connections, so more readers wait longer rather than fail. One worker takes about two collection jobs a second; a job is one provider call for one account.
+
 ### Operator AI runbook
 
 Implemented 2026-12-22. The SQL below runs in `packages/queue/test/ai-runbook.test.ts`. No live call has been made with it.

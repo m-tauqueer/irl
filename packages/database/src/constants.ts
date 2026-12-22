@@ -1,5 +1,6 @@
 export const BASELINE_MIGRATION = "20261007113000_baseline" as const;
 
+/** Every migration this version needs; a test compares the list with the migrations directory. */
 export const REQUIRED_MIGRATIONS = [
   BASELINE_MIGRATION,
   "20261007143000_login_attempts",
@@ -9,4 +10,9 @@ export const REQUIRED_MIGRATIONS = [
   "20261221100000_account_identity_evidence",
   "20261221110000_credential_envelope",
   "20261221120000_official_observation_keys",
+  "20261221130000_provider_admission",
+  "20261221140000_collection_schedule",
+  "20261221150000_import_batches",
+  "20261221160000_analytics_indexes",
+  "20261222100000_report_requests",
 ] as const;

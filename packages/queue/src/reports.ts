@@ -6,6 +6,7 @@ import { REPORT_DEADLINE_MS, decodeProviderResult, dispatchReport, type AiProvid
 import { abandonReportRequest, acceptReportRequest, beginReportAttempt, finishReportAttempt, lockReports, recoverReportAttempts, type ReportTicket } from "@ca/identity";
 import { REPORT_QUEUE, PermanentJobError, TransientJobError, type JobCommand, type JobKind } from "./command.js";
 import { deterministicOperationId } from "./refresh.js";
+import { record } from "./record.js";
 import { enqueueWithin, type JobHandler } from "./worker.js";
 
 /** Longer than a call and its recording, so a live call is never delivered to a second worker. */
@@ -62,17 +63,6 @@ export interface ReportWorkerOptions {
   runtime: ReportRuntime;
   allowedHostedDomains?: string[];
   clock?: () => Date;
-}
-
-/** Records a paid answer even when the database fails for a moment. The answer exists only in this process. */
-async function record<T>(work: () => Promise<T>): Promise<T> {
-  for (let attempt = 1; ; attempt += 1) {
-    try { return await work(); }
-    catch (error) {
-      if (error instanceof ContractError || attempt >= 6) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
-    }
-  }
 }
 
 export function reportHandlers(options: ReportWorkerOptions): Partial<Record<JobKind, JobHandler>> {

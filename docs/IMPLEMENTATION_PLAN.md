@@ -712,11 +712,12 @@ Status: operations fixtures recorded 2026-10-09. The real X milestone stays bloc
 - Artifacts: `docs/evidence/internal-x-release.md`, outstanding gate list and release decision.
 - Result (2026-10-09): blocked. No X request was sent. Evidence: `docs/evidence/internal-x-release.md`.
 
-**P08.S01.T02 — Exercise real operational failure and restart behavior [IN_PROGRESS]**
+**P08.S01.T02 — Exercise real operational failure and restart behavior [BLOCKED]**
 - Dependencies: P08.S01.T01, P01.S03.T03.
 - Accept: worker/database/API restart, throttle, revoked grant, unavailable AI and exhausted credit cause truthful states without loss, duplicate results, budget bypass or leaked secrets.
 - Validate: controlled failures using safe fixtures where real fault injection is inappropriate; bounded load measurement and operator diagnosis. Artifacts: failure/scale evidence and documented limits.
 - Result (2026-10-09): a disabled AI request reserves nothing, and a thrown provider call keeps the reservation uncertain. No live throttle was injected. Evidence: `docs/evidence/p08.md`.
+- Result (2026-12-22): the local part is finished. Real API and worker processes were killed and cut off from the database; throttle, refused grant, unavailable AI and used-up credit were injected through a fixture provider; load was measured and the operator guide written. Two crash defects and one lost-answer defect were fixed. Blocked only through P08.S01.T01: no real provider has been throttled, refused or exhausted. Evidence: `docs/evidence/p08.md`.
 
 ### P08.S02 — Backup, restore and privacy lifecycle
 

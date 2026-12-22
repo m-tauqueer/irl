@@ -14,6 +14,7 @@
     "@ca/observability": "workspace:*",
     "@ca/queue": "workspace:*",
     "@ca/contracts": "workspace:*",
+    "@ca/database": "workspace:*",
     "@ca/domain": "workspace:*",
     "@ca/identity": "workspace:*",
     "pg": "8.16.3"

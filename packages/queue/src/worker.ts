@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
-import pg from "pg";
-import { PgBoss, type JobWithMetadata } from "pg-boss";
+import type pg from "pg";
+import { PgBoss, type ConstructorOptions, type JobWithMetadata } from "pg-boss";
 import { ContractError, SchemaError } from "@ca/contracts";
-import { withTransaction } from "@ca/database";
+import { openPool, withTransaction } from "@ca/database";
 import { authorize } from "@ca/identity";
-import { classifyOperationalError, writeLog } from "@ca/observability";
+import { classifyOperationalError, connectionLossLogger, writeLog } from "@ca/observability";
 import { COMMAND_QUEUE, REPORT_QUEUE, queueOf, PermanentJobError, parseJobCommand, type JobCommand, type JobKind } from "./command.js";
 
 const RETRY_LIMIT = 3;
@@ -30,6 +30,13 @@ export interface EnqueueOptions {
   startAfter?: Date;
   /** Spacing of retries; the default suits short provider calls. */
   retry?: { limit: number; delaySeconds: number; maxDelaySeconds: number };
+}
+
+/** pg-boss reports lost connections and failed background queries as `error`, which would end the process unheard. */
+function openBoss(options: ConstructorOptions, service: "api" | "worker"): PgBoss {
+  const boss = new PgBoss(options);
+  boss.on("error", connectionLossLogger(service));
+  return boss;
 }
 
 async function createQueues(boss: PgBoss): Promise<void> {
@@ -66,8 +73,8 @@ export async function enqueueWithin(boss: PgBoss, client: pg.PoolClient, command
 
 export async function enqueueCommand(databaseUrl: string, command: JobCommand, options?: EnqueueOptions): Promise<void> {
   const parsed = parseJobCommand(command);
-  const pool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
-  const boss = new PgBoss({ connectionString: databaseUrl, schema: "pgboss" });
+  const pool = openPool({ connectionString: databaseUrl, max: 2 }, connectionLossLogger("api"));
+  const boss = openBoss({ connectionString: databaseUrl, schema: "pgboss" }, "api");
   try {
     await boss.start();
     await createQueues(boss);
@@ -90,9 +97,9 @@ export interface QueueSender {
 }
 
 /** A long-lived queue producer for the API and scheduler. */
-export async function startQueueSender(databaseUrl: string): Promise<QueueSender> {
+export async function startQueueSender(databaseUrl: string, service: "api" | "worker" = "api"): Promise<QueueSender> {
   // A producer only: queue maintenance and schedules belong to the worker process.
-  const boss = new PgBoss({ connectionString: databaseUrl, schema: "pgboss", supervise: false, schedule: false });
+  const boss = openBoss({ connectionString: databaseUrl, schema: "pgboss", supervise: false, schedule: false }, service);
   await boss.start();
   await createQueues(boss);
   return { boss, stop: () => boss.stop({ graceful: true, timeout: 5000 }) };
@@ -100,10 +107,13 @@ export async function startQueueSender(databaseUrl: string): Promise<QueueSender
 
 export async function startCommandWorker(
   databaseUrl: string,
-  options?: { beforeApply?: (command: JobCommand) => Promise<void>; allowedHostedDomains?: string[]; handlers?: Partial<Record<JobKind, JobHandler>>; failures?: Partial<Record<JobKind, (command: JobCommand, error: unknown) => Promise<void>>> },
+  options?: { beforeApply?: (command: JobCommand) => Promise<void>; allowedHostedDomains?: string[]; handlers?: Partial<Record<JobKind, JobHandler>>; failures?: Partial<Record<JobKind, (command: JobCommand, error: unknown) => Promise<void>>>;
+    /** How often expired jobs of dead workers are looked for; pg-boss checks every 60 seconds by default. */
+    checkExpiredEverySeconds?: number },
 ): Promise<QueueRuntime> {
-  const pool = new pg.Pool({ connectionString: databaseUrl, max: 4 });
-  const boss = new PgBoss({ connectionString: databaseUrl, schema: "pgboss" });
+  const pool = openPool({ connectionString: databaseUrl, max: 4 }, connectionLossLogger("worker"));
+  const every = options?.checkExpiredEverySeconds;
+  const boss = openBoss({ connectionString: databaseUrl, schema: "pgboss", ...(every ? { superviseIntervalSeconds: every, monitorIntervalSeconds: every } : {}) }, "worker");
   await boss.start();
   await createQueues(boss);
   const workOptions = { batchSize: 1, pollingIntervalSeconds: 0.5, perJobResults: true, includeMetadata: true } as const;

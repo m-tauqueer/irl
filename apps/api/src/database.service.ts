@@ -1,6 +1,8 @@
 import { Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
-import pg from "pg";
+import type pg from "pg";
+import { openPool } from "@ca/database";
+import { connectionLossLogger } from "@ca/observability";
 import { startQueueSender, type QueueSender } from "@ca/queue";
 
 const INSTALLATION_ID = "00000000-0000-4000-8000-000000000001";
@@ -18,7 +20,7 @@ export class ApiDatabase implements OnModuleInit, OnModuleDestroy {
     return this.sender;
   }
   getPool(): pg.Pool {
-    this.pool ??= new pg.Pool({ connectionString: loadOperatorConfig().databaseUrl, max: 8, connectionTimeoutMillis: 2000 });
+    this.pool ??= openPool({ connectionString: loadOperatorConfig().databaseUrl, max: 8, connectionTimeoutMillis: 2000 }, connectionLossLogger("api"));
     return this.pool;
   }
   async onModuleInit(): Promise<void> {

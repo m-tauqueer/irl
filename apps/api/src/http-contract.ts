@@ -1,7 +1,9 @@
 import { ArgumentsHost, Catch, HttpException, type ExceptionFilter } from "@nestjs/common";
 import { apiErrorBody, ContractError, parseScopeId, SchemaError } from "@ca/contracts";
+import { isDatabaseUnavailable } from "@ca/database";
 import { assertSameOrigin, NotFoundError, readSession, SESSION_COOKIE } from "@ca/identity";
 import { loadOperatorConfig } from "@ca/config";
+import { classifyOperationalError, type ErrorClass } from "@ca/observability";
 import type pg from "pg";
 
 export interface ApiRequest { headers: { cookie?: string }; header(name: string): string | undefined; body?: Record<string, unknown> }
@@ -49,7 +51,8 @@ export const CONTRACT_STATUS = {
 @Catch()
 export class HttpContractFilter implements ExceptionFilter {
   catch(error: unknown, host: ArgumentsHost): void {
-    const response = host.switchToHttp().getResponse<{ status(code: number): { json(body: unknown): void } }>();
+    const response = host.switchToHttp().getResponse<{ status(code: number): { json(body: unknown): void }; locals?: { errorClass?: ErrorClass } }>();
+    if (response.locals && !(error instanceof ContractError || error instanceof SchemaError || error instanceof NotFoundError || error instanceof HttpException)) response.locals.errorClass = classifyOperationalError(error);
     if (error instanceof ContractError) {
       response.status(CONTRACT_STATUS[error.code as keyof typeof CONTRACT_STATUS] ?? 400).json(apiErrorBody(error.code));
     } else if (error instanceof SchemaError) {
@@ -58,7 +61,15 @@ export class HttpContractFilter implements ExceptionFilter {
       response.status(404).json(apiErrorBody("NOT_FOUND"));
     } else if (error instanceof HttpException) {
       const status = error.getStatus();
+      if (status === 503) {
+        // Readiness says which part is missing: true or false per part, nothing else.
+        const parts = error.getResponse();
+        response.status(503).json({ ...apiErrorBody("SERVICE_UNAVAILABLE"), ...(typeof parts === "object" ? parts : {}) });
+        return;
+      }
       response.status(status).json(apiErrorBody(status === 401 ? "UNAUTHENTICATED" : status === 403 ? "FORBIDDEN_SCOPE" : status === 404 ? "NOT_FOUND" : "VALIDATION_ERROR"));
+    } else if (isDatabaseUnavailable(error)) {
+      response.status(503).json(apiErrorBody("SERVICE_UNAVAILABLE"));
     } else {
       // Never expose SQL, token exchange responses or configuration values.
       response.status(500).json(apiErrorBody("INTERNAL_ERROR"));

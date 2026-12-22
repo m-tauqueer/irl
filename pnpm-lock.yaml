@@ -112,6 +112,9 @@ importers:
       '@ca/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@ca/database':
+        specifier: workspace:*
+        version: link:../../packages/database
       '@ca/domain':
         specifier: workspace:*
         version: link:../../packages/domain

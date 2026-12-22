@@ -1,5 +1,6 @@
 export {
   classifyOperationalError,
+  connectionLossLogger,
   createOperationId,
   formatLog,
   writeLog,
