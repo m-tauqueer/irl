@@ -1,6 +1,6 @@
 import { Controller, Get, Inject, Param, Post, Req } from "@nestjs/common";
 import { ContractError } from "@ca/contracts";
-import { addFollowerReading, addPostReading, correctFollowerReading, correctPostReading, createManualPost, editManualPost, listQuickUpdate, removeManualPost, renameAccountDisplay, saveQuickUpdate, withdrawFollowerReading, withdrawPostReading, type PostChanges } from "@ca/identity";
+import { addFollowerReading, addPostReading, correctFollowerReading, correctPostReading, createManualPost, editManualPost, listQuickUpdate, readPostEntry, removeManualPost, renameAccountDisplay, saveQuickUpdate, withdrawFollowerReading, withdrawPostReading, type PostChanges } from "@ca/identity";
 import { POST_NAME_MAX, POST_TEXT_MAX, readCounts, type MetricDraft } from "@ca/domain";
 import { ApiDatabase } from "./database.service.js";
 import { authenticatedUser, optionalText, textField, uuid, type ApiRequest } from "./http-contract.js";
@@ -47,6 +47,12 @@ export class EntryController {
       reading: metrics.length > 0 ? { metrics, observedAt: optionalText(body?.observedAt, 40) ?? new Date().toISOString(), observationKey: optionalText(body?.observationKey, 120) ?? "first" } : null,
     });
     return { postId, snapshotId, scopeId: who.scopeId };
+  }
+
+  @Get("scopes/:scopeId/posts/:postId/entry")
+  async postEntry(@Param("scopeId") id: string, @Param("postId") postId: string, @Req() request: ApiRequest) {
+    const pool = this.database.getPool();
+    return readPostEntry(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), postId: uuid(postId) });
   }
 
   @Post("scopes/:scopeId/posts/:postId/edit")

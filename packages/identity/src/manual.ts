@@ -70,6 +70,21 @@ async function handMadePost(client: pg.PoolClient, input: { actorUserId: string;
   return { ...post, eligibleSince };
 }
 
+export interface PostEntryView { postId: string; accountId: string; name: string | null; url: string | null; text: string | null; publishedAt: string | null; /** It can be edited and removed here. */ byHand: boolean; trackingSince: string }
+
+/** What a person typed about a post, for its page and its edit form. */
+export async function readPostEntry(pool: pg.Pool, input: { actorUserId: string; scopeId: string; postId: string }): Promise<PostEntryView> {
+  return withTransaction(pool, async (client) => {
+    await authorize(client, input.actorUserId, input.scopeId, "read");
+    const found = await client.query<{ account_id: string; name: string | null; url: string | null; text: string | null; published_at: Date | null; by_hand: boolean; since: Date }>(
+      `SELECT posts.account_id, manual_dedup_key AS name, canonical_url AS url, content_metadata ->> 'text' AS text, published_at, metadata_source IN ('MANUAL', 'IMPORT') AND external_post_id IS NULL AS by_hand, eligible_posts_since AS since
+       FROM posts JOIN scope_accounts ON scope_accounts.id = posts.account_id AND scope_accounts.scope_id = posts.scope_id WHERE posts.id = $1 AND posts.scope_id = $2 AND deletion_state = 'ACTIVE'`, [input.postId, input.scopeId]);
+    const row = found.rows[0];
+    if (!row) throw new ContractError("NOT_FOUND");
+    return { postId: input.postId, accountId: row.account_id, name: row.name, url: row.url, text: row.text, publishedAt: row.published_at?.toISOString() ?? null, byHand: row.by_hand, trackingSince: row.since.toISOString() };
+  });
+}
+
 export interface PostChanges { name?: string; /** Null clears it. */ url?: string | null; text?: string | null; publishedAt?: string | null }
 
 /** Changes what is given and leaves the rest. A publication time never moves past a reading that counts. */

@@ -370,7 +370,7 @@ test("a full post on every platform still gets a report: only its own counts bec
     assert.ok(result.ok, `${platform}: ${result.ok ? "" : result.reason}`);
     const { facts: found } = result.bundle;
     for (const name of names) assert.deepEqual(found.filter((fact) => fact.metric === name).map((fact) => [fact.kind, fact.status]), [["COUNT", "AVAILABLE"], ["SPEED", "AVAILABLE"], ["SPEED_CHANGE", "AVAILABLE"], ["COUNT_COMPARISON", "AVAILABLE"], ["SPEED_COMPARISON", "AVAILABLE"]], `${platform} ${name}`);
-    assert.ok(found.every((fact) => /^core_engagements/.test(fact.metric) || (names as string[]).includes(fact.metric)), platform);
+    assert.ok(found.every((fact) => fact.metric.startsWith("core_engagements") || (names as string[]).includes(fact.metric)), platform);
     assert.ok(found.length <= EVIDENCE_LIMITS.facts, `${platform}: ${found.length} facts`);
     const bytes = Buffer.byteLength(JSON.stringify(modelInput(result.bundle)));
     assert.ok(bytes <= EVIDENCE_LIMITS.inputBytes, `${platform}: ${bytes} bytes`);
