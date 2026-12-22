@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateReport, type FactDraft } from "../src/index.js";
+import { REPORT_LIMITS, reportPrompt, reportSchema, validateReport, type FactDraft } from "../src/index.js";
 import { AT, FACTS, GOOD, SNAP, bundle } from "./report-fixture.js";
 
 /** The shared facts plus E7: reposts below typical, E8: impressions falling, E9: reposts speed falling. */
@@ -60,3 +60,54 @@ test("a direction, judgment or metric without a matching fact is refused", () =>
   ["summary", "The post performed poorly.", ["E1"]], ["limitation", "Replies were poor and nobody knows the reason."],
   ["suggestion", "Reposts are far above usual, so post this format every day.", ["E1"]],
 ]));
+
+// Sentences gpt-6-luna wrote on invented data on 2026-12-22 (docs/evidence/p07.md). Claims v1 refused all of the first list.
+const liveFacts = bundle({ facts: [...FACTS, ...extra,
+  { kind: "COUNT_COMPARISON", metric: "reposts", status: "AVAILABLE", values: { multiple: 1 }, direction: "FLAT", observedAt: AT, snapshotIds: [SNAP(2)] },
+  { kind: "PERIOD_TOTAL", metric: "likes", status: "AVAILABLE", values: { total: "9" }, direction: null, observedAt: AT, snapshotIds: [SNAP(2)] },
+  { kind: "PERIOD_CHANGE", metric: "likes", status: "AVAILABLE", values: { netChange: "5" }, direction: "UP", observedAt: AT, snapshotIds: [SNAP(2)] },
+] });
+const live = (section: Section, text: string, evidenceIds: string[]) => {
+  const report = section === "summary" ? { ...GOOD, summary: { text, evidenceIds } } : section === "suggestion" ? { ...GOOD, suggestions: [{ text, evidenceIds }] } : { ...GOOD, limitations: [text] };
+  const result = validateReport(report, liveFacts);
+  return result.ok ? "OK" : result.reason;
+};
+test("true sentences from live reports pass, and close false ones do not", () => {
+  const FLAT = "E10", TOTAL = "E11", CHANGE = "E12";
+  const cases: Array<[string, Section, string, string[]]> = [
+    ["OK", "summary", "Likes were above the comparison median, while reposts matched their median.", ["E4", FLAT]],
+    ["OK", "suggestion", "Record similar posts at a consistent point after publishing, then compare their counts once a baseline is available.", ["E5"]],
+    ["OK", "limitation", "There is not enough comparison data to tell whether replies performed above or below your usual level.", []],
+    ["OK", "summary", "The post recorded several measures, with likes moving upward during the observed interval.", ["E1", "E2"]],
+    ["OK", "summary", "The period totals are lifetime counts on posts published during the period, not amounts gained during the period.", [TOTAL]],
+    ["OK", "summary", "The change figures cover only the tracked post, with other posts left out.", [CHANGE]],
+    ["OK", "limitation", "There is not enough comparison data to tell whether these results are usual, strong, or weak.", []],
+    ["OK", "summary", "A comparison for replies is unavailable because there are not enough earlier posts.", ["E5"]],
+    ["CONTRADICTS_FACTS", "summary", "It is unclear whether this counts, the post performed strongly.", ["E1"]],
+    ["OK", "summary", "A comparison for replies is unavailable because the baseline was insufficient.", ["E5"]],
+    ["OK", "summary", "A comparison for replies is unavailable because impressions were not returned.", ["E5"]],
+    ["UNSUPPORTED_CLAIM", "summary", "A comparison for replies is unavailable because no other post was this strong.", ["E5"]],
+    ["CONTRADICTS_FACTS", "summary", "The measured pace for likes was still increasing over the latest interval.", ["E2"]],
+    ["CONTRADICTS_FACTS", "summary", "No change in impressions was observed.", ["E6"]],
+    ["UNSUPPORTED_CLAIM", "summary", "A comparison for replies is unavailable because people ignored the post.", ["E5"]],
+    ["UNSUPPORTED_CLAIM", "summary", "Likes are not missing because the topic was not boring.", ["E1"]],
+    ["UNSUPPORTED_CLAIM", "summary", "Likes grew because there was no other post.", ["E2", "E5"]],
+    ["CONTRADICTS_FACTS", "summary", "Likes matched their median, while reposts were above their median.", ["E4", FLAT]],
+    ["CONTRADICTS_FACTS", "summary", "Likes were above the median, while replies fell.", ["E4", "E5"]],
+    ["CONTRADICTS_FACTS", "summary", "Likes were recorded, with reposts moving upward.", ["E1", FLAT]],
+    ["CONTRADICTS_FACTS", "summary", "Whether or not it was planned, this was an outstanding post.", ["E1"]],
+    ["CONTRADICTS_FACTS", "summary", "It is unclear whether replies count; the post performed strongly.", ["E1"]],
+    ["CONTRADICTS_FACTS", "summary", "Likes were above other posts, with some left out.", ["E1"]],
+    ["CONTRADICTS_FACTS", "summary", "The post beat other posts left out of the list.", ["E1"]],
+    ["CONTRADICTS_FACTS", "summary", "These are not amounts gained during the period.", [CHANGE]],
+    ["CONTRADICTS_FACTS", "suggestion", "Repeat it once more, as reposts were above the usual level.", ["E7"]],
+  ];
+  for (const [expected, section, text, ids] of cases) assert.equal(live(section, text, ids), expected, `${section}: ${text}`);
+});
+
+test("the instructions state every limit the checker enforces on a statement", () => {
+  const { system } = reportPrompt(built), schema = JSON.stringify(reportSchema());
+  assert.match(system, new RegExp(`at most ${REPORT_LIMITS.evidenceIds}\\b`));
+  assert.match(schema, new RegExp(`One to ${REPORT_LIMITS.evidenceIds}\\.`));
+  assert.match(schema, new RegExp(`at most ${REPORT_LIMITS.text} characters`));
+});

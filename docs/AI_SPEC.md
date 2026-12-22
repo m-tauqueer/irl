@@ -37,7 +37,7 @@ Include both measurement asOf and ingestion knowledgeCutoffAt in evidence and it
 
 ## Output contract
 
-The model returns `report-output-v2`, checked by `validateReport`:
+The model returns `report-output-v3`, checked by `validateReport`:
 
 - `summary`: one statement with nonempty `evidenceIds[]`.
 - `observations[]` (1–8): measured statements, each with `evidenceIds[]`.
