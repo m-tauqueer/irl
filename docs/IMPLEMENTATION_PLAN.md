@@ -701,7 +701,7 @@ Status: P07.S01, P07.S02 and P07.S03.T01 are done under decision 0018. P07.S03.T
 
 ## P08 — Internal X acceptance, operations and public distribution gate
 
-Status: operations fixtures recorded 2026-10-09. The real X milestone stays blocked. Public distribution is a no-go. See [p08](evidence/p08.md). Goal: prove owner use and recoverability, then separately assess public self-host distribution. Relevant requirements: PRD success criteria, NFR-001–012. Real-X acceptance cannot be substituted by a manual pilot.
+Status: local work finished 2026-12-22 under decision 0018: S02 and S03.T01 are accepted on invented data. S01.T01 and S01.T02 wait for real X. Public distribution is a no-go. See [p08](evidence/p08.md). Goal: prove owner use and recoverability, then separately assess public self-host distribution. Relevant requirements: PRD success criteria, NFR-001–012. Real-X acceptance cannot be substituted by a manual pilot.
 
 ### P08.S01 — Owner journey and operational failure checks
 
@@ -737,18 +737,20 @@ Status: operations fixtures recorded 2026-10-09. The real X milestone stays bloc
 
 ### P08.S03 — Self-host documentation and distribution review
 
-**P08.S03.T01 — Verify reproducible operator onboarding [IN_PROGRESS]**
+**P08.S03.T01 — Verify reproducible operator onboarding [DONE]**
 - Dependencies: P08.S02.T02.
 - Accept: README/setup guide explains Google hosted-domain configuration, platform app credentials/eligibility, zero-cash/manual mode, single active AI key, persistent storage, upgrades and recovery.
 - Validate: clean supported installation by following the docs, with no unpublished operator assumptions or bundled credentials. Artifacts: README, self-host/upgrade/runbooks and installation evidence.
 - Result (2026-10-09): README operator setup names Google, the optional X pair, one AI key, and backup/restore. A clean machine install was not repeated. No credentials were added to the docs.
+- Result (2026-12-22): accepted. `docs/SELF_HOST.md` was followed in a clean copy with invented secrets through Docker Compose: install, hand entry, import, a rebuild of the same version over existing data, key change, backup, restore into a new project, disconnect. Owner check: a real Google sign-in, a domain with TLS, and the one-time upgrade of an older installation. Evidence: `docs/evidence/p08.md`.
 
-**P08.S03.T02 — Review public distribution readiness separately [DONE]**
+**P08.S03.T02 — Review public distribution readiness separately [BLOCKED]**
 - Dependencies: P08.S03.T01, P00.S01.T01.
 - Accept: complete license/provenance/NOTICE obligations, asset rights, setup limitations, security/privacy/cost defaults and supported-provider claims; record go/no-go independently of internal owner acceptance.
 - Validate: dependency/source/assets inventory, clean release package and five release checks below; unresolved policy/access/redistribution gate blocks the affected public claim.
 - Artifacts: distribution review checklist/report and owner approval record. This task does not itself publish, commit or deploy.
 - Result (2026-10-09): no-go. No LICENSE file, and the real X check is blocked. Evidence: `docs/evidence/p08.md`.
+- Result (2026-12-22): the review is refreshed and still a no-go: `docs/DISTRIBUTION.md`, with an inventory of 283 packages in `THIRD_PARTY_NOTICES.md`. Blocked on the owner's license choice and approval, and on release check 2 (real X).
 
 ## P09 — LinkedIn personal profiles and company pages
 

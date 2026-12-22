@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated: 2026-12-21. Decision 0017 run in progress: P00–P02 verified, P03–P08 completed one subphase at a time.
+Updated: 2026-12-22. Decision 0017 run in progress: P00–P02 verified, P03–P08 completed one subphase at a time.
 
 Previously updated: 2026-10-09. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
 
@@ -15,7 +15,7 @@ Current review: P00–P08 logic corrections are recorded in `docs/evidence/p00-p
 
 ## Status correction (2026-10-09)
 
-The table below preserves historical implementation evidence. Where it previously grouped whole subphases as DONE, the full acceptance state now follows `docs/IMPLEMENTATION_PLAN.md`: P07 live AI acceptance, and P08 privacy/recovery/onboarding remain IN_PROGRESS or blocked. Fixture success is not full completion. See decision 0016. P03, P04 and P05 have since been accepted under decision 0017, with their blocked live-X tasks and owner checks listed in their rows.
+The table below preserves historical implementation evidence. Where it previously grouped whole subphases as DONE, the full acceptance state now follows `docs/IMPLEMENTATION_PLAN.md`: P07 live AI acceptance and the P08 real-X and distribution tasks remain blocked. Fixture success is not full completion. See decision 0016. P03, P04 and P05 have since been accepted under decision 0017, with their blocked live-X tasks and owner checks listed in their rows.
 
 ## Historical implementation evidence
 
@@ -70,6 +70,8 @@ The table below preserves historical implementation evidence. Where it previousl
 | P07.S03.T02–T03 | BLOCKED | 2026-12-22: the deterministic evaluation set, no-key start, provider switch, limits and operator runbook are done. Waiting for authorized live generations, a human rubric and one permitted live owner report. Evidence: `docs/evidence/p07.md`. |
 | P08.S01.T02 | BLOCKED | 2026-12-22: the local part is finished: process kills, a database outage, throttle, refused grant, no credit and AI off, on fixtures; a load measurement and an operator guide. Waits on the real X milestone (P08.S01.T01). Evidence: `docs/evidence/p08.md`. |
 | P08.S02.T01–T02 | DONE | 2026-12-22: encrypted backup and rehearsed restore with a hold on outside calls; whole-scope erasure with content-free tombstones that a restore reapplies; full export; retention sweep (decision 0020). Invented data only. Evidence: `docs/evidence/p08.md`. |
+| P08.S03.T01 | DONE | 2026-12-22: installation guide followed in a clean copy with invented secrets, including upgrade, key change and restore. Owner check: real Google sign-in and TLS. Evidence: `docs/evidence/p08.md`. |
+| P08.S03.T02 | BLOCKED | 2026-12-22: review refreshed, still a no-go. Waits on the owner's license choice and approval, and on real X. Evidence: `docs/DISTRIBUTION.md`. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
 | P01.S03.T04 | DONE | 2026-12-21. Next.js 16.4.6, NestJS 12.7.3, Prisma 7.10.1 and same-major overrides. `pnpm audit` clean; 102/102 tests. Evidence: `docs/evidence/p01-s03-t04.md`. |
 
@@ -85,4 +87,4 @@ Historical runtime selection, checked against npm on 2026-10-07. Packages are no
 
 ## Next
 
-P08 backup and export are in. The real X connection, a live model key, account-period reports, and full scope deletion are still open. Public distribution is a no-go.
+P09 local work (decision 0018). Open from P08: the real X milestone, a license choice, a real Google sign-in and TLS check. Public distribution is a no-go.

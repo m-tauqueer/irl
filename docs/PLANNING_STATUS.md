@@ -1,6 +1,6 @@
 # Planning Status and Model Handoff
 
-Updated: 2026-10-09. Implementation started the same day. See [progress](progress.md).
+Updated: 2026-12-22. Implementation started on 2026-10-07. See [progress](progress.md).
 
 ## Completed in the planning/documentation task
 
@@ -24,13 +24,13 @@ The direct Git network transport failed DNS in this environment. Authentic shall
 
 ## Implemented and current verification status
 
-Implementation exists through P08: identity/workspaces, account/credential foundations, manual/import observations, deterministic analytics/screens, fixture report adapters, and basic operations scripts. Several tasks previously marked DONE do not meet their full acceptance contracts. See the [P00–P08 logic review](evidence/p00-p08-logic-review.md) and [decision 0016](decisions/0016-phase-review-dispatch-gates.md).
+Implementation exists through P08: identity/workspaces, account/credential foundations, manual/import observations, deterministic analytics/screens, fixture report adapters, encrypted backup and restore, whole-scope erasure, full export and an installation guide ([p08](evidence/p08.md)). Several tasks previously marked DONE do not meet their full acceptance contracts. See the [P00–P08 logic review](evidence/p00-p08-logic-review.md) and [decision 0016](decisions/0016-phase-review-dispatch-gates.md).
 
 The current review corrects local logic while preserving earlier uncommitted X-login work. Live X reads remain blocked. X login alone stores tokens on an unverified manual row; it does not prove profile identity or collection access. Live AI is off by default even if a key is configured; an operator must complete every step of [decision 0019](decisions/0019-live-ai-dispatch-gate.md).
 
 ## Next execution
 
-Resume unfinished acceptance in the existing phases from `docs/IMPLEMENTATION_PLAN.md` and the review evidence. Decisions 0017 and 0018 direct local work through P10; do not claim P08, P09 or P10 live acceptance. Recheck owner browser journeys after the corrections. Real provider credentials and usage authorization are separate external gates, not substitutes for unfinished local implementation.
+Resume unfinished acceptance in the existing phases from `docs/IMPLEMENTATION_PLAN.md` and the review evidence. Decisions 0017 and 0018 direct local work through P10; do not claim P08, P09 or P10 live acceptance. P08's local work is finished; its real-X milestone and public distribution stay blocked ([distribution review](DISTRIBUTION.md)). Recheck owner browser journeys after the corrections. Real provider credentials and usage authorization are separate external gates, not substitutes for unfinished local implementation.
 
 ## Deferred owner inputs
 

@@ -10,6 +10,9 @@ docs
 .env
 .env.*
 !.env.example
+**/.env
+**/.env.*
+!**/.env.example
 deploy/backups
 *.dump.gpg
 backup-passphrase

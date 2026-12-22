@@ -28,7 +28,7 @@ export function classifyOperationalError(error: unknown): ErrorClass {
   if (/econnrefused|startup|cannot find module|config/i.test(message)) {
     return "STARTUP";
   }
-  if (/econnreset|503|429|temporary|connection terminated|terminating connection|connection error/i.test(message)) {
+  if (/econnreset|503|429|temporary|connection terminated|terminating connection|connection error|database system is (?:starting up|shutting down|in recovery)|not yet accepting connections/i.test(message)) {
     return "TRANSIENT";
   }
   return "PERMANENT";

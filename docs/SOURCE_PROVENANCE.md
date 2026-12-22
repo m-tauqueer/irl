@@ -40,6 +40,8 @@ Before importing or distributing code, establish accurate LICENSE/NOTICE/origins
 
 Track inherited dependencies and their notices. Validate public self-hosted integration use-case/app registration separately from copyright/license compliance.
 
+Refreshed 2026-12-22 (P08.S03.T02): still no imported code. Dependency licenses and texts are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); the release position is in [DISTRIBUTION.md](DISTRIBUTION.md).
+
 ## UI asset inventory (P06.S01.T01, 2026-12-22)
 
 | Asset | Origin | License position |

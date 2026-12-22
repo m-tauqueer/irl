@@ -1,7 +1,7 @@
 # irl documentation
 
 Planning baseline: 2026-10-07. Project root: /home/tauqueer/Desktop/Work/irl.  
-Status: implementation in progress as of 2026-10-07. See [progress](progress.md). The specification set remains the contract.
+Status: implementation in progress as of 2026-12-22. See [progress](progress.md). The specification set remains the contract.
 
 This documentation is self-contained context for a human or another model. It records the owner's decisions, target behavior, technical contracts, task dependencies and unresolved external-access gates.
 
@@ -21,7 +21,9 @@ This documentation is self-contained context for a human or another model. It re
 12. [References](REFERENCES.md): primary-source ledger and local UI references.
 13. [Source provenance](SOURCE_PROVENANCE.md): reference checkout and future import inventory.
 14. [Documentation validation](VALIDATION_REPORT.md): structural checks, review findings and limits.
-15. [Grok execution start prompt](GROK_START_PROMPT.md): copyable implementation handoff with subagent workflow.
+15. [Install and run irl yourself](SELF_HOST.md): the operator's guide.
+16. [Public distribution review](DISTRIBUTION.md): license position, release checks and the no-go.
+17. [Grok execution start prompt](GROK_START_PROMPT.md): copyable implementation handoff with subagent workflow.
 
 The root [AGENTS.md](../AGENTS.md) is the concise model entrypoint. No need to reconstruct prior chat to understand the baseline.
 

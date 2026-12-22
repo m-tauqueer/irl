@@ -128,7 +128,7 @@ Implemented 2026-12-22 and rehearsed by `packages/queue/test/recovery.test.ts`: 
 
 The backup never holds 2 or 3. `backup.sh` refuses a passphrase file inside the backup directory. If the credential keys are lost, all counts come back but every saved login is unreadable.
 
-**Back up.** Create the passphrase once: `openssl rand -base64 33 > /etc/irl/backup-passphrase && chmod 600 /etc/irl/backup-passphrase`. Then, from `deploy/`:
+**Back up.** Create the passphrase once, as in the [installation guide](SELF_HOST.md#back-up); never replace it while backups made with it exist. Then, from `deploy/`:
 
 ~~~sh
 BACKUP_DIRECTORY=/srv/irl-backups BACKUP_PASSPHRASE_FILE=/etc/irl/backup-passphrase docker compose run --rm ops backup.sh /backups
@@ -154,11 +154,11 @@ docker compose stop web api worker
 docker compose run --rm ops erasures.sh | sudo tee /srv/irl-backups/NEWEST.erasures
 ~~~
 
-2. Start only PostgreSQL under a new project name, which gives it a new volume and leaves the old one untouched. Restore with **every** erasure list you have. Use the same project name in every later command.
+2. Start only PostgreSQL under a new project name, which gives it a new volume and leaves the old one untouched. Restore with **every** erasure list you have. The name is kept in `.env`, so later commands find the restored database. Replace an earlier `COMPOSE_PROJECT_NAME` line instead of adding a second.
 
 ~~~sh
 docker compose down
-export COMPOSE_PROJECT_NAME=irl-restored
+echo 'COMPOSE_PROJECT_NAME=irl-restored' >> .env
 docker compose up -d postgres
 docker compose run --rm ops restore.sh /backups/NAME.dump.gpg --erasures /backups/NEWEST.erasures
 ~~~
@@ -233,8 +233,9 @@ Implemented 2026-12-22. The SQL below runs in `packages/queue/test/ai-runbook.te
 **Turn it on.**
 
 1. Read the provider's current price and data terms. Set a spend limit in the provider's own console as well.
-2. Put the provider, model and key in `.env`. Keep `AI_LIVE_DISPATCH=false`. Compose passes these variables to the API and the worker.
-   Run the SQL with `psql -v name=value`, one `-v` for each `:name`.
+2. Set `AI_ENABLED=true` and the provider, model and key in `.env`. Keep `AI_LIVE_DISPATCH=false`. Compose passes these variables to the API and the worker.
+   Run the SQL with `psql -v name=value`, one `-v` for each `:name`. With Compose: `docker compose exec -T postgres psql -U irl -d irl -v name=value < step.sql`.
+   Whenever a step below says to restart, use `docker compose up -d api worker`. `docker compose restart` keeps the old settings, so AI would stay on after you turned it off.
 3. Record the price list. Prices are in millionths of a US dollar per million tokens, so 5 USD is `5000000`. Use the highest input and output price that can apply. `valid_until` forces a review: after it, reports stop.
 
 ~~~sql

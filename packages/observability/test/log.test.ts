@@ -5,6 +5,7 @@ import { classifyOperationalError, connectionLossLogger, formatLog } from "../sr
 test("timeout, retry, and startup failures stay classified and sanitized", () => {
   assert.equal(classifyOperationalError(new Error("connect ETIMEDOUT")), "TIMEOUT");
   assert.equal(classifyOperationalError(new Error("429 temporary")), "TRANSIENT");
+  assert.equal(classifyOperationalError(new Error("the database system is starting up")), "TRANSIENT");
   assert.equal(classifyOperationalError(new Error("ECONNREFUSED during startup")), "STARTUP");
 
   const line = formatLog({

@@ -22,6 +22,7 @@ COPY packages/queue/package.json packages/queue/package.json
 
 RUN pnpm install --frozen-lockfile
 
+COPY THIRD_PARTY_NOTICES.md ./
 COPY apps ./apps
 COPY packages ./packages
 
