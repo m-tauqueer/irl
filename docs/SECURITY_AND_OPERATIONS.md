@@ -72,7 +72,7 @@ Refresh recovery must also handle uncertain provider outcomes: a timeout may hav
 ### Current behavior (2026-12-22, decision 0020)
 
 - **Erase:** Settings, "Erase my Personal data" for the person, "Erase this workspace" for the owner. It removes everything stored for the scope at once. What stays, and why, is in [decision 0020](decisions/0020-erasure-and-restore.md).
-- **Export:** Settings, "Download export": members with their addresses, accounts, posts, every reading, reports, imports, runs and usage as one JSON file. Former members, invitations and activity are for owners and admins. Saved logins, keys, sessions and queue records are left out, and the file lists what was left out.
+- **Export:** Settings, "Download export": members with their addresses, accounts, posts, every reading, reports, imports, runs and usage as one JSON file. Former members, invitations and activity are for owners and admins. Saved logins, keys, sessions and queue records are left out, and the file lists what was left out. Two CSV files, posts and readings, are on the Posts page and in Settings, under the same access rule. A text cell that a spreadsheet could run as a formula starts with an apostrophe.
 - **Disconnect:** stops collection and revokes the saved login here. History stays. The platform is not told.
 - **A connecting admin who leaves:** loses access. The workspace keeps its data and its connection, also after that person erases themselves.
 - **Hourly sweep in the worker:** sign-in and connection attempts one day after they expire; sessions and invitations 30 days after they end; unconfirmed import previews when they expire; raw rows of committed imports after 30 days; provider answers left by failed runs after one day.
