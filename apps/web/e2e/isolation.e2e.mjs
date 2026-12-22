@@ -33,6 +33,10 @@ const BODIES = {
   "scopes/:scopeId/reports": (ids) => ({ postId: ids.post, requestIdentity: "probe" }),
   "scopes/:scopeId/imports/preview": (ids) => ({ accountId: ids.account, format: "irl-import-csv-v1", content: `post_id,observed_at,observation_key,likes,replies,reposts,impressions\n${ids.post},${minute()},probe,1,,,\n` }),
   "scopes/:scopeId/imports/:importId/commit": () => ({ expectedAdditions: 1 }),
+  // Access is checked before the body is read, so any body will do here.
+  "scopes/:scopeId/accounts/:accountId/export-files/inspect": () => ({}),
+  "scopes/:scopeId/accounts/:accountId/export-files/preview": () => ({}),
+  "scopes/:scopeId/export-files/:importId/commit": () => ({ expectedReadings: 1, expectedPosts: 1 }),
   "scopes/:scopeId/refresh": () => ({}),
   "scopes/:scopeId/erasure": () => ({}),
   "scopes/:scopeId/erasure/confirm": () => ({ confirmation: NOBODY, phrase: "Personal" }),

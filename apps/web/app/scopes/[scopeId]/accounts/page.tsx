@@ -10,7 +10,7 @@ import { ObservationKey } from "../../../observation-key";
 import { Badge, Card, Empty, Notice, PageHead, Time } from "../../../ui";
 import { Unavailable } from "../../../unavailable";
 import { UtcInput } from "../../../utc-input";
-import { ImportPanel } from "./import-panel";
+import { ExportPanel } from "./export-panel";
 
 interface ManualPost { postId: string; accountId: string; title: string | null; onPlatform: boolean; deletionState: string }
 interface Review { reviewId: string; accountId: string; targetAccountId: string; matchedPosts: number }
@@ -115,7 +115,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
       <div><dt>Estimated units used</dt><dd className="num">{formatCount(collection.usage.confirmedEstimatedUnits)}</dd></div>
       <div><dt>Units the provider reported</dt><dd className="num">{collection.usage.confirmedWithoutProviderReport > 0 ? `${formatCount(collection.usage.providerReportedUnits)}; ${collection.usage.confirmedWithoutProviderReport} calls not reported` : formatCount(collection.usage.providerReportedUnits)}</dd></div>
       <div><dt>Reserved or uncertain</dt><dd className="num">{formatCount(collection.usage.pendingUnits)} reserved, {formatCount(collection.usage.uncertainUnits)} uncertain</dd></div></dl></Card>}
-    {manages && accounts.length > 0 && <ImportPanel scopeId={id} accounts={accounts.map(({ accountId, label, platform }) => ({ accountId, label, platform }))} />}
+    {manages && accounts.length > 0 && <ExportPanel scopeId={id} accounts={accounts.map(({ accountId, label, platform }) => ({ accountId, label, platform }))} />}
     {manages && <Card title="Add an account by hand" id="add-account"><p className="muted">This downloads nothing and does not claim the profile. Counts are then entered or imported.</p>
       <ActionForm endpoint={`/api/v1/scopes/${id}/accounts`} label="Add account" done="Account added." resetOnDone><div className="fields">
         <label className="field">Platform<select className="input" name="platform" defaultValue="x">{Object.entries(PLATFORM_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>

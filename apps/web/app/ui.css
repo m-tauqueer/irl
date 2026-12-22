@@ -103,6 +103,10 @@ textarea.input { font-family: var(--mono); font-size: 13px; line-height: 1.5; re
 .check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 0; }
 .check input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent-text); flex: none; }
 
+/* Upload box: the real file control stays visible, and a file can also be dropped anywhere inside. */
+.drop { display: grid; gap: 8px; padding: 14px; border: 1px dashed var(--control-line); border-radius: 14px; }
+.drop.is-over { border-style: solid; background: var(--chip); }
+
 /* Badge: an icon and words, so state never depends on colour alone. */
 .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--chip); color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.4; }
 .badge svg { flex: none; }

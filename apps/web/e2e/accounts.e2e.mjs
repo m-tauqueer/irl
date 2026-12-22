@@ -108,6 +108,7 @@ test("a LinkedIn account is manual, unverified and offers no connection", async 
 test("a CSV is checked, reviewed and added once; excluded rows need a decision", async () => {
   const { page, context } = await app.as("bo", { timezoneId: "Asia/Kolkata" });
   await open(page, app.scope("northwind", "accounts"));
+  await page.getByText("Other CSV", { exact: true }).click();
   await page.getByRole("region", { name: "Import observations" }).getByLabel("Account").selectOption({ label: "@field_notes" });
   const at = new Date(Date.now() - 3_600_000).toISOString();
   const rows = ["post_id,observed_at,observation_key,likes,replies,reposts,impressions", `${app.ids.posts.cold},${at},csv-1,33,,2,900`, `${app.ids.posts.cold},not a time,csv-2,34,,,`, `${app.ids.posts.alicePrivate},${at},csv-3,99,,,`];
