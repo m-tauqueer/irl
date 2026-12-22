@@ -5,6 +5,7 @@ import { ContractError, SchemaError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
 import { assertObservationTime, assertSourceAttribution, classifyProviderFailure, metricColumns, type MetricDraft } from "@ca/domain";
 import { authorize } from "./access.js";
+import { adoptReportedPost } from "./reported-posts.js";
 
 interface DiscoveryPost {
   externalPostId: string;
@@ -137,6 +138,7 @@ export async function commitDiscoveryPage(
         skippedBeforeCutoff += 1;
         continue;
       }
+      await adoptReportedPost(client, { scopeId: input.scopeId, accountId: input.accountId, externalPostId: post.externalPostId });
       // Results can arrive out of order: keep the earliest observation as the discovery time.
       // A provider publication time replaces a self-reported one; a missing one never erases it, and a
       // later time never moves past an observation already stored for the post.

@@ -401,6 +401,8 @@ model Post {
   scopeId         String    @map("scope_id") @db.Uuid
   accountId       String    @map("account_id") @db.Uuid
   externalPostId  String?   @map("external_post_id")
+  /// The number a file states: a claim, never an official id. Unique per account by a partial index in migration SQL.
+  reportedPostId  String?   @map("reported_post_id")
   manualDedupKey  String?   @map("manual_dedup_key")
   canonicalUrl    String?   @map("canonical_url")
   publishedAt     DateTime? @map("published_at") @db.Timestamptz(3)
