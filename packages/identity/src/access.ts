@@ -4,12 +4,12 @@ import { ContractError, type ApiErrorCode } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
 import { randomToken, sha256 } from "./crypto.js";
 
-export type ScopeAction = "read" | "refresh" | "generate_ai" | "manage_connector" | "import_metrics" | "invite_member" | "invite_admin" | "remove_member" | "transfer_owner" | "leave";
+export type ScopeAction = "read" | "refresh" | "generate_ai" | "manage_connector" | "import_metrics" | "invite_member" | "invite_admin" | "remove_member" | "transfer_owner" | "leave" | "erase_scope";
 export interface ActorAccess { userId: string; scopeId: string; role: "PERSONAL_OWNER" | "OWNER" | "ADMIN" | "MEMBER" }
 const MEMBER_ACTIONS = new Set<ScopeAction>(["read", "refresh", "generate_ai", "leave"]);
 const ADMIN_ACTIONS = new Set<ScopeAction>([...MEMBER_ACTIONS, "manage_connector", "import_metrics", "invite_member", "remove_member"]);
-const OWNER_ACTIONS = new Set<ScopeAction>([...ADMIN_ACTIONS, "invite_admin", "transfer_owner"]);
-const PERSONAL_ACTIONS = new Set<ScopeAction>(["read", "refresh", "generate_ai", "manage_connector", "import_metrics"]);
+const OWNER_ACTIONS = new Set<ScopeAction>([...ADMIN_ACTIONS, "invite_admin", "transfer_owner", "erase_scope"]);
+const PERSONAL_ACTIONS = new Set<ScopeAction>(["read", "refresh", "generate_ai", "manage_connector", "import_metrics", "erase_scope"]);
 
 async function activeUser(client: pg.PoolClient, userId: string): Promise<{ email: string; hosted_domain: string }> {
   const result = await client.query<{ email: string; hosted_domain: string }>("SELECT email, hosted_domain FROM users WHERE id = $1 AND status = 'ACTIVE' FOR SHARE", [userId]);
@@ -37,15 +37,21 @@ export async function createWorkspace(pool: pg.Pool, input: { ownerUserId: strin
 }
 
 export async function authorize(client: pg.PoolClient, userId: string, scopeId: string, action: ScopeAction, allowedHostedDomains?: string[]): Promise<ActorAccess> {
+  return authorizeWith(client, userId, scopeId, action, allowedHostedDomains, false);
+}
+
+/** `erasing` is for the erasure itself: everyone else is refused while one is running. */
+export async function authorizeWith(client: pg.PoolClient, userId: string, scopeId: string, action: ScopeAction, allowedHostedDomains: string[] | undefined, erasing: boolean): Promise<ActorAccess> {
   const user = await activeUser(client, userId);
   if (allowedHostedDomains && !allowedHostedDomains.includes("*") && !allowedHostedDomains.includes(user.hosted_domain)) throw new ContractError("UNAUTHENTICATED");
   // Shared locks last through a caller's transaction, fencing deactivation,
   // membership removal and scope deletion until its authorized commit finishes.
-  const scope = await client.query<{ kind: string; personal_owner_user_id: string | null; lifecycle: string }>(
-    "SELECT kind, personal_owner_user_id, lifecycle FROM scopes WHERE id = $1 FOR SHARE", [scopeId],
+  const scope = await client.query<{ kind: string; personal_owner_user_id: string | null; lifecycle: string; erasing: boolean }>(
+    `SELECT kind, personal_owner_user_id, lifecycle, EXISTS (SELECT 1 FROM erasure_confirmations WHERE scope_id = scopes.id AND started_at > clock_timestamp() - interval '2 minutes') AS erasing
+     FROM scopes WHERE id = $1 FOR SHARE`, [scopeId],
   );
   const row = scope.rows[0];
-  if (!row || row.lifecycle !== "ACTIVE") throw new ContractError("FORBIDDEN_SCOPE");
+  if (!row || row.lifecycle !== "ACTIVE" || (row.erasing && !erasing)) throw new ContractError("FORBIDDEN_SCOPE");
   if (row.kind === "PERSONAL") {
     if (row.personal_owner_user_id !== userId) throw new ContractError("FORBIDDEN_SCOPE");
     if (!PERSONAL_ACTIONS.has(action)) throw new ContractError("INSUFFICIENT_ROLE");

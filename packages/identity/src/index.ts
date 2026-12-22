@@ -15,11 +15,15 @@ export {
   type ProviderEstimate,
   type ReconcileOutcome,
 } from "./budgets.js";
+export { assertOutboundAllowed, checkCredentials, holdOutbound, outboundHold, resumeOutbound, type CredentialCheck, type OutboundHold } from "./outbound.js";
+export { beginErasure, eraseScope, type Erased, type ErasurePreview } from "./erasure.js";
+export { RETENTION_DAYS, startRetentionSweeper, sweepExpired, type SweepResult } from "./retention.js";
+export { EXPORT_FORMAT, exportScope } from "./export.js";
 export { loadPostAnalytics, loadPostCohort, readAnalysisReport, saveAnalysisReport } from "./analytics.js";
 export { EARLIEST_ANALYTICS_INSTANT, MAX_ANALYTICS_RANGE_MS, MAX_OVERVIEW_POSTS, assertAnalyticsRange, parseAnalyticsInstant, audienceChange, listPostFacts, listPostObservations, scopeOverview, type LifetimeMetric, type Range, type WindowMetric } from "./overview.js";
 export { POST_METRICS, parsePostMetric, type PostMetric } from "./analytics-points.js";
 export {
-  abandonReportRequest, acceptReportRequest, beginReportAttempt, exportScopeFacts, finishReportAttempt, listScopeReports, readScopeReport,
+  abandonReportRequest, acceptReportRequest, beginReportAttempt, finishReportAttempt, listScopeReports, readScopeReport,
   type AcceptInput, type Accepted, type AttemptStart, type ReportAvailability, type ReportOverview, type ReportTicket, type ReportView, type RequestFailure,
 } from "./reports.js";
 export { MAX_REPORT_ATTEMPTS, lockReports, recoverReportAttempts, reportCeilings, type CeilingState, type ReportUsage } from "./report-budget.js";

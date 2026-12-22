@@ -4,9 +4,10 @@ import { ContractError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
 import type { CollectionPurpose } from "@ca/domain";
 import { authorize } from "./access.js";
+import { assertOutboundAllowed } from "./outbound.js";
 
 // Every outbound provider attempt, including each retry, passes this one serialized admission.
-const ADMISSION_LOCK = "irl.provider-admission";
+export const PROVIDER_ADMISSION_LOCK = "irl.provider-admission";
 const DEFAULT_LEASE_MS = 5 * 60 * 1000;
 const PURPOSES = new Set<CollectionPurpose>(["DISCOVERY", "POST_METRICS", "ACCOUNT_METRICS"]);
 
@@ -127,7 +128,8 @@ export async function admitProviderAttempt(pool: pg.Pool, input: ProviderAdmissi
   if (!Number.isSafeInteger(leaseMs) || leaseMs < 1000 || leaseMs > 60 * 60 * 1000) throw new ContractError("VALIDATION_ERROR");
   const requestIdentity = providerRequestIdentity(input.operationId, input.attempt);
   return withTransaction(pool, async (client) => {
-    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [ADMISSION_LOCK]);
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [PROVIDER_ADMISSION_LOCK]);
+    await assertOutboundAllowed(client);
     // Role never bypasses metering: members and admins share the same checks below.
     if (input.actorUserId) await authorize(client, input.actorUserId, input.scopeId, "refresh");
     else {
@@ -275,6 +277,7 @@ export async function markReservationDispatched(
   const leaseMs = input.leaseMs ?? DEFAULT_LEASE_MS;
   if (!Number.isSafeInteger(leaseMs) || leaseMs < 1000 || leaseMs > 60 * 60 * 1000) throw new ContractError("VALIDATION_ERROR");
   return withTransaction(pool, async (client) => {
+    await assertOutboundAllowed(client);
     const lookup = await client.query<{ scope_id: string; account_id: string | null }>("SELECT scope_id, account_id FROM budget_reservations WHERE id = $1", [input.reservationId]);
     const located = lookup.rows[0];
     if (!located?.account_id) throw new ContractError("NOT_FOUND");

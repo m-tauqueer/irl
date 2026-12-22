@@ -69,6 +69,19 @@ Render provider/AI text as untrusted content; escape HTML and sanitize supported
 
 Refresh recovery must also handle uncertain provider outcomes: a timeout may have rotated a one-use token. Use lease-owner/epoch fencing as well as credential/account generations. Do not automatically replay the old token after lease expiry; follow documented provider recovery or request reconnection. A captured successful response retries persistence rather than repeating refresh. See [TRD](TRD.md).
 
+### Current behavior (2026-12-22, decision 0020)
+
+- **Erase:** Settings, "Erase my Personal data" for the person, "Erase this workspace" for the owner. It removes everything stored for the scope at once. What stays, and why, is in [decision 0020](decisions/0020-erasure-and-restore.md).
+- **Export:** Settings, "Download export": members with their addresses, accounts, posts, every reading, reports, imports, runs and usage as one JSON file. Former members, invitations and activity are for owners and admins. Saved logins, keys, sessions and queue records are left out, and the file lists what was left out.
+- **Disconnect:** stops collection and revokes the saved login here. History stays. The platform is not told.
+- **A connecting admin who leaves:** loses access. The workspace keeps its data and its connection, also after that person erases themselves.
+- **Hourly sweep in the worker:** sign-in and connection attempts one day after they expire; sessions and invitations 30 days after they end; unconfirmed import previews when they expire; raw rows of committed imports after 30 days; provider answers left by failed runs after one day.
+- **Kept until the scope is erased:** counts, posts, reports and audit records. There is no automatic age limit for them.
+- **Finished queue jobs** hold ids only and are deleted by pg-boss after its own period, 7 days by default.
+- **Not available:** erasing one account or one post, an automatic answer to a platform's removal request, and age limits per platform. X asks for removal within 24 hours of a written request; today that means erasing the scope. LinkedIn's limits are open and its collection is off.
+
+### Requirements
+
 Disconnect stops collection and invalidates credentials/jobs; retain previous observations only within recorded provider policy and user expectations. Deletion is a distinct confirmed operation with an explicit cascade over credentials, source bindings, posts, snapshots, analysis caches, reports and evidence. Retention expiry and provider takedown/deletion requests may require earlier removal. Clarify backup expiry and restore-time reapplication of deletion tombstones; backups must not silently restore deleted live data.
 
 [Provider capabilities](PROVIDER_CAPABILITIES.md) identifies LinkedIn's unresolved personal-statistics retention and AI classifications. Block affected ingestion/processing until resolved. Keep deletion and retention schedules source-aware; a single indefinite-retention default is inadequate. Apply policy changes to existing stored/queued/report data as required, not only newly connected accounts.
@@ -95,7 +108,7 @@ Secrets must not use `NEXT_PUBLIC_*`, client bundles, checked-in examples or com
 
 ## Runbooks to implement and verify
 
-These are expected procedures and acceptance checks, **not executable commands that already exist**. Concrete scripts/commands must be supplied and tested in the deployment phase.
+Sections that say "Implemented" describe commands that exist and are tested. The others are requirements.
 
 ### Fresh install and upgrade
 
@@ -105,9 +118,74 @@ For upgrades, take a tested recoverable backup, review migration compatibility, 
 
 ### Backup and restore
 
-Back up PostgreSQL consistently, including application state, queue jobs/reservations, deletion tombstones and relevant version/configuration metadata. Keep encrypted backups with restricted access and bounded retention. Protect a separate recoverable copy of the credential-encryption keyring and necessary installation secrets; avoid placing an unencrypted database and its decryption keys together. Choose backup cadence and recovery targets before beta; proposed daily backups require owner/operator validation.
+Implemented 2026-12-22 and rehearsed by `packages/queue/test/recovery.test.ts`: a real encrypted file, a new database, the operator commands and the built worker.
 
-Restore into an isolated environment with external collection/AI disabled. Restore compatible application/queue schema and key material, reapply deletion/retention rules, verify scoped read access and credential decryption, and check queued job/reservation/fence consistency. Reconcile possibly sent external requests before enabling retries; do not refund uncertain usage or replay stale work automatically. Run one deliberately authorized operation after approval/configuration permits it, then document measured recovery time and data loss. Restore must be rehearsed, not merely described.
+**Keep three things apart.** A restore needs all of them:
+
+1. the backup files;
+2. the backup passphrase;
+3. the credential keys (`CREDENTIAL_ENCRYPTION_KEY`, its id, and any previous keys) with the rest of `.env`.
+
+The backup never holds 2 or 3. `backup.sh` refuses a passphrase file inside the backup directory. If the credential keys are lost, all counts come back but every saved login is unreadable.
+
+**Back up.** Create the passphrase once: `openssl rand -base64 33 > /etc/irl/backup-passphrase && chmod 600 /etc/irl/backup-passphrase`. Then, from `deploy/`:
+
+~~~sh
+BACKUP_DIRECTORY=/srv/irl-backups BACKUP_PASSPHRASE_FILE=/etc/irl/backup-passphrase docker compose run --rm ops backup.sh /backups
+~~~
+
+Without Compose, set `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` and `BACKUP_PASSPHRASE_FILE`, and run `scripts/backup.sh DIRECTORY`. It needs PostgreSQL 18 client tools and GnuPG. irl may keep running.
+
+Three files are written, readable by their owner only:
+
+- `NAME.dump.gpg`: the whole database, queue included, encrypted with AES-256 by GnuPG. The script reads it back before it reports success.
+- `NAME.manifest`: time, checksum, PostgreSQL version, migrations and the ids (not the values) of the credential keys.
+- `NAME.erasures`: random ids of erased scopes. No content.
+
+Copy all three to another machine. Nothing schedules backups: use cron, daily at least. **Data entered after the backup began is lost in a restore**, so the interval is the most you can lose.
+
+**Restore.** Use a new, empty database. Do not start irl first.
+
+1. If the old database still runs, stop irl and write the newest erasure list next to the backups:
+
+~~~sh
+export BACKUP_DIRECTORY=/srv/irl-backups BACKUP_PASSPHRASE_FILE=/etc/irl/backup-passphrase
+docker compose stop web api worker
+docker compose run --rm ops erasures.sh | sudo tee /srv/irl-backups/NEWEST.erasures
+~~~
+
+2. Start only PostgreSQL under a new project name, which gives it a new volume and leaves the old one untouched. Restore with **every** erasure list you have. Use the same project name in every later command.
+
+~~~sh
+docker compose down
+export COMPOSE_PROJECT_NAME=irl-restored
+docker compose up -d postgres
+docker compose run --rm ops restore.sh /backups/NAME.dump.gpg --erasures /backups/NEWEST.erasures
+~~~
+
+3. Read what it prints: how old the data is, the credential key ids it needs, and any workspace without an owner who can sign in.
+4. Set the same credential keys in `.env`, then `docker compose up -d`. The migrate step brings an older backup up to date.
+5. Sign in. Compare the newest readings with what you expect. Remove people who left after the backup and disconnect accounts that were disconnected after it: both came back. Lower limits by what the providers' own usage pages show since the backup.
+6. Check and end the hold:
+
+~~~sh
+docker compose exec worker pnpm --filter @ca/worker outbound:status
+docker compose exec worker pnpm --filter @ca/worker outbound:resume
+~~~
+
+The restore refuses a database that is not empty, a damaged or changed file, a backup from a newer irl or PostgreSQL, and a missing, empty or shortened erasure list. It runs in one transaction: if anything fails, the database stays empty.
+
+**The hold.** After a restore, no provider or model is called, whatever the switches say. Nothing is planned, requests are refused with the reason, and a database rule refuses to mark a counted call as sent. Google sign-in still works; it is needed to look at the result. `outbound:resume` refuses while a saved login cannot be opened. If its key is lost for good, `node apps/worker/dist/outbound.js resume --forget-unreadable` removes those logins and marks their accounts "reconnect required". `outbound:hold` sets the same hold by hand, for example in an incident.
+
+**What does not run again.** Work that waited at the backup is closed, because it may have finished afterwards. Calls that were open count as possibly charged. All sessions and open invitations end. Due collection is planned once after the hold.
+
+**Backups and erased data.** A backup keeps what was in it, including data erased later. It cannot be edited.
+
+- Delete backups on a schedule; 30 days is a sensible start. Until the last backup from before an erasure is gone, the data still exists and the operator can read it.
+- Never delete the newest erasure list, and keep it with every copy of the backups. An erasure that is in no list you still have comes back with an old backup. The API log line `"outcome":"erased"` holds the same id, so a list can be completed by hand: add `WORKSPACE,ID,2026-12-22T10:00:00.000Z` before the last line and raise the number in the last line, `end,N`.
+- Copies made by other tools, such as disk snapshots, are outside all of this.
+
+**Measured** on one laptop: 300,000 readings, a 31 MB file: backup 3.5 s, restore with one erasure 4.6 s. See `docs/evidence/p08.md`. These are not promises.
 
 ### Worker recovery and provider outage
 
@@ -155,7 +233,7 @@ Implemented 2026-12-22. The SQL below runs in `packages/queue/test/ai-runbook.te
 **Turn it on.**
 
 1. Read the provider's current price and data terms. Set a spend limit in the provider's own console as well.
-2. Put the provider, model and key in `.env`. Keep `AI_LIVE_DISPATCH=false`. `deploy/compose.yaml` fixes `AI_ENABLED` to `false`; with Compose, add the AI variables to its shared environment for the API and the worker.
+2. Put the provider, model and key in `.env`. Keep `AI_LIVE_DISPATCH=false`. Compose passes these variables to the API and the worker.
    Run the SQL with `psql -v name=value`, one `-v` for each `:name`.
 3. Record the price list. Prices are in millionths of a US dollar per million tokens, so 5 USD is `5000000`. Use the highest input and output price that can apply. `valid_until` forces a review: after it, reports stop.
 
@@ -183,7 +261,7 @@ FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT * FROM usage_policies WHERE scope_
 
 ~~~sql
 -- runbook:usage
-SELECT state, count(*) AS calls, sum(reserved_tokens) AS tokens, sum(reserved_cost_micros) / 1000000.0 AS usd
+SELECT state, sum(reserved_quantity) AS calls, sum(reserved_tokens) AS tokens, sum(reserved_cost_micros) / 1000000.0 AS usd
 FROM budget_reservations WHERE allowance_type = 'ai_attempt' GROUP BY state ORDER BY state;
 ~~~
 
@@ -202,7 +280,7 @@ UPDATE ai_rate_cards SET disabled_at = now() WHERE disabled_at IS NULL;
 
 **What is never sent.** Accounts with any official platform data are refused whatever the settings are. Names, handles, links, post text and ids are not in the request.
 
-**Restore.** Start restored systems with `AI_LIVE_DISPATCH=false`. Reservations are part of the backup, so usage after the backup is missing: lower the limits by what the provider shows.
+**Restore.** A restored system makes no call until `outbound:resume` (see Backup and restore). Reservations are part of the backup, so usage after the backup is missing: lower the limits by what the provider shows.
 
 ### Incident, deletion and secret loss
 
@@ -221,4 +299,4 @@ The application checks current allowed hosted domains on session use and product
 
 ## Existing-phase review status (2026-10-09)
 
-Production wildcard login is rejected. Expired/uncertain/rejected refresh tokens cannot be leased again, and X login rechecks scope permission and account generation. Live model dispatch now has complete metering and stays off by default (decision 0019). Backup file creation uses umask 077; the script does not itself encrypt dumps. Key-aware encrypted recovery, retention/erasure and credential associated-data binding are still unaccepted requirements. See [review evidence](evidence/p00-p08-logic-review.md).
+Production wildcard login is rejected. Expired/uncertain/rejected refresh tokens cannot be leased again, and X login rechecks scope permission and account generation. Live model dispatch now has complete metering and stays off by default (decision 0019). Encrypted recovery, the retention sweep and erasure were added on 2026-12-22 (decision 0020); credential binding on 2026-12-21. See [review evidence](evidence/p00-p08-logic-review.md).

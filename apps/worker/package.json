@@ -7,7 +7,10 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/main.js",
-    "credentials:reencrypt": "node dist/reencrypt-credentials.js"
+    "credentials:reencrypt": "node dist/reencrypt-credentials.js",
+    "outbound:status": "node dist/outbound.js status",
+    "outbound:hold": "node dist/outbound.js hold",
+    "outbound:resume": "node dist/outbound.js resume"
   },
   "dependencies": {
     "@ca/config": "workspace:*",

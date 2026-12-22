@@ -4,6 +4,7 @@ import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
 import { isFixtureEvidence, verifyDeclaredAuthorship, type IdentityEvidenceAdapter, type IdentityEvidenceCollector } from "@ca/domain";
 import { authorize } from "./access.js";
+import { assertOutboundAllowed } from "./outbound.js";
 import { encryptString, randomToken, sha256, type CredentialKeyring } from "./crypto.js";
 import { openStoredSecret } from "./credentials.js";
 
@@ -257,6 +258,7 @@ export async function beginOAuthAttempt(
   const expiresAt = new Date(Date.now() + OAUTH_TTL_MS);
   await withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "manage_connector");
+    await assertOutboundAllowed(client);
     if (input.intendedAccountId) await lockAccount(client, input.scopeId, input.intendedAccountId);
     await client.query(
       `INSERT INTO oauth_attempts (id, state_hash, actor_user_id, session_id, scope_id, provider, intended_account_id, pkce_verifier_ciphertext, nonce_hash, return_path, expires_at)
@@ -426,7 +428,11 @@ export async function upgradeManualAccount(
   if (new Set(posts.map((post) => post.postId)).size !== posts.length) throw new ContractError("VALIDATION_ERROR");
   if (new Set(posts.map((post) => post.externalPostId)).size !== posts.length) throw new ContractError("VALIDATION_ERROR");
   // Authorize and check the stub and its stored login before any provider request.
-  const login = await withTransaction(pool, (client) => lockStub(client, input, posts));
+  const login = await withTransaction(pool, async (client) => {
+    const locked = await lockStub(client, input, posts);
+    await assertOutboundAllowed(client);
+    return locked;
+  });
   const accessToken = openStoredSecret(input.keyring, {
     scopeId: input.scopeId, accountId: login.account.id, credentialId: login.credentialId, provider: login.account.platform,
     credentialVersion: login.credentialVersion, field: "access",

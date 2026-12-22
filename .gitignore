@@ -11,3 +11,6 @@ coverage/
 !.env.example
 *.log
 .DS_Store
+deploy/backups/
+*.dump.gpg
+backup-passphrase

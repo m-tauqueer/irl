@@ -31,6 +31,8 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 
 - [0019 — A separate opt-in for live AI calls](0019-live-ai-dispatch-gate.md): technical decision. `AI_ENABLED` alone never calls a model; live calls also need `AI_LIVE_DISPATCH`, a current price list and every ceiling.
 
+- [0020 — Erasing a scope, and restoring without bringing it back](0020-erasure-and-restore.md): technical decision. An owner erases a whole scope; content-free tombstones and usage totals stay; a restore reapplies erasures and holds outside calls until the operator ends the hold.
+
 ## Change protocol
 
 Record context, decision, rejected alternatives, consequences, evidence, affected documents and implementation tasks. Supersede an old record instead of deleting the history. Changing a default must not silently migrate existing observations or invalidate historical report semantics.

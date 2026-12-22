@@ -18,6 +18,6 @@ Unverified manual account stubs do not reserve global platform identities. OAuth
 
 No automatic personal/team move, selective sharing, cross-scope duplication or history merge. Admin departure does not delete shared data. Credential refresh/collection uses generation fencing so stale work cannot reactivate a connection.
 
-Deletion/reassignment needs an explicit separately designed policy; disconnection alone is not such a policy.
+Deletion/reassignment needs an explicit separately designed policy; disconnection alone is not such a policy. That policy is decision 0020: only erasing the whole scope releases a profile.
 
 See [TRD](../TRD.md), [security and operations](../SECURITY_AND_OPERATIONS.md), and P02/P03/P04.

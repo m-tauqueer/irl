@@ -2,7 +2,7 @@ import { Controller, Get, Inject, Param, Post, Query, Req, Res } from "@nestjs/c
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
-import { collectionStatus, providerAllowanceState, providerUsageSummary, addManualObservation, authorize, beginOAuthAttempt, createManualPost, createManualStub, credentialKeyring, disconnectVerifiedAccount, listAccountHealth, listScopePosts, parseImportCount, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
+import { collectionStatus, outboundHold, providerAllowanceState, providerUsageSummary, addManualObservation, authorize, beginOAuthAttempt, createManualPost, createManualStub, credentialKeyring, disconnectVerifiedAccount, listAccountHealth, listScopePosts, parseImportCount, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
 import { missingCapabilities, supportsPurpose, type CollectorRegistry } from "@ca/domain";
 import { requestAccountRefresh } from "@ca/queue";
 import { COLLECTOR_REGISTRY } from "./collector-registry.js";
@@ -120,7 +120,8 @@ export class AccountController {
     const accounts = await collectionStatus(pool, { actorUserId, scopeId });
     const usage = await providerUsageSummary(pool, { actorUserId, scopeId });
     const allowance = await providerAllowanceState(pool, { provider: "x", paidCollectionEnabled: config.paidCollectionEnabled });
-    return { accounts: accounts.map((account) => ({ ...account, source: this.sourceOf(account.adapterVersion) })), usage, allowance: { x: allowance }, connectable: { x: Boolean(config.xClientId && config.xClientSecret) } };
+    const held = (await outboundHold(pool)) !== null;
+    return { outboundHeld: held, accounts: accounts.map((account) => ({ ...account, source: this.sourceOf(account.adapterVersion) })), usage, allowance: { x: allowance }, connectable: { x: Boolean(config.xClientId && config.xClientSecret) } };
   }
 
   @Post("scopes/:scopeId/accounts/:accountId/posts")

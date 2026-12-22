@@ -7,6 +7,7 @@ import {
   type ActiveReportRuntime, type BundleRefusal, type DecodedResult, type EvidenceBundle, type PreparedReportRequest, type ReportDocument, type ReportFailure, type ReportRuntime, type ReportSubject,
 } from "@ca/domain";
 import { authorize } from "./access.js";
+import { assertOutboundAllowed, outboundHold } from "./outbound.js";
 import { MAX_REPORT_ATTEMPTS, admitReportAttempt, closeReportAllowance, lockReports, markReportAttempt, recoverReportAttempts, reportCeilings, settleReportAttempt, type CeilingState, type ReportUsage } from "./report-budget.js";
 import { loadReportEvidence } from "./report-evidence.js";
 
@@ -35,6 +36,7 @@ export async function acceptReportRequest(client: pg.PoolClient, input: AcceptIn
   if (options.reserve) await lockReports(client);
   await authorize(client, actorUserId, scopeId, "generate_ai");
   if (!canDispatch(runtime)) throw new ContractError("CAPABILITY_UNAVAILABLE");
+  await assertOutboundAllowed(client);
   const replay = await client.query<{ id: string; report_id: string | null; requested_by_user_id: string; same: boolean }>(
     "SELECT id, report_id, requested_by_user_id, subject = $3::jsonb AS same FROM report_requests WHERE scope_id = $1 AND operation_id = $2", [scopeId, input.operationId, JSON.stringify(input.subject)]);
   if (replay.rows[0]) {
@@ -85,8 +87,9 @@ async function fail(client: pg.PoolClient, row: Pick<RequestRow, "id" | "scope_i
  * Everything that can have changed since the request was accepted: the requester's access, the post and account, their
  * generation, the source policy, every fact, and who would write the report. Returns the rebuilt evidence, or the reason to stop.
  */
-async function recheck(client: pg.PoolClient, row: RequestRow, input: { runtime: ReportRuntime; allowedHostedDomains?: string[]; now: Date }): Promise<{ bundle: EvidenceBundle } | { stop: RequestFailure }> {
+async function recheck(client: pg.PoolClient, row: RequestRow, input: { runtime: ReportRuntime; allowedHostedDomains?: string[]; now: Date }, phase: "BEFORE_CALL" | "AFTER_CALL"): Promise<{ bundle: EvidenceBundle } | { stop: RequestFailure }> {
   if (!canDispatch(input.runtime)) return { stop: "AI_OFF" };
+  if (phase === "BEFORE_CALL" && await outboundHold(client)) return { stop: "AI_OFF" };
   try { await authorize(client, row.requested_by_user_id, row.scope_id, "generate_ai", input.allowedHostedDomains); }
   catch (error) { if (error instanceof ContractError) return { stop: "ACCESS_LOST" }; throw error; }
   let evidence;
@@ -115,7 +118,7 @@ export async function beginReportAttempt(pool: pg.Pool, input: AttemptInput): Pr
     const last = (await client.query<{ id: string; state: string; dispatched_at: Date | null }>("SELECT id, state, dispatched_at FROM budget_reservations WHERE allowance_type = 'ai_attempt' AND report_request_id = $1 ORDER BY attempt DESC LIMIT 1", [row.id])).rows[0];
     if (last?.state === "PENDING" && last.dispatched_at) return { action: "WAIT" as const };
     if (row.not_before && row.not_before > input.now) return { action: "WAIT" as const };
-    const checked = await recheck(client, row, input);
+    const checked = await recheck(client, row, input, "BEFORE_CALL");
     if ("stop" in checked) { await fail(client, row, checked.stop, input.now); return { action: "DONE" as const }; }
     const runtime = input.runtime as ActiveReportRuntime;
     const prepared = prepareReportRequest(runtime.provider, runtime.model, checked.bundle);
@@ -153,7 +156,7 @@ export async function finishReportAttempt(pool: pg.Pool, input: AttemptInput & {
         return { state: "QUEUED" as const };
       }
     }
-    const checked = await recheck(client, row, input);
+    const checked = await recheck(client, row, input, "AFTER_CALL");
     if ("stop" in checked) { await fail(client, row, checked.stop, input.now); return { state: "FAILED" as const }; }
     const read = readReport(input.decoded, checked.bundle);
     if (!read.ok) { await fail(client, row, read.reason, input.now); return { state: "FAILED" as const }; }
@@ -180,10 +183,11 @@ export async function abandonReportRequest(client: pg.PoolClient, input: { reque
   if (calling.rowCount === 0) await fail(client, row, input.code, input.now);
 }
 
-export type ReportAvailability = { status: "ON" } | { status: "OFF"; reason: "AI_DISABLED" | "LIVE_DISPATCH_OFF" | Exclude<CeilingState, "OPEN" | "BUSY"> } | { status: "BUSY" };
+export type ReportAvailability = { status: "ON" } | { status: "OFF"; reason: "AI_DISABLED" | "LIVE_DISPATCH_OFF" | "OUTBOUND_HOLD" | Exclude<CeilingState, "OPEN" | "BUSY"> } | { status: "BUSY" };
 async function availability(client: pg.PoolClient, input: { scopeId: string; userId: string; runtime: ReportRuntime; now: Date }): Promise<ReportAvailability> {
   if (input.runtime.mode === "OFF") return { status: "OFF", reason: input.runtime.reason };
   if (!canDispatch(input.runtime)) return { status: "OFF", reason: "AI_DISABLED" };
+  if (await outboundHold(client)) return { status: "OFF", reason: "OUTBOUND_HOLD" };
   const { state } = await reportCeilings(client, { ...input, runtime: input.runtime, newRequest: true });
   return state === "OPEN" ? { status: "ON" } : state === "BUSY" ? { status: "BUSY" } : { status: "OFF", reason: state };
 }
@@ -271,18 +275,6 @@ export async function readScopeReport(pool: pg.Pool, input: { actorUserId: strin
       generatedAt, asOf: bundle.asOf, latestObservedAt: bundle.latestObservedAt, knowledgeCutoffAt: bundle.knowledgeCutoffAt,
       freshness: !result.ok ? "SOURCES_CHANGED" : result.fingerprint === row.evidence_hash ? "CURRENT" : "NEWER_DATA",
       lastCollectionFailedAt: runs.rows[0]?.failed_at?.toISOString() ?? null, provider: row.provider, model: row.model, usage: row.usage,
-    };
-  });
-}
-
-export async function exportScopeFacts(pool: pg.Pool, input: { actorUserId: string; scopeId: string }): Promise<{ posts: Array<{ postId: string; publishedAt: string | null; deletionState: string }>; reports: Array<{ reportId: string; state: string }> }> {
-  return withTransaction(pool, async (client) => {
-    await authorize(client, input.actorUserId, input.scopeId, "read");
-    const posts = await client.query<{ id: string; published_at: Date | null; deletion_state: string }>("SELECT id, published_at, deletion_state FROM posts WHERE scope_id = $1 ORDER BY discovered_at", [input.scopeId]);
-    const reports = await client.query<{ id: string; state: string }>("SELECT id, state FROM analysis_reports WHERE scope_id = $1 ORDER BY created_at", [input.scopeId]);
-    return {
-      posts: posts.rows.map((row) => ({ postId: row.id, publishedAt: row.published_at?.toISOString() ?? null, deletionState: row.deletion_state })),
-      reports: reports.rows.map((row) => ({ reportId: row.id, state: row.state })),
     };
   });
 }

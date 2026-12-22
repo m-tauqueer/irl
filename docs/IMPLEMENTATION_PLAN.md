@@ -721,17 +721,19 @@ Status: operations fixtures recorded 2026-10-09. The real X milestone stays bloc
 
 ### P08.S02 — Backup, restore and privacy lifecycle
 
-**P08.S02.T01 — Implement and rehearse complete backup/restore [IN_PROGRESS]**
+**P08.S02.T01 — Implement and rehearse complete backup/restore [DONE]**
 - Dependencies: P08.S01.T02.
 - Accept: recover canonical data, histories, jobs/usage and encryption-key availability into an isolated environment with correct versions; paused providers cannot incur calls during restore.
 - Validate: actual backup→fresh restore→read observations→safe worker enable rehearsal; record measured recovery time and gap without invented SLOs. Artifacts: backup/restore scripts, runbook and sanitized rehearsal evidence.
 - Result (2026-10-09): a migrated fixture restored with 2 posts, 1 report, and 0 credentials. Dump 305 ms, restore 722 ms. The worker was not started. Evidence: `docs/evidence/p08.md`.
+- Result (2026-12-22): accepted on invented data, in decision 0018 order while P08.S01 waits for real X. Encrypted backup, restore into a new database in one transaction, observations read, a saved login opened with its key, and the built worker started without a call until the operator ended the hold. 31 MB: backup 3.5 s, restore 4.6 s. Evidence: `docs/evidence/p08.md`, decision 0020.
 
-**P08.S02.T02 — Verify retention, export, disconnect and deletion [IN_PROGRESS]**
+**P08.S02.T02 — Verify retention, export, disconnect and deletion [DONE]**
 - Dependencies: P08.S02.T01, P03.S02.T03.
 - Accept: documented provider-compatible lifecycle removes/retains correct personal/team records, derived reports/caches and cleanup metadata; late jobs cannot resurrect deleted data.
 - Validate: departed connecting admin, Personal erasure, workspace deletion, in-flight collection/AI and backup-retention review. Artifacts: lifecycle implementation/tests and privacy/retention documentation.
 - Result (2026-10-09): scope export returns posts and reports and no credential fields. Disconnect keeps history. Full scope erasure is not implemented. Evidence: `docs/evidence/p08.md`.
+- Result (2026-12-22): accepted on fixtures. Whole-scope erasure for Personal and workspaces, full export, a retention sweep, departed connecting admin, work in flight, and a restored older backup are tested. Erasing one account or post, and age limits per platform, do not exist. Evidence: `docs/evidence/p08.md`, decision 0020.
 
 ### P08.S03 — Self-host documentation and distribution review
 

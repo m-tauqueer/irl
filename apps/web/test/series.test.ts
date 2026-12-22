@@ -60,6 +60,7 @@ test("account health: only a working, on-time source reads as collecting", () =>
   assert.equal(healthOf(account("ACTIVE"), status({}, { lastOutcome: "RUNNING", lastAttemptAt: "2026-12-22T01:00:00Z" }), NOW).label, "A run has not finished");
   assert.equal(healthOf(account("ACTIVE"), status({}, { lastOutcome: "PARTIAL" }), NOW).label, "Partly collected");
   assert.deepEqual([healthOf(account("ACTIVE"), status(), NOW, "AVAILABLE").refreshable, healthOf(account("ACTIVE"), status({ heldUntil: "2026-12-22T13:00:00Z" }), NOW).refreshable], [true, false]);
+  assert.deepEqual([healthOf(account("ACTIVE"), status(), NOW, "AVAILABLE", true).label, healthOf(account("ACTIVE"), status(), NOW, "AVAILABLE", true).refreshable], ["Paused by the operator", false]);
   assert.equal(healthOf(account("REAUTH_REQUIRED"), status(), NOW).label, "Reconnect required");
   assert.equal(healthOf(account("DISCONNECTED"), status(), NOW).label, "Disconnected");
 });

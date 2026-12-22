@@ -8,6 +8,8 @@ export interface CollectionStatus {
   usage: { pendingUnits: string; uncertainUnits: string; confirmedEstimatedUnits: string; providerReportedUnits: string; confirmedWithoutProviderReport: number };
   allowance: Record<string, string>;
   connectable: Record<string, boolean>;
+  /** The operator holds every call to outside services, for example after a restore. */
+  outboundHeld?: boolean;
 }
 export type AccountStatus = CollectionStatus["accounts"][number];
 export interface Health { tone: "neutral" | "good" | "warn" | "bad"; label: string; detail: string; /** The reader should act or wait; shown on Overview. */ attention: boolean; stale: boolean; /** A refresh now would be refused before anything is asked of the provider. */ refreshable: boolean }
@@ -17,13 +19,14 @@ const FAILURE: Record<string, string> = {
   THROTTLE: "the provider limited requests", PROVIDER_RATE_LIMITED: "the provider limited requests", PERMISSION: "the provider refused the connection", REAUTH_REQUIRED: "the provider refused the connection",
   TRANSIENT: "a temporary provider error", TIMEOUT: "the provider did not answer in time", INVALID_RESPONSE: "the provider's answer could not be read", UNSUPPORTED: "the provider does not support this read",
   BUDGET_EXHAUSTED: "the usage allowance is used up", CAPABILITY_UNAVAILABLE: "the source is turned off",
+  OUTBOUND_PAUSED: "the operator paused outside calls", RESTORED: "the installation was restored from a backup while it ran",
 };
 export const failureText = (reason: string | null): string => reason === null ? "an unknown reason" : FAILURE[reason] ?? reason.toLowerCase().replaceAll("_", " ");
 /** A planned run this late has been missed. */
 const OVERDUE_MS = 60 * 60 * 1000;
 
 /** One state per account, worst first. A recent attempt never makes old data look fresh. */
-export function healthOf(account: AccountHealth, status: AccountStatus | undefined, now: Date, allowance?: string): Health {
+export function healthOf(account: AccountHealth, status: AccountStatus | undefined, now: Date, allowance?: string, outboundHeld = false): Health {
   const calm = (tone: Health["tone"], label: string, detail: string): Health => ({ tone, label, detail, attention: false, stale: false, refreshable: false });
   const alert = (tone: Health["tone"], label: string, detail: string): Health => ({ tone, label, detail, attention: true, stale: true, refreshable: false });
   switch (account.connectionStatus) {
@@ -36,6 +39,7 @@ export function healthOf(account: AccountHealth, status: AccountStatus | undefin
   }
   if (!status) return alert("warn", "Status unavailable", "Collection status could not be read.");
   if (status.source.state !== "AVAILABLE") return alert("warn", "Source turned off", "This installation does not collect from this source. Nothing new arrives until an operator turns it on.");
+  if (outboundHeld) return alert("warn", "Paused by the operator", "Calls to outside services are on hold. Nothing new is collected until the operator ends the hold.");
   if (status.heldUntil && Date.parse(status.heldUntil) > now.getTime()) return alert("warn", "On hold", "The provider asked for a pause.");
   if ((allowance !== undefined && allowance !== "AVAILABLE") || status.purposes.some((item) => item.lastPlanOutcome?.startsWith("BUDGET_PAUSED"))) return alert("warn", "Paused by the usage allowance", "No provider allowance is available, so nothing new is collected.");
   const posts = status.purposes.find((item) => item.purpose === "POST_METRICS");

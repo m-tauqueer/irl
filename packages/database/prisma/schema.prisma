@@ -136,6 +136,8 @@ model InstallationConfig {
   id                 String   @id @db.Uuid
   deploymentCutoffAt DateTime @map("deployment_cutoff_at") @db.Timestamptz(3)
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  outboundHoldAt     DateTime? @map("outbound_hold_at") @db.Timestamptz(3)
+  outboundHoldReason String?   @map("outbound_hold_reason")
 
   @@map("installation_config")
 }
@@ -615,6 +617,8 @@ model BudgetReservation {
   reportRequestId String?          @map("report_request_id") @db.Uuid
   reservedTokens  BigInt?          @map("reserved_tokens")
   reservedCostMicros BigInt?       @map("reserved_cost_micros")
+  // Set on usage totals kept after their scope was erased; such a row names no account, request or operation.
+  erasedAt        DateTime?        @map("erased_at") @db.Timestamptz(3)
   ledgerEntries   UsageLedgerEntry[]
   providerAllowance ProviderAllowance? @relation(fields: [providerAllowanceId], references: [id], map: "budget_reservations_provider_allowance_fkey")
 
@@ -743,4 +747,25 @@ model ApplicationJob {
 
   @@unique([scopeId, idempotencyKey])
   @@map("application_jobs")
+}
+
+// Content-free record of an erasure. Written by erase_scope and erase_sign_in in migration SQL; never removed.
+model ErasureTombstone {
+  subjectId   String   @id @map("subject_id") @db.Uuid
+  subjectKind String   @map("subject_kind")
+  erasedAt    DateTime @map("erased_at") @db.Timestamptz(3)
+
+  @@map("erasure_tombstones")
+}
+
+model ErasureConfirmation {
+  id          String   @id @db.Uuid
+  scopeId     String   @map("scope_id") @db.Uuid
+  actorUserId String   @map("actor_user_id") @db.Uuid
+  sessionId   String   @map("session_id") @db.Uuid
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+  startedAt   DateTime? @map("started_at") @db.Timestamptz(3)
+
+  @@index([scopeId], map: "erasure_confirmations_scope_idx")
+  @@map("erasure_confirmations")
 }

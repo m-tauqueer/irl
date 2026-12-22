@@ -28,6 +28,7 @@ export function subjectRange(subject: Subject): string | null {
 const OFF: Record<string, { title: string; text: string }> = {
   AI_DISABLED: { title: "AI reports are off", text: "This installation has no AI provider set up." },
   LIVE_DISPATCH_OFF: { title: "AI reports are off", text: "An AI provider is set up, but the operator has not allowed it to be called." },
+  OUTBOUND_HOLD: { title: "AI reports are paused", text: "The operator has paused every call to outside services. Stored reports stay readable." },
   RATE_CARD_MISSING: { title: "AI reports are paused", text: "The operator's price list is missing or out of date, so the cost of a report cannot be limited." },
   LIMITS_UNSET: { title: "AI reports are off for this scope", text: "The operator has not set a usage limit above 0 here." },
   LIMIT_REACHED: { title: "The AI limit is used up", text: "No new report can be requested until the operator raises the limit. Stored reports stay readable." },
@@ -54,7 +55,7 @@ const FAILURE: Record<string, { text: string; retry: boolean }> = {
   EVIDENCE_CHANGED: { text: "The data or the connection changed before the report was finished.", retry: true },
   POLICY_BLOCKED: { text: "Collected platform data arrived on this account. It may not be sent to a model.", retry: false },
   SETTINGS_CHANGED: { text: "The operator changed the AI settings before the report was written.", retry: true },
-  AI_OFF: { text: "The operator turned AI reports off before this one was sent.", retry: true },
+  AI_OFF: { text: "The operator turned AI reports or all outside calls off before this one was sent.", retry: true },
   LIMIT_REACHED: { text: "The usage limit was reached before this report was sent.", retry: true },
   WORKER_FAILED: { text: "The report was not finished by the worker. No text was received.", retry: true },
 };

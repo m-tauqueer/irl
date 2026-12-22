@@ -22,6 +22,8 @@ export function formatCount(value: string | number): string {
   return `${match[1] ? "−" : ""}${match[2]!.replace(/\B(?=(\d{3})+$)/g, ",")}${match[3] ?? ""}`;
 }
 
+/** "1 post", "1,204 posts". */
+export const counted = (value: number, noun: string): string => `${formatCount(value)} ${noun}${value === 1 ? "" : "s"}`;
 export function formatSigned(value: string | number): string {
   const text = String(value);
   return /^-|^0(\.0+)?$/.test(text) ? formatCount(text) : `+${formatCount(text)}`;

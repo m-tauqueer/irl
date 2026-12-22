@@ -12,6 +12,6 @@ export async function loadAccounts(scopeId: string, now: Date): Promise<Loaded<A
   const status = collection.ok ? collection.data : null;
   return { ok: true, data: { collection: status, readAt: now, accounts: accounts.data.map((account) => {
     const own = status?.accounts.find((item) => item.accountId === account.accountId);
-    return { ...account, label: handleOf(account), status: own, health: healthOf(account, own, now, status?.allowance[account.platform]) };
+    return { ...account, label: handleOf(account), status: own, health: healthOf(account, own, now, status?.allowance[account.platform], status?.outboundHeld) };
   }) } };
 }

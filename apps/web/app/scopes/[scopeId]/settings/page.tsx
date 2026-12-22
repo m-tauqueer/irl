@@ -2,6 +2,7 @@ import { canManage, load, type ScopeDetail } from "../../../../lib/api";
 import { ROLE_LABEL } from "../../../../lib/format";
 import { ActionForm } from "../../../action-form";
 import { Badge, Card, PageHead, Time } from "../../../ui";
+import { EraseForm } from "./erase-form";
 import { Unavailable } from "../../../unavailable";
 
 export const metadata = { title: "Settings" };
@@ -11,8 +12,8 @@ interface WorkspaceSettings extends ScopeDetail {
 }
 const LAST_OWNER = { CONFLICT: "A workspace needs an owner. Transfer ownership first." };
 
-function ExportCard({ base }: { base: string }) {
-  return <Card title="Export"><p>Downloads this scope&apos;s list of posts and reports as JSON. Posts carry their id, publication time and whether they were deleted; reports carry their id and state. Counts are not included, and nothing comes from another scope.</p><div><a className="btn" href={`/api/v1/scopes/${base}/export`} download>Download export</a></div></Card>;
+function ExportCard({ base, manages }: { base: string; manages: boolean }) {
+  return <Card title="Export"><p>Downloads what is stored for this scope as one JSON file: members with their email addresses, accounts, posts, every reading, reports, imports, collection runs and usage{manages ? ", with invitations and activity" : ". Former members, invitations and activity are for owners and admins"}. Saved logins and keys are never included, and nothing comes from another scope.</p><div><a className="btn" href={`/api/v1/scopes/${base}/export`} download>Download export</a></div></Card>;
 }
 
 export default async function SettingsPage({ params }: { params: Promise<{ scopeId: string }> }) {
@@ -24,7 +25,8 @@ export default async function SettingsPage({ params }: { params: Promise<{ scope
     <PageHead title="Settings">Personal</PageHead>
     <Card title="Who can see this scope"><p>Only you. Joining a workspace does not share your Personal accounts, posts or reports, and workspace admins cannot open them.</p></Card>
     <Card title="Accounts"><p>Connections and manual entry are on the <a href={`/scopes/${base}/accounts`}>Accounts</a> page.</p></Card>
-    <ExportCard base={base} />
+    <ExportCard base={base} manages />
+    <Card title="Erase my Personal data"><p>Erases every account, post, reading and report in this scope. Workspaces are not touched. You see what goes before you decide.</p><EraseForm base={base} label="Erase Personal data" /></Card>
   </div>;
   const loaded = await load<WorkspaceSettings>(`/workspaces/${base}`);
   if (!loaded.ok) return <Unavailable code={loaded.code} title="Settings" />;
@@ -51,7 +53,8 @@ export default async function SettingsPage({ params }: { params: Promise<{ scope
       <Card title="Pending invitations">{workspace.invites.length === 0 ? <p className="muted">None.</p> : <ul className="people">{workspace.invites.map((invite) => <li key={invite.inviteId}><div><strong>{invite.email}</strong><span className="muted small">{ROLE_LABEL[invite.role]}, ends <Time at={invite.expiresAt} /></span></div>
         <ActionForm endpoint={`/api/v1/workspaces/${base}/invites/${invite.inviteId}/revoke`} label="Revoke invitation" variant="default" done="Revoked." subject={invite.email} /></li>)}</ul>}</Card>
     </div> : <Card title="Invitations"><p className="muted">Owners and admins invite people and manage connections.</p></Card>}
-    <ExportCard base={base} />
+    <ExportCard base={base} manages={manages} />
     <Card title="Leave this workspace">{lastOwner ? <p>You are the only owner. Transfer ownership before you leave.</p> : <ActionForm endpoint={`/api/v1/workspaces/${base}/leave`} label="Leave workspace" variant="danger" redirectTo="/scopes" messages={LAST_OWNER} confirm="You lose access at once. Accounts and history stay with the workspace." />}</Card>
+    {workspace.role === "OWNER" && <Card title="Erase this workspace"><p>Erases the workspace and everything in it, for every member. To keep it and only leave, transfer ownership instead.</p><EraseForm base={base} label="Erase workspace" /></Card>}
   </div>;
 }

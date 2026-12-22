@@ -4,6 +4,7 @@ import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
 import { CREDENTIAL_ENVELOPE_VERSION, sealCredential, sha256, type CredentialKeyring } from "./crypto.js";
 import { authorize } from "./access.js";
+import { assertOutboundAllowed } from "./outbound.js";
 
 const TOKEN_URL = "https://api.x.com/2/oauth2/token";
 
@@ -72,6 +73,7 @@ export async function saveXLogin(
     if (!row || row.consumed_at || row.expires_at.getTime() <= Date.now() || !row.pkce_verifier_ciphertext || !row.intended_account_id) throw new ContractError("CONFLICT");
     if (row.actor_user_id !== input.actorUserId || row.session_id !== input.sessionId || row.provider !== "x") throw new ContractError("FORBIDDEN_SCOPE");
     await authorize(client, input.actorUserId, row.scope_id, "manage_connector");
+    await assertOutboundAllowed(client);
     const account = await client.query<{ identity_status: string; connection_status: string; platform: string; generation: number }>(
       "SELECT identity_status, connection_status, platform, generation FROM scope_accounts WHERE id = $1 AND scope_id = $2",
       [row.intended_account_id, row.scope_id],

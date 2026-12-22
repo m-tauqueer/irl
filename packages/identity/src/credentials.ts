@@ -3,6 +3,7 @@ import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
 import { authorize, type ActorAccess } from "./access.js";
+import { assertOutboundAllowed } from "./outbound.js";
 import { CREDENTIAL_ENVELOPE_VERSION, openCredential, sealCredential, type CredentialBinding, type CredentialKeyring } from "./crypto.js";
 
 const LEASE_MS = 30_000;
@@ -130,6 +131,8 @@ export async function claimRefreshLease(
 ): Promise<RefreshLease> {
   const now = input.now ?? new Date();
   return withTransaction(pool, async (client) => {
+    // A lease is taken to call the provider.
+    await assertOutboundAllowed(client);
     // Use the same account-before-credential order as disconnect/replacement.
     await client.query(`SELECT scope_accounts.id FROM scope_accounts JOIN credentials ON credentials.account_id = scope_accounts.id AND credentials.scope_id = scope_accounts.scope_id
       WHERE credentials.id = $1 AND credentials.scope_id = $2 FOR UPDATE OF scope_accounts`, [input.credentialId, input.scopeId]);

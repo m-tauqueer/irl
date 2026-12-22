@@ -166,7 +166,7 @@ test("settings follow the role, and a destructive action asks first", async () =
     }
     await context.close();
   }
-  assert.deepEqual(seen.alice, ["Remove member: bo@example.com", "Transfer ownership: bo@example.com", "Remove member: cleo@example.com", "Transfer ownership: cleo@example.com", "Remove member: dana@example.com", "Transfer ownership: dana@example.com", "Create invitation"]);
+  assert.deepEqual(seen.alice, ["Remove member: bo@example.com", "Transfer ownership: bo@example.com", "Remove member: cleo@example.com", "Transfer ownership: cleo@example.com", "Remove member: dana@example.com", "Transfer ownership: dana@example.com", "Create invitation", "Erase workspace"]);
   assert.deepEqual(seen.bo, ["Remove member: cleo@example.com", "Remove member: dana@example.com", "Create invitation", "Leave workspace"]);
   assert.deepEqual(seen.cleo, ["Leave workspace"]);
 });

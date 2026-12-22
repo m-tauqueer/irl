@@ -52,8 +52,16 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?GOOGLE_CLIENT_SECRET is required}
       GOOGLE_ALLOWED_HOSTED_DOMAINS: ${GOOGLE_ALLOWED_HOSTED_DOMAINS:?GOOGLE_ALLOWED_HOSTED_DOMAINS is required}
-      AI_ENABLED: "false"
-      PAID_COLLECTION_ENABLED: "false"
+      # Optional, empty unless .env sets them. A real model call also needs a price list and limits (decision 0019).
+      CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS: ${CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS:-}
+      X_CLIENT_ID: ${X_CLIENT_ID:-}
+      X_CLIENT_SECRET: ${X_CLIENT_SECRET:-}
+      AI_ENABLED: ${AI_ENABLED:-false}
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_LIVE_DISPATCH: ${AI_LIVE_DISPATCH:-false}
+      PAID_COLLECTION_ENABLED: ${PAID_COLLECTION_ENABLED:-false}
       AUTO_RECHARGE: "false"
     ports:
       - "3001:3001"
@@ -99,6 +107,33 @@ services:
       - "3000:3000"
     depends_on:
       api:
+        condition: service_healthy
+
+  # Backup, restore and the erasure list, run on demand: docker compose run --rm ops backup.sh /backups
+  # It gets no credential key and starts only when named. Files it writes belong to root.
+  ops:
+    profiles: ["ops"]
+    image: postgres:18
+    entrypoint: ["/bin/bash", "-c", 'script="$$1"; shift; exec "/irl/scripts/$$script" "$$@"', "ops"]
+    environment:
+      PGHOST: postgres
+      PGUSER: irl
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      PGDATABASE: irl
+      IRL_MIGRATIONS_DIR: /irl/migrations
+      BACKUP_PASSPHRASE_FILE: /run/secrets/backup-passphrase
+    volumes:
+      - ../scripts:/irl/scripts:ro
+      - ../packages/database/prisma/migrations:/irl/migrations:ro
+      - ${BACKUP_DIRECTORY:-./backups}:/backups
+      - type: bind
+        source: ${BACKUP_PASSPHRASE_FILE:-/etc/irl/backup-passphrase}
+        target: /run/secrets/backup-passphrase
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      postgres:
         condition: service_healthy
 
 volumes:

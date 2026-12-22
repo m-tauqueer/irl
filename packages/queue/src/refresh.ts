@@ -4,7 +4,7 @@ import type { PgBoss } from "pg-boss";
 import { ContractError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
 import { runtimeFor, type CollectionPurpose, type CollectorRegistry } from "@ca/domain";
-import { authorize, COMMAND_ADMISSION_LOCK, providerAllowanceState, providerLimitsOpen, reserveCommandWith } from "@ca/identity";
+import { assertOutboundAllowed, authorize, COMMAND_ADMISSION_LOCK, providerAllowanceState, providerLimitsOpen, reserveCommandWith } from "@ca/identity";
 import type { JobKind } from "./command.js";
 import { enqueueWithin, releaseDeadJobs } from "./worker.js";
 
@@ -59,6 +59,7 @@ async function checkRefreshable(client: pg.PoolClient, input: RefreshInput, purp
   if (!row) throw new ContractError("NOT_FOUND");
   if (row.connection_status === "REAUTH_REQUIRED") throw new ContractError("REAUTH_REQUIRED");
   if (row.connection_status !== "ACTIVE" || !row.adapter_version) throw new ContractError("CAPABILITY_UNAVAILABLE");
+  await assertOutboundAllowed(client);
   const runtime = runtimeFor(input.registry, row.adapter_version, purpose);
   const now = input.now ?? new Date();
   if (row.collection_not_before && now.getTime() < row.collection_not_before.getTime()) throw new ContractError("PROVIDER_RATE_LIMITED");

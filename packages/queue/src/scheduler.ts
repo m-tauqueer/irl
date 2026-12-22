@@ -12,7 +12,7 @@ import {
   type CollectorRegistry,
   type PollingPolicy,
 } from "@ca/domain";
-import { COMMAND_ADMISSION_LOCK, listPollCandidates, providerAllowanceState, providerLimitsOpen, recoverStaleReservations, resetDiscoveryCheckpointWith, type AllowanceState } from "@ca/identity";
+import { COMMAND_ADMISSION_LOCK, listPollCandidates, outboundHold, providerAllowanceState, providerLimitsOpen, recoverStaleReservations, resetDiscoveryCheckpointWith, type AllowanceState } from "@ca/identity";
 import { classifyOperationalError, writeLog } from "@ca/observability";
 import { PURPOSE_JOB, collectionCoalesceKey, deterministicOperationId } from "./refresh.js";
 import { enqueueWithin, releaseDeadJobs } from "./worker.js";
@@ -38,6 +38,8 @@ export interface TickResult {
   planned: Array<{ accountId: string; purpose: CollectionPurpose; operationId: string; newPass: boolean }>;
   skipped: Array<{ accountId: string; purpose: CollectionPurpose; reason: string; nextRunAt: string }>;
   releasedJobs: number;
+  /** True when outside calls are on hold, so nothing was planned. */
+  held?: boolean;
   recovered: { released: number; uncertain: number };
 }
 
@@ -74,6 +76,8 @@ export async function runSchedulerTick(options: SchedulerOptions): Promise<TickR
     // Serialize enqueues with user refreshes so coalescing sees one consistent in-flight set.
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [COMMAND_ADMISSION_LOCK]);
     result.releasedJobs = await releaseDeadJobs(client);
+    // Nothing is planned while outside calls are on hold; due work stays due and runs once afterwards.
+    if (await outboundHold(client)) { result.held = true; return; }
     await client.query(
       `INSERT INTO collection_schedules (account_id, scope_id, purpose, next_run_at)
        SELECT scope_accounts.id, scope_accounts.scope_id, purpose, $1

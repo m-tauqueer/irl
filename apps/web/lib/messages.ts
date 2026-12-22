@@ -10,6 +10,7 @@ const MESSAGES: Record<string, string> = {
   BUDGET_EXHAUSTED: "The usage allowance is used up. Nothing was requested from the provider.",
   COOLDOWN_ACTIVE: "This was refreshed recently. Try again after the cooldown.",
   PROVIDER_RATE_LIMITED: "The provider asked us to wait. Collection resumes after the hold ends.",
+  OUTBOUND_PAUSED: "The operator has paused calls to outside services. Nothing was requested or counted.",
   REAUTH_REQUIRED: "The connection must be authorized again before it can collect.",
   ACCOUNT_OWNERSHIP_CONFLICT: "That social profile cannot be connected here.",
   SERVICE_UNAVAILABLE: "The service did not answer. Wait a moment, then try again.",

@@ -219,6 +219,8 @@ A refresh timeout/crash may already have rotated a one-use refresh token. Mark t
 
 Disconnect increments generation and stops admission of new work. In-flight responses check generation again before commit. Retain history and owning scope subject to provider retention/deletion requirements; erase/revoke credential material when appropriate.
 
+Implemented 2026-12-22: whole-scope erasure through `erase_scope`, content-free tombstones, retained usage totals, and an installation-wide outbound hold (decision 0020). Erasing a single account is not implemented.
+
 Account deletion is distinct from disconnect. It pauses and fences work, applies source/derived deletion rules, and leaves only a minimal non-content tombstone if legally and technically permitted. A deletion does not silently transfer history. Any later reassignment requires a separately designed ownership/deletion policy.
 
 ## 8. Collector interface

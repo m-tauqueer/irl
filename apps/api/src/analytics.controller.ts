@@ -1,6 +1,9 @@
 import { Controller, Get, Inject, Param, Post, Query, Req, Res } from "@nestjs/common";
+import type { ServerResponse } from "node:http";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { ContractError } from "@ca/contracts";
-import { audienceChange, exportScopeFacts, listPostFacts, listPostObservations, parseAnalyticsInstant, listScopeReports, loadPostAnalytics, loadPostCohort, parsePostMetric, parseReportSubject, readScopeReport, scopeOverview } from "@ca/identity";
+import { audienceChange, exportScope, listPostFacts, listPostObservations, parseAnalyticsInstant, listScopeReports, loadPostAnalytics, loadPostCohort, parsePostMetric, parseReportSubject, readScopeReport, scopeOverview } from "@ca/identity";
 import type { ReportRuntime } from "@ca/domain";
 import { requestReport } from "@ca/queue";
 import { ApiDatabase } from "./database.service.js";
@@ -103,16 +106,20 @@ export class AnalyticsController {
     });
   }
 
-  /** The scope's post and report records as a file. The body and the file name both carry the scope id. */
+  /** Everything stored for the scope, as one JSON file, except secrets. The body and the file name carry the scope id. */
   @Get("scopes/:scopeId/export")
-  async export(@Param("scopeId") id: string, @Req() request: ApiRequest, @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void }) {
+  async export(@Param("scopeId") id: string, @Req() request: ApiRequest, @Res() response: ServerResponse): Promise<void> {
     const pool = this.database.getPool();
     const actorUserId = await authenticatedUser(pool, request);
     const scopeId = uuid(id);
-    const facts = await exportScopeFacts(pool, { actorUserId, scopeId });
-    const exportedAt = new Date().toISOString();
-    response.setHeader("content-disposition", `attachment; filename="irl-export-${scopeId}-${exportedAt.slice(0, 10)}.json"`);
-    return { format: "irl-scope-export-v1", scopeId, exportedAt, ...facts };
+    const now = new Date();
+    const parts = exportScope(pool, { actorUserId, scopeId, now });
+    // The first part checks access, so a refusal is still an ordinary error answer.
+    const first = await parts.next();
+    response.setHeader("content-type", "application/json; charset=utf-8");
+    response.setHeader("content-disposition", `attachment; filename="irl-export-${scopeId}-${now.toISOString().slice(0, 10)}.json"`);
+    // A failure later on cuts the connection, so a partial file never looks like a finished download.
+    await pipeline(Readable.from((async function* () { yield first.value; yield* parts; })()), response).catch(() => undefined);
   }
 
   /** Stored reports, requests in progress or failed, and whether a new one can be asked for now, with the reason. */

@@ -11,9 +11,11 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
+  // A whole-scope export or erasure can take longer than a page.
+  const long = path[0] === "scopes" && (path[2] === "export" || path[2] === "erasure");
   try {
     const upstream = await fetch(target, {
-      method: request.method, headers, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(15000),
+      method: request.method, headers, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(long ? 10 * 60_000 : 15000),
       ...(request.method === "POST" ? { body: request.body, duplex: "half" } : {}),
     } as RequestInit);
     const outgoing = new Headers({ "cache-control": "no-store", "referrer-policy": "no-referrer" });

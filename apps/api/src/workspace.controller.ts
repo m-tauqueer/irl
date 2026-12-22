@@ -2,9 +2,10 @@ import { Controller, Get, Param, Post, Req } from "@nestjs/common";
 import { loadOperatorConfig } from "@ca/config";
 import { withTransaction } from "@ca/database";
 import { ContractError } from "@ca/contracts";
-import { acceptInvite, authorize, createInvite, createWorkspace, leaveWorkspace, listAuthorizedScopes, previewInvite, removeMember, requireScopedPost, revokeInvite, transferOwner } from "@ca/identity";
+import { acceptInvite, authorize, beginErasure, createInvite, createWorkspace, eraseScope, leaveWorkspace, listAuthorizedScopes, previewInvite, removeMember, requireScopedPost, revokeInvite, transferOwner, type ErasurePreview } from "@ca/identity";
 import { ApiDatabase } from "./database.service.js";
-import { authenticatedUser, textField, uuid, type ApiRequest } from "./http-contract.js";
+import { createOperationId, writeLog } from "@ca/observability";
+import { authenticatedSession, authenticatedUser, textField, uuid, type ApiRequest } from "./http-contract.js";
 
 @Controller()
 export class WorkspaceController {
@@ -42,6 +43,22 @@ export class WorkspaceController {
       await requireScopedPost(client, scopeId, postId);
       return { scopeId, postId };
     });
+  }
+  /** Shows what an erasure would remove and opens a ten-minute confirmation for this session. Removes nothing. */
+  @Post("scopes/:scopeId/erasure")
+  async askErasure(@Param("scopeId") id: string, @Req() request: ApiRequest): Promise<{ status: "ASKED" } & ErasurePreview> {
+    const pool = this.database.getPool();
+    const actor = await authenticatedSession(pool, request, true);
+    return { status: "ASKED", ...await beginErasure(pool, { actorUserId: actor.userId, sessionId: actor.sessionId, scopeId: uuid(id) }) };
+  }
+  @Post("scopes/:scopeId/erasure/confirm")
+  async erase(@Param("scopeId") id: string, @Req() request: ApiRequest): Promise<{ ok: true; signIn: "REMOVED" | "KEPT" | null }> {
+    const pool = this.database.getPool();
+    const actor = await authenticatedSession(pool, request, true);
+    const erased = await eraseScope(pool, { actorUserId: actor.userId, sessionId: actor.sessionId, scopeId: uuid(id), confirmation: uuid(request.body?.confirmation), phrase: textField(request.body?.phrase, 120) });
+    // The same opaque ids as the tombstones: an operator who loses the disk can complete the erasure list from the log.
+    for (const item of erased.tombstones) writeLog({ service: "api", operationId: createOperationId(), outcome: "erased", message: `erasure ${item.kind} ${item.id}` });
+    return { ok: true, signIn: erased.signIn };
   }
   @Post("scopes/:scopeId/refresh")
   async refresh(@Param("scopeId") id: string, @Req() request: ApiRequest) {
