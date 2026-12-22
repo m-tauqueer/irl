@@ -12,9 +12,9 @@ Layouts were checked against real public files, used locally only. None is store
 
 | Format | Evidence | What is read | State |
 | --- | --- | --- | --- |
-| X Content CSV, current | 11 files, 3,047 usable posts. The day in every row equals the UTC day in its post number. | Posts, 13 counts | Likes, replies, reposts and impressions stored |
+| X Content CSV, current | 10 files, 3,051 usable posts. The day in every row equals the UTC day in its post number. | Posts, 13 counts | Likes, replies, reposts and impressions stored |
 | X Content CSV, older | 1 file, 43 posts. The written day is up to one day off. | As above | As above |
-| Instagram CSV (Meta Business Suite) | 14 files with usable rows, 3 languages. Publish time fits Pacific time; 5 rows in otherwise good files do not and are refused. | Posts, 7 counts | Read only |
+| Instagram CSV (Meta Business Suite) | 13 files with usable rows (770 of 775), 3 languages. Publish time fits Pacific time; 5 rows in otherwise good files do not and are refused. | Posts, 7 counts | Read only |
 | LinkedIn single-post XLSX | **1 file.** Its clock is the reader's own zone; the post number gives the instant. | One post, up to 12 counts | Read only |
 | LinkedIn aggregate XLSX, English | 5 files (one is another project's test file) | `Total followers on <date>` only | Read only |
 
