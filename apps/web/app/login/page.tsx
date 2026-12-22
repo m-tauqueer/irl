@@ -10,6 +10,6 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <h1>Sign in to irl</h1>
     <p>Use your company Google account. An email address from that domain is not enough on its own.</p>
     <p><a className="btn btn-primary" href={start}>Continue with Google</a></p>
-    <p className="muted small">Signing in opens your private Personal scope. Joining a workspace needs an invitation.</p>
+    <p className="muted small">Signing in opens your private Personal workspace. Joining a shared one needs an invitation.</p>
   </Card>;
 }

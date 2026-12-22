@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { axe, content, launch, open, ready, shot } from "./helpers.mjs";
+import { SIZES, axe, content, launch, noSidewaysScroll, open, ready, shot } from "./helpers.mjs";
 
 let app, page, context;
 test.before(async () => { app = await launch("irl_fixture_analytics"); ({ page, context } = await app.as("alice")); });
@@ -11,33 +11,148 @@ const only = (section, key, range) => `${app.scope("northwind", section)}?range=
 const api = async (path) => (await context.request.get(`/api/v1${path}`)).json();
 const grouped = (value) => value.replace(/\B(?=(\d{3})+$)/g, ",");
 
-test("the overview shows the API's totals for the chosen account and range, and keeps the choice", async () => {
+test("a choice applies at once, stays in the address, and the overview shows the API's figures", async () => {
   await open(page, app.scope("northwind"));
+  await page.getByRole("button", { name: "Apply", includeHidden: true }).waitFor({ state: "hidden" });
   await page.getByLabel("Range").selectOption("30");
+  await page.waitForURL(/range=30/);
+  await ready(page);
   await page.getByRole("form", { name: "Filters" }).getByLabel("Account").selectOption({ label: "@northwind" });
-  await page.getByRole("button", { name: "Apply" }).click();
-  await page.waitForURL(/range=30&accountId=/);
+  await page.waitForURL(/range=30&accountId=[0-9a-f]/);
   await ready(page);
   const to = new Date();
   const facts = await api(`/scopes/${app.ids.scopes.northwind}/overview?from=${new Date(to - 30 * 86_400_000).toISOString()}&to=${to.toISOString()}&accountId=${app.ids.accounts.northwind}`);
   const text = await content(page);
   for (const metric of facts.lifetime[0].metrics) assert.ok(text.includes(grouped(metric.total)), `${metric.metric} ${metric.total}`);
   for (const metric of facts.windowChange[0].metrics) assert.ok(text.includes(`+${grouped(metric.netChange)}`), `${metric.metric} change`);
+  for (const metric of facts.growthSinceFirst[0].metrics) assert.ok(text.includes(`+${grouped(metric.netChange)}`), `${metric.metric} since first reading`);
+  // The first thing on the page is what grew; the totals come after it.
+  assert.ok(text.indexOf("Change over the range") < text.indexOf("Top posts") && text.indexOf("Top posts") < text.indexOf("Posts published in the range"));
   assert.equal(await page.getByRole("slider", { name: /^Followers:/ }).count(), 1);
   assert.doesNotMatch(text, /@field_notes[,:]|need attention|launch-teaser/);
   await page.reload();
   await ready(page);
   assert.equal(await page.getByLabel("Range").inputValue(), "30");
+  // "Choose dates" opens the dates first; a finished date applies.
   await page.getByLabel("Range").selectOption("custom");
   await page.getByLabel("From (UTC)").fill("2020-01-01");
-  await page.getByRole("button", { name: "Apply" }).click();
+  await page.getByLabel("From (UTC)").blur();
   await page.getByText("A range covers at most 366 days").waitFor();
+});
+
+test("filters work without JavaScript, with a button", async () => {
+  const plain = await app.browser.newContext({ baseURL: app.base, javaScriptEnabled: false });
+  // The same person in a browser that never ran a script.
+  await plain.addCookies((await context.cookies()).filter((cookie) => cookie.name !== "irl_js"));
+  const still = await plain.newPage();
+  await still.goto(app.scope("northwind", "posts"));
+  assert.equal(await still.locator(".skeleton").first().isVisible(), false, "the page is not left on its loading picture");
+  await still.getByLabel("Range").selectOption("90");
+  await still.getByLabel("Sort by").selectOption("likes");
+  await still.getByRole("button", { name: "Apply" }).click();
+  await still.waitForURL(/range=90.*sort=likes/);
+  // The whole page of posts is there, not the first piece of it.
+  assert.equal(await still.locator(".post-link").count(), 20);
+  assert.ok(await still.locator(".post-link").last().isVisible());
+  await noSidewaysScroll(still, "posts without JavaScript");
+  await shot(still, "posts-without-javascript");
+  await plain.close();
+});
+
+test("growth is shown for posts first read inside the range, apart from the strict change, on desktop and phone", async () => {
+  for (const viewport of [SIZES.desktop, SIZES.narrow]) {
+    const dana = await app.as("dana", { viewport });
+    await open(dana.page, `${app.scope("danaPersonal")}?range=90`);
+    const text = await content(dana.page);
+    // Nothing was read before the range: the strict change says so once instead of filling a card with it.
+    assert.equal(text.match(/not measurable/gi).length, 1);
+    // Likes since first reading: 240 - 100, 75 - 30, and 500 above 2^53 = 685. The kiln post has one exact count.
+    assert.match(text, /Growth since first reading[\s\S]*Likes\s+\+685\s+3 posts/);
+    // Impressions: 6,500 - 2,000, 1,500 - 700 and 21,000 - 900 = 25,400.
+    assert.match(text, /Impressions\s+\+25,400\s+3 posts/);
+    const facts = await (await dana.context.request.get(`/api/v1/scopes/${app.ids.scopes.danaPersonal}/overview?from=${new Date(Date.now() - 90 * 86_400_000).toISOString()}`)).json();
+    assert.equal(facts.growthSinceFirst[0].metrics.find((item) => item.metric === "likes").netChange, "685");
+    // The line ends at the figure above it.
+    const chart = dana.page.getByRole("slider", { name: /gained/ });
+    await chart.focus();
+    await dana.page.keyboard.press("End");
+    assert.match(await dana.page.locator(".chart-tip").first().innerText(), /^\+\d/);
+    // The kiln post's newest likes are rounded (1.2K); its exact 40 still counts, and that is said.
+    await dana.page.getByText("How these numbers are made").click();
+    assert.match(await content(dana.page), /1 post uses an older reading/);
+    await noSidewaysScroll(dana.page, "typed overview");
+    await axe(dana.page, "typed overview");
+    await shot(dana.page, `overview-typed-${viewport.width}`);
+    await dana.context.close();
+  }
+});
+
+test("posts sort, search and filter, pages keep the order, and missing values come last", async () => {
+  for (const viewport of [SIZES.desktop, SIZES.narrow]) {
+    const dana = await app.as("dana", { viewport });
+    const names = () => dana.page.locator(".post-link").allInnerTexts();
+    await open(dana.page, app.scope("danaPersonal", "posts"));
+    await dana.page.getByLabel("Sort by").selectOption({ label: "Likes" });
+    await dana.page.waitForURL(/sort=likes/);
+    await ready(dana.page);
+    assert.deepEqual((await names()).map((name) => name.slice(0, 6)), ["A very", "Teapot", "Mug ha", "Kiln o"]);
+    // 40 is the kiln post's last exact count, with its date and the rounded one beside it.
+    assert.match(await dana.page.locator("tr", { hasText: "Kiln opening" }).innerText(), /40\s*read \d+ \w+( \d{4})?; now about 1\.2K/);
+    await dana.page.getByLabel("Order").selectOption("asc");
+    await dana.page.waitForURL(/order=asc/);
+    await ready(dana.page);
+    assert.equal((await names())[0], "Kiln opening");
+    await dana.page.getByLabel("Sort by").selectOption("engagement_rate");
+    await dana.page.waitForURL(/sort=engagement_rate/);
+    await ready(dana.page);
+    // The two without a rate stay last in rising order too.
+    assert.deepEqual((await names()).slice(0, 2).map((name) => name.slice(0, 6)), ["Teapot", "Mug ha"]);
+    await dana.page.getByLabel("Search").fill("GLAZE");
+    await dana.page.keyboard.press("Enter");
+    await dana.page.waitForURL(/q=GLAZE/);
+    await ready(dana.page);
+    assert.deepEqual(await names(), ["Teapot glaze test"]);
+    await open(dana.page, `${app.scope("danaPersonal", "posts")}?q=nothing-like-this`);
+    assert.match(await content(dana.page), /No post matches/);
+    await dana.page.getByRole("link", { name: "Clear the search" }).click();
+    await ready(dana.page);
+    assert.equal((await names()).length, 4);
+    assert.doesNotMatch(await content(dana.page), /not provided by the source/);
+    await noSidewaysScroll(dana.page, "typed posts");
+    await axe(dana.page, "typed posts");
+    await dana.context.close();
+  }
+  // Two pages of a sorted list on a busy account: no post twice, none skipped.
+  await open(page, `${only("posts", "northwind", 90)}&sort=growth.likes`);
+  const first = await page.locator(".post-link").allInnerTexts();
+  await page.getByRole("link", { name: "More posts" }).click();
+  await page.waitForURL(/cursor=/);
+  await ready(page);
+  const second = await page.locator(".post-link").allInnerTexts();
+  const stored = (await api(`/scopes/${app.ids.scopes.northwind}/analytics/posts?limit=100&from=${new Date(Date.now() - 90 * 86_400_000).toISOString()}&accountId=${app.ids.accounts.northwind}&sort=growth.likes`)).items.map((item) => item.manualKey ?? `Post ${item.externalPostId}`);
+  assert.deepEqual([...first, ...second].slice(0, 40), stored.slice(0, 40));
+});
+
+test("an account without posts shows one next step", async () => {
+  const dana = await app.as("dana");
+  await open(dana.page, `${app.scope("danaPersonal")}?accountId=${app.ids.accounts.danaLong}`);
+  const text = await content(dana.page);
+  assert.match(text, /Add your first post/);
+  assert.doesNotMatch(text, /Unavailable|Not measurable|not available|No value/i);
+  assert.equal(await dana.page.locator("#content").getByRole("link").count(), 1);
+  await noSidewaysScroll(dana.page, "no posts");
+  await dana.page.setViewportSize(SIZES.narrow);
+  for (const section of ["overview", "posts", "audience", "analyst", "accounts"]) { await open(dana.page, app.scope("danaPersonal", section)); await noSidewaysScroll(dana.page, `${section} with a long handle`); }
+  await open(dana.page, `${app.scope("danaPersonal", "posts")}/${app.ids.posts.danaHuge}`);
+  await noSidewaysScroll(dana.page, "a long title");
+  assert.match(await dana.page.locator(".chart svg").first().innerHTML(), /×10/);
+  await dana.context.close();
 });
 
 test("a chart reads real observation times by pointer and keyboard, and a gap is not a zero", async () => {
   await open(page, post("gap", "?metric=likes"));
   const stored = (await api(`/scopes/${app.ids.scopes.northwind}/posts/${app.ids.posts.gap}/observations`)).items;
-  const chart = page.getByRole("slider", { name: /^Likes: 23 observations/ });
+  const chart = page.getByRole("slider", { name: /^Likes: 23 readings/ });
   await chart.focus();
   const read = [];
   for (const item of stored) {
@@ -69,11 +184,11 @@ test("cold start, approximate, corrected, zero, undated and unobserved posts say
   await open(page, post("cold"));
   let text = await content(page);
   assert.match(text, /One exact value/);
-  assert.match(text, /Not measurable\s+fewer than two exact observations/);
+  assert.match(text, /Not measurable\s+fewer than two exact readings/);
   assert.match(text, /One observation gives a count, not a rate/);
 
   await open(page, post("approximate"));
-  const chart = page.getByRole("slider", { name: /^Likes: 3 observations/ });
+  const chart = page.getByRole("slider", { name: /^Likes: 3 readings/ });
   await chart.focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
@@ -81,7 +196,7 @@ test("cold start, approximate, corrected, zero, undated and unobserved posts say
   assert.equal(await chart.locator("polyline").count(), 0);
 
   await open(page, post("corrected"));
-  const fixed = page.getByRole("slider", { name: /^Likes: 3 observations/ });
+  const fixed = page.getByRole("slider", { name: /^Likes: 3 readings/ });
   await fixed.focus();
   for (let index = 0; index < 2; index += 1) await page.keyboard.press("ArrowRight");
   assert.match(await page.locator(".chart-tip").innerText(), /^205[\s\S]*Corrected .* it was 2,050/);
@@ -137,6 +252,7 @@ test("the post list pages without repeats at one read time", async () => {
 
 test("stale and disconnected accounts keep their history and show its age", async () => {
   await open(page, app.scope("northwind"));
+  await page.getByText("Which and why").click();
   const text = await content(page);
   assert.match(text, /3 accounts need attention/);
   assert.match(text, /@northwind_press: reconnect required/);
@@ -149,7 +265,7 @@ test("stale and disconnected accounts keep their history and show its age", asyn
 
 test("the audience page breaks the line where nothing was observed and invents no demographics", async () => {
   await open(page, only("audience", "northwind", 90));
-  const chart = page.getByRole("slider", { name: /^Followers: 165 observations/ });
+  const chart = page.getByRole("slider", { name: /^Followers: 165 readings/ });
   // Three days without a run, and one failed run, split the line in three.
   assert.equal(await chart.locator("polyline").count(), 3);
   assert.match(await content(page), /Age, gender, location and unique reach are not collected/);

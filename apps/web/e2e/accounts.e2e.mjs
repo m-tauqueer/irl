@@ -79,7 +79,7 @@ test("an owner adds an account, a post and counts by hand; a retry stores nothin
   await page.getByLabel("Impressions", { exact: true }).fill("1.2K");
   await page.getByRole("button", { name: "Add observation" }).click();
   await page.locator("#content").getByText("Observation stored.").waitFor();
-  await page.getByRole("slider", { name: /^Likes: 1 observation from/ }).waitFor();
+  await page.getByRole("slider", { name: /^Likes: 1 reading from/ }).waitFor();
   const [again] = await Promise.all([page.waitForResponse((response) => response.url().endsWith("/observations") && response.request().method() === "POST"), page.getByRole("button", { name: "Add observation" }).click()]);
   const repeated = await again.json();
   const id = page.url().split("/").at(-1);

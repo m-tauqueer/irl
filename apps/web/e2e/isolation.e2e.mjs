@@ -43,7 +43,7 @@ const BODIES = {
   "workspaces/:scopeId/members/:userId/remove": () => ({}),
 };
 /** Routes that also take a record id in the query. */
-const QUERIES = { "scopes/:scopeId/audience": ["accountId"], "scopes/:scopeId/overview": [null, "accountId"], "scopes/:scopeId/analytics/posts": [null, "accountId"], "scopes/:scopeId/oauth/x/start": ["accountId"] };
+const QUERIES = { "scopes/:scopeId/audience": ["accountId"], "scopes/:scopeId/overview": [null, "accountId"], "scopes/:scopeId/analytics/posts": [null, "accountId"], "scopes/:scopeId/oauth/x/start": ["accountId"], "scopes/:scopeId/export/posts.csv": [null, "accountId"], "scopes/:scopeId/export/readings.csv": [null, "accountId"] };
 const NAMES_A_RECORD = /:(postId|accountId|reportId|importId|reviewId)/;
 const NOBODY = "00000000-0000-4000-8000-0000000000aa";
 
@@ -136,13 +136,13 @@ test("a slow answer never lands under another scope's name", async () => {
     assert.equal(await scopeLabel(page), "Harbor Labs");
     assert.doesNotMatch(await content(page), NORTHWIND);
     // Two quick choices from the menu: the last one wins, name and data together.
-    await page.getByRole("button", { name: /^Scope:/ }).click();
+    await page.getByRole("button", { name: /^Workspace:/ }).click();
     await page.getByRole("link", { name: /Northwind Studio/ }).click({ noWaitAfter: true });
     await page.waitForURL(`**${app.scope("northwind", "posts")}`, { waitUntil: "commit" });
     await page.goto(app.scope("alicePersonal", "posts"));
     await ready(page);
     await page.waitForTimeout(2500);
-    assert.match(await page.getByRole("button", { name: /^Scope:/ }).innerText(), /private to you/);
+    assert.match(await page.getByRole("button", { name: /^Workspace:/ }).innerText(), /private to you/);
     assert.doesNotMatch(await content(page), NORTHWIND);
     assert.match(await content(page), /alice-private-draft/);
   } finally { await slow("northwind", 0); }
@@ -162,7 +162,7 @@ test("a slow form answer does not pull the reader back or write to the scope the
     await page.route(`**${app.scope("harbor", "accounts")}`, async (route) => { await new Promise((resolve) => setTimeout(resolve, 3000)); released = Date.now(); await route.continue(); });
     const answered = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/posts")).then((response) => ({ status: response.status(), at: Date.now() }));
     await card.getByRole("button", { name: "Add post" }).click();
-    await page.getByRole("button", { name: /^Scope:/ }).click();
+    await page.getByRole("button", { name: /^Workspace:/ }).click();
     await page.getByRole("link", { name: /Harbor Labs/ }).click();
     const answer = await answered;
     assert.equal(answer.status, 201);
@@ -219,6 +219,17 @@ test("an export holds one scope, says which, and is not stored by the browser", 
   assert.ok(all.northwind.has(app.ids.posts.gap) && all.harbor.has(app.ids.posts.harbor0) && all.cleoPersonal.has(app.ids.posts.cleoPrivate));
   const every = Object.values(all).flatMap((ids) => [...ids]);
   assert.equal(new Set(every).size, every.length);
+  // The spreadsheets hold the same workspace's rows and nothing else.
+  await open(page, app.scope("harbor", "settings"));
+  for (const [name, file] of [["Posts (CSV)", "posts"], ["Readings (CSV)", "readings"]]) {
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name, exact: true }).click()]);
+    assert.match(download.suggestedFilename(), new RegExp(`^irl-${file}-${S("harbor")}-\\d{4}-\\d{2}-\\d{2}\\.csv$`));
+    const chunks = [];
+    for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+    const text = Buffer.concat(chunks).toString();
+    assert.ok(text.includes(app.ids.posts.harbor0));
+    for (const id of [...all.northwind, ...all.cleoPersonal]) assert.ok(!text.includes(id), id);
+  }
   for (const path of [`/api/v1/scopes/${S("northwind")}/export`, `/api/v1/scopes/${S("northwind")}/overview`, app.scope("northwind")]) assert.match((await context.request.get(path)).headers()["cache-control"], /no-store/, path);
   await context.close();
 });
@@ -294,7 +305,7 @@ test("a removed member loses open pages, cached details, exports and the API at 
   await ready(page);
   assert.match(await content(page), /Not available/);
   assert.doesNotMatch(await page.locator("body").innerText(), /Northwind Studio|typical earlier post/);
-  await page.getByRole("button", { name: /Choose a scope/ }).click();
+  await page.getByRole("button", { name: /Choose a workspace/ }).click();
   assert.equal(await page.getByRole("link", { name: /Northwind/ }).count(), 0);
   await refused(context, "dana", S("northwind"), { post: app.ids.posts.northwind2, account: app.ids.accounts.northwind, report: app.ids.snapshots.cleoReport, user: app.ids.users.cleo }, 403, "FORBIDDEN_SCOPE");
   await context.close();

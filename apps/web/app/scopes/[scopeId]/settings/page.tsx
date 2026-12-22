@@ -13,7 +13,9 @@ interface WorkspaceSettings extends ScopeDetail {
 const LAST_OWNER = { CONFLICT: "A workspace needs an owner. Transfer ownership first." };
 
 function ExportCard({ base, manages }: { base: string; manages: boolean }) {
-  return <Card title="Export"><p>Downloads what is stored for this scope as one JSON file: members with their email addresses, accounts, posts, every reading, reports, imports, collection runs and usage{manages ? ", with invitations and activity" : ". Former members, invitations and activity are for owners and admins"}. Saved logins and keys are never included, and nothing comes from another scope.</p><div><a className="btn" href={`/api/v1/scopes/${base}/export`} download>Download export</a></div></Card>;
+  return <Card title="Export"><p><strong>Everything</strong> is one JSON file: members with their email addresses, accounts, posts, every reading, reports, imports, collection runs and usage{manages ? ", with invitations and activity" : ". Former members, invitations and activity are for owners and admins"}. Saved logins and keys are never included, and nothing comes from another workspace.</p>
+    <p><strong>Spreadsheets</strong> are CSV files: one row for each post with its latest exact counts, or one row for each reading. A count that was never read is an empty cell, not 0.</p>
+    <div className="row"><a className="btn" href={`/api/v1/scopes/${base}/export`} download>Download export</a><a className="btn" href={`/api/v1/scopes/${base}/export/posts.csv`} download>Posts (CSV)</a><a className="btn" href={`/api/v1/scopes/${base}/export/readings.csv`} download>Readings (CSV)</a></div></Card>;
 }
 
 export default async function SettingsPage({ params }: { params: Promise<{ scopeId: string }> }) {
@@ -23,10 +25,10 @@ export default async function SettingsPage({ params }: { params: Promise<{ scope
   if (!scope.ok) return <Unavailable code={scope.code} title="Settings" />;
   if (scope.data.kind === "PERSONAL") return <div className="stack">
     <PageHead title="Settings">Personal</PageHead>
-    <Card title="Who can see this scope"><p>Only you. Joining a workspace does not share your Personal accounts, posts or reports, and workspace admins cannot open them.</p></Card>
+    <Card title="Who can see this"><p>Only you. Joining a workspace does not share your Personal accounts, posts or reports, and workspace admins cannot open them.</p></Card>
     <Card title="Accounts"><p>Connections and manual entry are on the <a href={`/scopes/${base}/accounts`}>Accounts</a> page.</p></Card>
     <ExportCard base={base} manages />
-    <Card title="Erase my Personal data"><p>Erases every account, post, reading and report in this scope. Workspaces are not touched. You see what goes before you decide.</p><EraseForm base={base} label="Erase Personal data" /></Card>
+    <Card title="Erase my Personal data"><p>Erases every account, post, reading and report in Personal. Other workspaces are not touched. You see what goes before you decide.</p><EraseForm base={base} label="Erase Personal data" /></Card>
   </div>;
   const loaded = await load<WorkspaceSettings>(`/workspaces/${base}`);
   if (!loaded.ok) return <Unavailable code={loaded.code} title="Settings" />;

@@ -1,7 +1,7 @@
 /** Plain copy for the API error codes a form can receive. Unknown codes never show internals. */
 const MESSAGES: Record<string, string> = {
   UNAUTHENTICATED: "Your session has ended. Sign in again.",
-  FORBIDDEN_SCOPE: "This scope is not available to you.",
+  FORBIDDEN_SCOPE: "This workspace is not available to you.",
   INSUFFICIENT_ROLE: "Your role does not allow this action. Ask an owner or admin.",
   INVITE_INVALID: "This invitation has expired or is no longer available.",
   CONFLICT: "This conflicts with the current state. Reload the page and try again.",
@@ -14,7 +14,7 @@ const MESSAGES: Record<string, string> = {
   REAUTH_REQUIRED: "The connection must be authorized again before it can collect.",
   ACCOUNT_OWNERSHIP_CONFLICT: "That social profile cannot be connected here.",
   SERVICE_UNAVAILABLE: "The service did not answer. Wait a moment, then try again.",
-  NOT_FOUND: "That record is not in this scope.",
+  NOT_FOUND: "That record is not in this workspace.",
 };
 export function errorMessage(code: string | undefined): string {
   return MESSAGES[code ?? ""] ?? "The action could not be completed. Try again.";

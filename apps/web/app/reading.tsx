@@ -1,9 +1,9 @@
 import type { Cohort, Reading } from "../lib/analytics";
-import { formatCount, reasonText } from "../lib/format";
+import { formatCount, formatDay, reasonText } from "../lib/format";
 
-/** One stored value: exact, approximate text, or the reason there is none. */
-export function Value({ reading }: { reading: Reading }) {
-  if (reading.value !== null) return <span className="num">{formatCount(reading.value)}</span>;
+/** One stored value: exact, approximate text, or the reason there is none. `older` is the time of a value the newest reading did not have. */
+export function Value({ reading, older }: { reading: Reading; older?: string | undefined }) {
+  if (reading.value !== null) return <span className="num">{formatCount(reading.value)}{older && <span className="reason">read {formatDay(older)}{reading.display ? `; now about ${reading.display}` : ""}</span>}</span>;
   if (reading.display) return <span>About {reading.display}<span className="reason">approximate</span></span>;
   return <span className="muted">No value<span className="reason">{reasonText(reading.reason)}</span></span>;
 }

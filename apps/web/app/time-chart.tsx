@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { formatCount, formatUtc } from "../lib/format";
+import { formatCount, formatSigned, formatUtc } from "../lib/format";
 import { niceTicks, place, runs, tickText, timeTicks, type ChartPoint } from "../lib/series";
 
 const PAD = { left: 58, right: 14, top: 14, bottom: 30 };
@@ -17,7 +17,7 @@ function tickLabel(at: number, spanMs: number): string {
  * keys to, and its value text is the observation. Pointer or arrow keys read one observation at a time; the page also
  * lists the same values in a table. Lines join neighbouring exact values only and are not measurements.
  */
-export function TimeChart({ points, name, zeroBase = false, table = "The table below lists the same values." }: { points: ChartPoint[]; name: string; /** Start the value axis at 0. */ zeroBase?: boolean; /** Where the same values are listed. */ table?: string }) {
+export function TimeChart({ points, name, zeroBase = false, table = "The table below lists the same values.", signed = false, shown }: { /** Values are changes: show their sign. */ signed?: boolean; /** Replaces the "n exact" key. */ shown?: string; points: ChartPoint[]; name: string; /** Start the value axis at 0. */ zeroBase?: boolean; /** Where the same values are listed. */ table?: string }) {
   const root = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(760);
   const [active, setActive] = useState<number | null>(null);
@@ -36,7 +36,7 @@ export function TimeChart({ points, name, zeroBase = false, table = "The table b
   const chart = useMemo(() => {
     const values = points.filter((point) => point.value !== null).map((point) => Number(point.value));
     const times = points.map((point) => Date.parse(point.at));
-    const low = zeroBase ? 0 : Math.min(...values), high = Math.max(...values, zeroBase ? 1 : -Infinity);
+    const low = zeroBase ? Math.min(0, ...values) : Math.min(...values), high = Math.max(...values, zeroBase ? 1 : -Infinity);
     const ticks = values.length ? niceTicks(low, high) : [];
     const domain = { from: Math.min(...times), to: Math.max(...times), low: ticks[0] ?? 0, high: ticks.at(-1) ?? 1 };
     if (domain.low === domain.high) { domain.low -= 1; domain.high += 1; }
@@ -51,7 +51,7 @@ export function TimeChart({ points, name, zeroBase = false, table = "The table b
   const span = domain.to - domain.from;
   const xTicks = span === 0 ? [domain.from] : timeTicks(domain.from, domain.to, Math.max(3, Math.floor(plot.width / 85)));
   const current = active === null ? null : placed[active] ?? null;
-  const words = (point: ChartPoint) => point.value !== null ? formatCount(point.value) : point.approximate ? `About ${point.approximate}` : "No value";
+  const words = (point: ChartPoint) => point.value !== null ? (signed ? formatSigned : formatCount)(point.value) : point.approximate ? `About ${point.approximate}` : "No value";
   const sentence = (point: ChartPoint) => [`${words(point)} at ${formatUtc(point.at)}`, point.value === null ? point.approximate ? "not plotted as a value" : point.missing : null, point.corrected, point.note].filter(Boolean).join(". ");
   const dense = placed.length > 70;
   function near(event: PointerEvent<HTMLDivElement>) {
@@ -75,7 +75,7 @@ export function TimeChart({ points, name, zeroBase = false, table = "The table b
   const corrected = placed.filter((point) => point.corrected && point.value !== null).length;
   const tipSide = current && current.x > plot.width / 2;
   return <div className="chart stack-tight">
-    <div ref={root} className="chart-plot" tabIndex={0} role="slider" aria-orientation="horizontal" aria-valuemin={1} aria-valuemax={placed.length} aria-valuenow={(active ?? placed.length - 1) + 1} aria-valuetext={sentence(placed[active ?? placed.length - 1]!)} aria-label={`${name}: ${placed.length} observation${placed.length === 1 ? "" : "s"} from ${formatUtc(placed[0]!.at)} to ${formatUtc(placed.at(-1)!.at)}`} aria-describedby={hint}
+    <div ref={root} className="chart-plot" tabIndex={0} role="slider" aria-orientation="horizontal" aria-valuemin={1} aria-valuemax={placed.length} aria-valuenow={(active ?? placed.length - 1) + 1} aria-valuetext={sentence(placed[active ?? placed.length - 1]!)} aria-label={`${name}: ${placed.length} reading${placed.length === 1 ? "" : "s"} from ${formatUtc(placed[0]!.at)} to ${formatUtc(placed.at(-1)!.at)}`} aria-describedby={hint}
       onPointerMove={near} onPointerDown={near} onPointerLeave={(event) => { if (event.pointerType === "mouse") setActive(null); }} onKeyDown={key} onBlur={() => setActive(null)}>
       <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
         <g transform={`translate(${PAD.left} ${PAD.top})`}>
@@ -96,9 +96,9 @@ export function TimeChart({ points, name, zeroBase = false, table = "The table b
         {current.note && <span className="muted">{current.note}</span>}
       </div>}
     </div>
-    <p className="sr-only" id={hint}>Use the arrow keys to read each observation. {table}</p>
+    <p className="sr-only" id={hint}>Use the arrow keys to read each value. {table}</p>
     <ul className="chart-key">
-      {exact.length > 0 && <li><svg width="14" height="14" aria-hidden="true"><circle className="dot" cx="7" cy="7" r="5" /></svg>{exact.length} exact</li>}
+      {exact.length > 0 && <li><svg width="14" height="14" aria-hidden="true"><circle className="dot" cx="7" cy="7" r="5" /></svg>{shown ?? `${exact.length} exact`}</li>}
       {corrected > 0 && <li><svg width="14" height="14" aria-hidden="true"><circle className="dot-corrected" cx="7" cy="7" r="4.5" /></svg>{corrected} of them corrected</li>}
       {approximate > 0 && <li><svg width="14" height="14" aria-hidden="true"><line className="event event-approx" x1="7" x2="7" y1="0" y2="14" /></svg>{approximate} approximate, not plotted as a value</li>}
       {missing > 0 && <li><svg width="14" height="14" aria-hidden="true"><line className="event" x1="7" x2="7" y1="0" y2="14" /></svg>{missing} without a value</li>}

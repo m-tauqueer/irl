@@ -1,7 +1,7 @@
 # Metric Definitions and Analytics Contract
 
 Status: mathematical contract with partial implementation; see [review evidence](evidence/p00-p08-logic-review.md).
-Baseline date: 2026-10-07. Initial algorithm: analytics-v1. Current corrected post analytics: analytics-v2; saved v1 reports retain their original output.
+Baseline date: 2026-10-07. Initial algorithm: analytics-v1. Current analytics: analytics-v3 with cohort-v2; reports saved under an earlier version retain their original output.
 
 This document defines mathematics and eligibility. [TRD](TRD.md) defines storage; [provider capabilities](PROVIDER_CAPABILITIES.md) defines access; [AI specification](AI_SPEC.md) defines permitted explanation. Owner-requested functions beyond this initial contract remain in the future phases of the [implementation plan](IMPLEMENTATION_PLAN.md).
 
@@ -104,6 +104,8 @@ elapsed_hours = (t2 - t1) / 3600 seconds
 net_delta = value(t2) - value(t1)
 net_velocity_per_hour = net_delta / elapsed_hours
 ~~~
+
+Readings have one order: observedAt, then collectedAt, then id. At one instant the last one in that order is the reading.
 
 Require elapsed_hours greater than 0. Use the latest earlier compatible sample for current velocity; identical timestamps cannot define an interval.
 
@@ -211,10 +213,13 @@ If a provider later exposes post-attributed follows, introduce a separate verifi
 
 ## 10. Portfolio aggregation
 
-- Sum each post's latest compatible cumulative value as of the requested time once, not every snapshot.
+- Sum each post's latest compatible cumulative value as of the requested time once, not every snapshot. The value is the latest exact one for that metric. Report its observation times and how many posts use a value older than their newest reading.
 - Explain scope, account selection, publication window, observedAt range and missing-field coverage.
 - Do not label the sum of lifetime impressions for posts published this week as impressions received this week.
 - Window growth requires a valid start/end observation per post; posts published inside the window need explicit first-observation coverage, not an invented starting zero.
+- Growth since first reading is a separate figure for posts whose first exact reading is inside the window. State how many posts it covers and their first and last reading times. Never add it to window growth.
+- Compare with the previous window of equal length only as of that window's own end, and give a percentage only with enough coverage on both sides.
+- Do not split growth into weekly or monthly buckets unless there is a reading at each edge (section 5).
 - Use ratio of summed valid numerator and denominator for weighted aggregate engagement rate; do not take a simple mean of post percentages.
 - Keep missing-denominator posts outside that aggregate and report excluded count.
 - Do not combine unique reach across posts/accounts as unique people, or blend incompatible platforms under one unlabeled views metric.
@@ -298,3 +303,14 @@ No ingestion path classifies post kind yet, so posts are `unclassified` and pool
 
 Deletion, merge and a replaced publication time are current state, not versioned by knowledge time. A recomputation after one of them can therefore differ from a saved report, which keeps its original facts and evidence ids.
 
+## analytics-v3 and cohort-v2 (2026-12-23)
+
+[Decision 0026](decisions/0026-reading-it-back.md). Saved reports keep their facts and version.
+
+- **Reading order.** observedAt, collectedAt, id, everywhere: post facts, cohorts, followers, charts, totals, exports and reports. Before, post facts broke a tie by id alone, which could disagree with the totals. This is the only change in cohort-v2.
+- **Latest exact value.** Lifetime totals, the post list and the CSV use, per metric, the latest exact effective reading at or before the window end. The engagement rate uses the latest observation with all of its parts exact, so both sides come from one reading. `postsUsingOlderReading` counts the posts whose newest reading is not exact.
+- **Window change** is unchanged: the newest reading at or before each end of the window, both exact and from one source segment.
+- **Growth since first reading** = latest exact value minus first exact value of the same source segment. The overview adds it up only for posts whose first exact reading is after the window start. Posts with one reading, or none from the same source, are excluded with a reason.
+- **Previous period.** [from - length, from), read as of its end. Status is AVAILABLE only when both sides cover at least 80% and the earlier figure is above 0. Coverage is posts with a value over posts published or, for followers, the time between the first and last reading over the period. An account whose posts are kept only from a later date gives PREVIOUS_NOT_TRACKED.
+- **Growth line.** The running sum of differences between neighbouring exact readings of one post and source, over the posts of one headline figure. Stored reading times only, at most 240 of them, always including the last.
+- **NOT_ENTERED** is the reason for a self-reported NOT_RETURNED. The stored availability does not change.

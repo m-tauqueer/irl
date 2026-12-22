@@ -25,7 +25,7 @@ export function csvCell(value: Cell): string {
     return value.count;
   }
   const text = value.replaceAll("\u0000", "");
-  const risky = /(^|[\r\n])[\s\u0000-\u001f\u200b\ufeff]*[=+\-@\uff1d\uff0b\uff0d\uff20]/.test(text) || /^[\t\r\n]/.test(text);
+  const risky = /(^|[\r\n])[\s\p{Cc}\u200b\ufeff]*[=+\-@\uff1d\uff0b\uff0d\uff20]/u.test(text) || /^[\t\r\n]/.test(text);
   return `"${(risky ? `'${text}` : text).replaceAll("\"", "\"\"")}"`;
 }
 const line = (cells: Cell[]): string => `${cells.map(csvCell).join(",")}\r\n`;

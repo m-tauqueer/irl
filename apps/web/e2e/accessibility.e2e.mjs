@@ -56,13 +56,16 @@ test("filters, a disclosure and a refused form work without a pointer", async ()
   const filters = page.getByRole("form", { name: "Filters" });
   await filters.getByLabel("Range").focus();
   await page.keyboard.type("Last 90");
+  // A choice made with the keyboard applies after a pause, and the focus comes back to the same list.
+  await page.waitForURL(/range=90/);
+  await ready(page);
+  await page.waitForFunction(() => document.activeElement?.getAttribute("name") === "range");
   await page.keyboard.press("Tab");
   await page.keyboard.type("@northwind_l");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  await page.waitForURL(/range=90&accountId=/);
+  await page.waitForURL(/range=90&accountId=[0-9a-f]/);
   await ready(page);
-  assert.match(await content(page), /On hold/);
+  await page.waitForFunction(() => document.activeElement?.getAttribute("name") === "accountId");
+  assert.match(await content(page), /1 account needs attention/);
   await open(page, `${app.scope("northwind", "posts")}/${app.ids.posts.corrected}`);
   await page.getByText("All observations as a table").focus();
   await page.keyboard.press("Enter");
@@ -87,7 +90,7 @@ test("loading is announced, and nothing moves under reduced motion or once loade
       await page.goto(app.scope("northwind"), { waitUntil: "commit" });
       const skeleton = page.locator("main .skeleton").first();
       await skeleton.waitFor();
-      assert.equal(await page.locator("main").getByRole("status").textContent(), "Loading this scope");
+      assert.equal(await page.locator("main").getByRole("status").textContent(), "Loading this workspace");
       assert.equal(await skeleton.evaluate((element) => getComputedStyle(element).animationName), reducedMotion === "reduce" ? "none" : "pulse");
       await ready(page);
       const moving = await page.evaluate(() => [...document.querySelectorAll("*")].filter((element) => {

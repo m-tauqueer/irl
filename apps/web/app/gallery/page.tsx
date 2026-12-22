@@ -22,7 +22,7 @@ export default function GalleryPage() {
       <label className="check"><input type="checkbox" defaultChecked /> A checked choice</label></Card>
     <Card title="Badges and notices"><div className="row"><Badge>Neutral</Badge><Badge tone="good">Collected</Badge><Badge tone="warn">Overdue</Badge><Badge tone="bad">Reconnect</Badge></div>
       <Notice title="Neutral">Context for the reader.</Notice><Notice tone="good" title="Good">It worked.</Notice><Notice tone="warn" title="Warning">Something needs a look.</Notice><Notice tone="bad" title="Problem">Something stopped.</Notice></Card>
-    <Card title="Numbers"><div className="stats"><Stat label="Present" value="12,480" note="One observation" /><Stat label="Missing" value={null} missing="Not returned" note="A reason, never 0" /><Stat label="Measured zero" value="0" note="An observed 0" /></div>
+    <Card title="Numbers"><div className="stats"><Stat label="Present" value="12,480" note="One reading" /><Stat label="Missing" value={null} missing="Not returned" note="A reason, never 0" /><Stat label="Measured zero" value="0" note="A counted 0" /></div>
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Sample table"><table className="table"><thead><tr><th scope="col">Metric</th><th scope="col" className="right">Value</th></tr></thead><tbody><tr><td>Sample</td><td className="right">1,234</td></tr><tr><td>Sample</td><td className="right">56</td></tr></tbody></table></div></Card>
     <Empty title="Empty state">What is missing, and what to do next.</Empty>
     <Card title="Loading"><Skeleton /></Card>

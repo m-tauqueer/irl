@@ -1,0 +1,32 @@
+# 0026 — Reading the numbers back
+
+Date: 2026-12-23. Status: technical decision by the building agent, for the owner to review. No new collection, score, forecast or advice.
+
+## Context
+
+A creator opens irl to see what grew, what works and what to look at. A walkthrough found that the overview did not say. Over 90 days every change read "Not measurable", because a post needs a reading from before the range. One rounded entry removed a post from every total. Two readings at the same instant were ordered by id in one place and by learning time in another, so a headline, a chart and a report could disagree.
+
+## Decisions
+
+1. **One order of readings.** Observation time, then the time it was learned, then id. At one instant the last one is the reading. The rule is `compareReadings` in the domain and `ORDER BY observed_at, collected_at, id` in SQL, for posts, followers, cohorts, charts, exports and reports.
+2. **Latest exact value per metric.** METRICS.md section 10 sums "each post's latest compatible cumulative value", not its latest reading, so an exact value is no longer hidden by a later rounded or partial reading. Its own time is shown, and so is the number of posts this applies to. Both sides of an engagement rate always come from one reading.
+3. **Two growth figures, never added.** The strict change over the range is unchanged. "Growth since first reading" covers only posts whose first exact reading is inside the range. Those are the posts the strict change cannot measure, so no post is in both. Its coverage and its first and last reading times are shown.
+4. **The previous period is read as of its own end**, so posts are compared at similar ages. A percentage needs 80% coverage on both sides and an earlier figure above 0. Coverage is the share of posts with a value or, for followers, the share of the period between the first and last reading. Otherwise the reason is shown.
+5. **The growth line** adds up differences between neighbouring exact readings of the same post and source. It uses the posts and readings of one headline figure and ends at that figure. It is thinned to at most 240 stored reading times.
+6. **No weekly or monthly buckets.** METRICS.md section 5 says an interval does not show how growth was spread inside it. A bucket would need a reading at each of its edges, or an invented split.
+7. **Sorting.** Every stored count, its growth, engagement rate and publication time. Missing values come last in both directions. Ties go newest first, then by id. A cursor is valid for one sort and order only. Sorting by a value is refused above 5,000 matching posts, the limit the overview already has.
+8. **Top posts** are ranked by one named count gained since first reading, on one platform. It is not a score.
+9. **CSV.** Two files, posts and readings, with the access rules of the JSON export. A missing count is an empty cell. A text cell that a spreadsheet could run gets a leading apostrophe.
+10. **AI Analyst** offers only posts and accounts a report can be made for, and names the reason for the others. The server still checks each request.
+11. **"Not entered"** is the reason for a blank in a hand-entered or imported reading. The stored availability stays `NOT_RETURNED`.
+12. **Words.** The screens say workspace, reading and engagements. The exact definition is in the help beside the figure. The API and the documents keep scope, observation and core engagement.
+
+## Versions
+
+`analytics-v3` and `cohort-v2`. Saved reports keep their facts and version. A report from an earlier version is marked as having newer data only when newer data is stored, not because the formula changed. A report request accepted but not yet written during an upgrade ends as "the data changed" and can be asked for again.
+
+## Consequences
+
+- No migration. The slowest page query on the large fixture is 73 ms for the list and 172 ms for the overview; see [the evidence](../evidence/reading-it-back.md).
+- An overview request does more work than before: at most 0.8 s for 366 days on that fixture, and 1.2 s when a platform never provides one of the counts.
+- `followers` cursors now carry the learning time, so a cursor from before the upgrade is refused once.

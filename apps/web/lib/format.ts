@@ -14,6 +14,12 @@ export function formatUtcDay(iso: string): string {
   return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
 }
 
+/** "18 Dec", with the year only when it is not the current one. */
+export function formatDay(iso: string, now: Date = new Date()): string {
+  const day = formatUtcDay(iso), year = ` ${now.getUTCFullYear()}`;
+  return day.endsWith(year) ? day.slice(0, -year.length) : day;
+}
+
 /** Digit grouping on the exact decimal string; a count above 2^53 is never passed through a float. */
 export function formatCount(value: string | number): string {
   const text = String(value);
@@ -50,11 +56,12 @@ export function formatAgo(iso: string, now: string | number | Date): string {
 }
 
 export const METRIC_LABEL: Record<string, string> = {
-  impressions: "Impressions", likes: "Likes", replies: "Replies", reposts: "Reposts", core_engagements: "Core engagements", followers: "Followers",
+  impressions: "Impressions", likes: "Likes", replies: "Replies", reposts: "Reposts", core_engagements: "Engagements", followers: "Followers",
 };
 
 const REASONS: Record<string, string> = {
-  NO_OBSERVATION: "no observation stored",
+  NO_OBSERVATION: "no counts yet",
+  NOT_ENTERED: "not entered",
   NOT_RETURNED: "not provided by the source",
   PERMISSION_DENIED: "the source denied permission",
   WINDOW_EXPIRED: "the source no longer provides it at this age",
@@ -64,20 +71,26 @@ const REASONS: Record<string, string> = {
   INVALID: "the stored value is invalid",
   DEFINITION_UNAVAILABLE: "not defined for this platform",
   ZERO_DENOMINATOR: "impressions are 0",
-  PUBLISHED_IN_WINDOW_NO_START: "published in the range, so there is no starting observation",
-  NO_START_OBSERVATION: "no observation at or before the start of the range",
-  INCOMPATIBLE_SOURCE: "the source changed between observations",
+  PUBLISHED_IN_WINDOW_NO_START: "published in the range, so nothing was read at its start",
+  NO_START_OBSERVATION: "nothing was read before the range started",
+  INCOMPATIBLE_SOURCE: "the source changed between readings",
   NO_POSTS_IN_SELECTION: "no posts were published in this range",
   NO_POST_HAS_AN_EXACT_VALUE: "no post has an exact value",
-  NO_POSTS_OBSERVED_IN_WINDOW: "no posts were observed in this range",
+  NO_POSTS_OBSERVED_IN_WINDOW: "no counts were read in this range",
   NO_POST_HAS_A_COMPARABLE_START_AND_END: "no post has a comparable start and end",
   NO_POST_HAS_EXACT_COMPONENTS_AND_POSITIVE_IMPRESSIONS: "no post has every component and positive impressions",
-  FEWER_THAN_TWO_COMPATIBLE_INSTANTS: "fewer than two comparable observations",
-  FEWER_THAN_TWO_EXACT_OBSERVATIONS: "fewer than two exact observations",
-  FEWER_THAN_THREE_COMPATIBLE_OBSERVATIONS: "fewer than three comparable observations",
-  NO_COMPATIBLE_EARLIER_OBSERVATION: "no earlier observation from the same source",
-  NO_EXACT_OBSERVATION: "no exact observation",
-  NO_OBSERVATION_AT_AGE: "no observation at that age",
+  FEWER_THAN_TWO_COMPATIBLE_INSTANTS: "fewer than two comparable readings",
+  FEWER_THAN_TWO_EXACT_OBSERVATIONS: "fewer than two exact readings",
+  FEWER_THAN_THREE_COMPATIBLE_OBSERVATIONS: "fewer than three comparable readings",
+  NO_COMPATIBLE_EARLIER_OBSERVATION: "no earlier reading from the same source",
+  NO_EXACT_OBSERVATION: "no exact reading",
+  NO_EXACT_CURRENT_OBSERVATION: "no exact reading yet",
+  CURRENT_COUNTER_DECREASE: "the count went down",
+  NO_CURRENT_INTERVAL: "no two comparable readings yet",
+  FEWER_THAN_MINIMUM_REFERENCES: "too few earlier posts",
+  ONE_READING: "only one reading",
+  NO_POST_HAS_TWO_READINGS_IN_RANGE: "no post has two readings yet",
+  NO_OBSERVATION_AT_AGE: "no reading at that age",
   COUNTER_DECREASE: "the count went down",
   INTERVAL_MISMATCH: "the interval length differs",
   PUBLISHED_AT_MISSING: "the publication time is missing",
@@ -90,7 +103,7 @@ export function reasonText(code: string | null | undefined): string {
   if (!code) return "no reason was given";
   if (REASONS[code]) return REASONS[code];
   const prefixes: Array<[RegExp, (name: string) => string]> = [
-    [/^COMPONENT_(LIKES|REPLIES|REPOSTS)_/, (name) => `${name.toLowerCase()}: `],
+    [/^COMPONENT_([A-Z]+?)_(?=[A-Z])/, (name) => `${name.toLowerCase()}: `],
     [/^DENOMINATOR_/, () => "impressions: "],
     [/^START_/, () => "at the start: "],
     [/^END_/, () => "at the end: "],

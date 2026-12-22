@@ -55,7 +55,7 @@ for (const size of ["narrow", "tablet", "desktop"]) {
       await noSidewaysScroll(page, `${section} ${size}`);
     }
     // Switching keeps the section and changes the scope in the address.
-    await page.getByRole("button", { name: /^Scope:/ }).click();
+    await page.getByRole("button", { name: /^Workspace:/ }).click();
     await axe(page, `open scope menu ${size}`);
     await shot(page, `scope-menu-${size}`);
     await page.getByRole("link", { name: /Harbor Labs/ }).click();
@@ -73,11 +73,11 @@ for (const size of ["narrow", "tablet", "desktop"]) {
     await ready(page);
     assert.equal(await scopeLabel(page), "Harbor Labs");
     // Personal and settings through the menus.
-    await page.getByRole("button", { name: /^Scope:/ }).click();
+    await page.getByRole("button", { name: /^Workspace:/ }).click();
     await page.getByRole("link", { name: /^Personal/ }).click();
     await page.waitForURL(`**${app.scope("alicePersonal", "accounts")}`);
     await ready(page);
-    assert.match(await page.getByRole("button", { name: /^Scope:/ }).innerText(), /private to you/);
+    assert.match(await page.getByRole("button", { name: /^Workspace:/ }).innerText(), /private to you/);
     await page.getByRole("button", { name: "Account menu" }).click();
     await page.getByRole("link", { name: /^Settings for/ }).click();
     await page.waitForURL(`**${app.scope("alicePersonal", "settings")}`);
@@ -95,7 +95,7 @@ test("two tabs hold two scopes, and the menus work from the keyboard", async () 
   await ready(page);
   assert.equal(await scopeLabel(page), "Northwind Studio");
   assert.equal(await scopeLabel(second), "Harbor Labs");
-  const button = page.getByRole("button", { name: /^Scope:/ });
+  const button = page.getByRole("button", { name: /^Workspace:/ });
   await button.focus();
   await page.keyboard.press("Enter");
   assert.equal(await button.getAttribute("aria-expanded"), "true");

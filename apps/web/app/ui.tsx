@@ -29,7 +29,7 @@ export function Empty({ title, children, action }: { title: string; children: Re
 /** A value or the reason there is none. Missing is never rendered as 0. */
 export function Stat({ label, value, missing, note }: { label: string; value: string | null; missing?: string; note?: ReactNode }) {
   return <div className="stat"><div className="stat-label">{label}</div>
-    {value === null ? <div className="stat-value is-missing">{missing ?? "Unavailable"}</div> : <div className="stat-value num">{value}</div>}
+    {value === null ? <div className="stat-value is-missing">{missing ?? "Unavailable"}</div> : <div className={`stat-value num${value.length > 13 ? " is-long" : ""}`}>{value}</div>}
     {note && <div className="stat-note">{note}</div>}</div>;
 }
 

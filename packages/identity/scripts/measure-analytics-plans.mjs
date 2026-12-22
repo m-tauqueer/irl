@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { audienceChange, createWorkspace, listPostFacts, loadPostAnalytics, loadPostCohort, scopeOverview } from "../dist/index.js";
+import { audienceChange, createWorkspace, exportCsv, listPostFacts, loadPostAnalytics, loadPostCohort, reportChoices, scopeOverview } from "../dist/index.js";
 
 const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://irl:irl_local_test@127.0.0.1:5433/postgres";
 const databaseName = "irl_analytics_plans";
@@ -157,6 +157,16 @@ const cases = [
     captured = []; // measure only the cursor page
     await listPostFacts(pool, { actorUserId: owner, scopeId, from: new Date(NOW.getTime() - 30 * 86400000), to: NOW, knowledgeCutoffAt: cutoff, limit: 50, cursor: first.nextCursor });
   }],
+  ...["likes", "engagement_rate", "growth.impressions"].flatMap((sort) => [30, 366].map((days) => [`post facts by ${sort} (limit 20, ${days} days)`, () => listPostFacts(pool, { actorUserId: owner, scopeId, from: new Date(NOW.getTime() - days * 86400000), to: NOW, knowledgeCutoffAt: cutoff, limit: 20, sort })])),
+  ["post facts by likes page 2 via cursor (limit 20, 366 days)", async () => {
+    const range = { actorUserId: owner, scopeId, from: new Date(NOW.getTime() - 366 * 86400000), to: NOW, knowledgeCutoffAt: cutoff, limit: 20, sort: "likes" };
+    const first = await listPostFacts(pool, range);
+    captured = [];
+    await listPostFacts(pool, { ...range, cursor: first.nextCursor });
+  }],
+  ["post facts, search without a match (366 days)", () => listPostFacts(pool, { actorUserId: owner, scopeId, from: new Date(NOW.getTime() - 366 * 86400000), to: NOW, knowledgeCutoffAt: cutoff, limit: 20, search: "no such post" })],
+  ["report choices", () => reportChoices(pool, { actorUserId: owner, scopeId })],
+  ["readings CSV, whole scope", async () => { for await (const part of exportCsv(pool, { actorUserId: owner, scopeId, file: "readings" })) void part; }],
   ["audience page 2 via cursor (30 days, limit 100)", async () => {
     const first = await audienceChange(pool, { actorUserId: owner, scopeId, accountId: sample.account, from: new Date(NOW.getTime() - 30 * 86400000), to: NOW, knowledgeCutoffAt: cutoff, limit: 100 });
     captured = [];

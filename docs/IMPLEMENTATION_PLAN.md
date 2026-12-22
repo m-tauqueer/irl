@@ -511,7 +511,7 @@ Previous status: partial fixture implementation, corrected during the 2026-10-09
 - Accept: aggregate bounded windows without double-counting snapshots/posts; follower change is observational and missing values are not zeros or causal conversion.
 - Validate: irregular account snapshots, duplicate runs, partial metric coverage and two-scope fixtures. Artifacts: overview/audience aggregation modules and tests.
 - Result (2026-12-21): `scopeOverview` and `audienceChange` (`packages/identity/src/overview.ts`) replace the likes-only total.
-  - **Lifetime totals.** Covers every post metric for posts published in the window. Each post counts once, at its latest effective observation at or before the window end that was learned by the cutoff. Sums are exact decimal strings. Missing values are counted per reason, not as zero.
+  - **Lifetime totals.** Covers every post metric for posts published in the window. Each post counts once, at its latest effective observation (since analytics-v3: its latest exact value per metric, decision 0026) at or before the window end that was learned by the cutoff. Sums are exact decimal strings. Missing values are counted per reason, not as zero.
   - **Weighted engagement rate.** A ratio of sums, with excluded posts counted per reason.
   - **Window change.** Needs a compatible start observation; posts without one are excluded with a reason.
   - **Follower change.** Measured from the first to the last exact observation from one source in the window. Duplicates at the same instant count once. Growth percent needs a positive start. There is no post attribution.
@@ -539,7 +539,7 @@ Previous status: partial fixture implementation, corrected during the 2026-10-09
   - `GET /scopes/:id/analytics/posts` (keyset pages of at most 100)
   - `GET /scopes/:id/audience` (keyset pages of at most 100)
 
-  Every response carries versioned `formula` metadata (`analytics-v2`, `cohort-v1`), the as-of and knowledge-cutoff times, and `score: null` and `projection: null`. Per metric, `dataState` is one of `NO_EXACT_OBSERVATION`, `SINGLE_OBSERVATION`, `BUILDING_BASELINE`, `BASELINE_UNAVAILABLE` or `READY`. Each unavailable value has a reason.
+  Every response carries versioned `formula` metadata (`analytics-v2`, `cohort-v1`; now `analytics-v3`, `cohort-v2`, decision 0026), the as-of and knowledge-cutoff times, and `score: null` and `projection: null`. Per metric, `dataState` is one of `NO_EXACT_OBSERVATION`, `SINGLE_OBSERVATION`, `BUILDING_BASELINE`, `BASELINE_UNAVAILABLE` or `READY`. Each unavailable value has a reason.
 
   Input rules:
   - The session is checked before any parameter.

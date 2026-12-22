@@ -38,6 +38,8 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 
 - [0023 — The gate for reading X](0023-live-x-read-gate.md): owner statement on free credits; technical gate. Two read requests, a separate switch, a proven free allowance and a ceiling in the code. Nothing has been read yet.
 
+- [0026 — Reading the numbers back](0026-reading-it-back.md): technical decision. One order of readings, the latest exact value per metric, growth since first reading apart from the strict change, a covered previous period, sorting, CSV and plain words. analytics-v3 and cohort-v2.
+
 ## Change protocol
 
 Record context, decision, rejected alternatives, consequences, evidence, affected documents and implementation tasks. Supersede an old record instead of deleting the history. Changing a default must not silently migrate existing observations or invalidate historical report semantics.

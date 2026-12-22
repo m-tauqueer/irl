@@ -203,6 +203,20 @@ export async function seedFixture(pool: pg.Pool, now: Date): Promise<FixtureIds>
     );
   }
 
+  // A person who types counts in: nothing was read before the last 90 days, one count is rounded, one post is above
+  // 2^53, and names and handles are longer than a phone is wide.
+  const typed = await account("danaMakes", ids.scopes.danaPersonal!, "dana_makes", "MANUAL_ONLY");
+  const entered = async (key: string, name: string, days: number, readings: Array<[number, Metrics]>) => {
+    const id = await post(key, typed, at(days * 24), name);
+    for (const [ago, metrics] of readings) await snap(typed, id, at(ago * 24), metrics, { manual: true });
+    return id;
+  };
+  await entered("danaTeapot", "Teapot glaze test", 20, [[19, { likes: "100", replies: "4", reposts: "2", impressions: "2000" }], [12, { likes: "160", replies: "9", reposts: "5", impressions: "4100" }], [2, { likes: "240", replies: "12", reposts: "8", impressions: "6500" }]]);
+  await entered("danaKiln", "Kiln opening", 12, [[11, { likes: "40", impressions: "900" }], [3, { likes: { approx: "1.2K" }, impressions: "21000" }]]);
+  await entered("danaMug", "Mug handles, step by step", 6, [[5, { likes: "30", replies: "1", reposts: "0", impressions: "700" }], [1, { likes: "75", replies: "6", reposts: "3", impressions: "1500" }]]);
+  await entered("danaHuge", `A very long name ${"x".repeat(120)}`, 4, [[3, { likes: "1000000000000000000" }], [1, { likes: "1000000000000000500" }]]);
+  await account("danaLong", ids.scopes.danaPersonal!, "averyveryverylongunbrokenhandle_".repeat(4), "MANUAL_ONLY");
+
   // Harbor Labs has no refresh allowance and no AI limit; everyone else shares the installation's.
   const policy = (scopeId: string | null, refresh: number, ai: boolean) => pool.query(
     `INSERT INTO usage_policies (id, scope_id, enabled_collectors, manual_cooldown, refresh_request_limit, provider_unit_limit, ai_request_limit, ai_token_limit, ai_concurrency_limit, ai_cost_limit_micros, ai_rate_card_version, effective_version) VALUES ($1, $2, '[]', '15 minutes', $3, 1000, $4, $5, $6, $7, 'fixture-price-1', 1)`,

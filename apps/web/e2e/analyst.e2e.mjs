@@ -42,7 +42,7 @@ test("a member asks from a post, sees it queued and written, and reads each clai
   await open(alice.page, analyst("northwind", "corrected"));
   await askPost(alice.page);
   await alice.page.locator(".form-good").getByText("already being written").waitFor();
-  assert.match(await progress(alice.page).innerText(), /by someone in this scope/);
+  assert.match(await progress(alice.page).innerText(), /by someone in this workspace/);
   await run("hold");
   await progress(page).getByText("Being written").waitFor();
   await fixture("reports/release");
@@ -135,7 +135,7 @@ test("switching scope while a report waits shows nothing of it, and it finishes 
   await open(page, analyst("northwind", "zero"));
   await askPost(page);
   await queued(page);
-  await page.getByRole("button", { name: /^Scope:/ }).click();
+  await page.getByRole("button", { name: /^Workspace:/ }).click();
   await page.getByRole("link", { name: /Harbor Labs/ }).click();
   await page.waitForURL((url) => url.pathname.includes(app.ids.scopes.harbor));
   await open(page, app.scope("harbor", "analyst"));
@@ -148,14 +148,25 @@ test("switching scope while a report waits shows nothing of it, and it finishes 
   await context.close();
 });
 
-test("collected data, missing counts and a scope without a limit each say why nothing was requested", async () => {
+test("collected data and missing counts are explained before asking, and a workspace without a limit says why nothing can be asked", async () => {
   const { page, context } = await app.as("alice");
   const before = await calls();
-  for (const [post, reason] of [["northwind2", /holds data collected from the platform, which may not be sent to a model/], ["unobserved", /no exact count to explain/]]) {
+  for (const [post, reason] of [["northwind2", /belongs to an account that holds data collected from the platform, which may not be sent to a model/], ["unobserved", /has no exact count to explain yet/]]) {
     await open(page, analyst("northwind", post));
-    await askPost(page);
-    await page.locator(".form-bad").getByText(reason).waitFor();
+    await page.locator("#post .notice").getByText(reason).waitFor();
+    assert.equal(await page.locator("#post select").inputValue(), "", "it is not offered as the choice");
   }
+  // Only posts that can be explained can be chosen; the others are listed with the reason.
+  const options = await page.locator("#post option").evaluateAll((items) => items.map((item) => ({ text: item.textContent, disabled: item.disabled, group: item.parentElement.label ?? null })));
+  assert.deepEqual(options.find((item) => /nothing-observed-yet/.test(item.text)), { text: "nothing-observed-yet, @field_notes", disabled: true, group: "No exact count yet" });
+  assert.ok(options.some((item) => /quiet-thread/.test(item.text) && !item.disabled));
+  assert.equal(options.some((item) => /Post 1\d+/.test(item.text)), false, "posts of collected accounts are not listed");
+  assert.deepEqual(await page.locator("#period option").allInnerTexts(), ["@field_notes"]);
+  await page.locator("#period").getByText("accounts are not offered").click();
+  assert.match(await page.locator("#period").innerText(), /@northwind holds data collected from the platform/);
+  // The server still refuses a request made around the page.
+  const refused = await context.request.post(`/api/v1/scopes/${app.ids.scopes.northwind}/reports`, { headers: { origin: app.base }, data: { postId: app.ids.posts.northwind2, requestIdentity: "around-the-page" } });
+  assert.equal((await refused.json()).code, "AI_POLICY_BLOCKED");
   await open(page, app.scope("harbor", "analyst"));
   assert.match(await content(page), /AI reports are off for this scope[\s\S]*has not set a usage limit above 0/);
   assert.equal(await page.getByRole("button", { name: /Request/ }).count(), 0);

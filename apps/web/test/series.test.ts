@@ -85,3 +85,9 @@ test("a correction names what it replaced, approximate values included", () => {
   assert.equal(replacedText(exact("5"), exact("5"), String), null);
   assert.equal(replacedText(exact("5"), undefined, String), null);
 });
+
+test("very large axis values stay short", () => {
+  assert.equal(tickText(1e18, 2.5e17), "1×10¹⁸");
+  assert.equal(tickText(7.5e17, 2.5e17), "7.5×10¹⁷");
+  assert.equal(tickText(2e12, 1e12), "2T");
+});

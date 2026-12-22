@@ -23,9 +23,13 @@
 
 .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .filters .field { width: auto; flex: 1 1 150px; max-width: 260px; }
-@media (max-width: 560px) { .filters .field { max-width: none; flex-basis: calc(50% - 6px); } .filters .btn { width: 100%; } }
+@media (max-width: 560px) { .filters .field { max-width: none; flex-basis: calc(50% - 6px); } .filters .field-search { flex-basis: 100%; } .filters .btn { width: 100%; } }
+
+.filters .field-search { flex-basis: 220px; }
+.filters .btn[hidden] { display: none; }
 
 .table-stack td:first-child { min-width: 170px; }
+.table-wide { min-width: 0; }
 @media (max-width: 760px) {
   .table-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .table-stack, .table-stack tbody { display: block; }
@@ -33,6 +37,11 @@
   .table-stack tr:last-child { border-bottom: 0; }
   .table-stack td, .table-stack .right { display: block; padding: 0; border: 0; text-align: left; }
   .table-stack td:first-child, .table-stack td.wide { grid-column: 1 / -1; }
+  .table-stack td { overflow-wrap: anywhere; min-width: 0; }
+  .table-dense tr { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; padding: 12px 0; }
+  .table-dense td.read-at { grid-column: 1 / -1; display: flex; gap: 6px; color: var(--muted); font-size: 13px; }
+  /* A phone lists the counts a post has; the post's own page gives the reason for each missing one. */
+  .table-stack td.no-value { display: none; }
   .table-stack td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12.5px; }
 }
 .post-link { color: var(--ink); font-weight: 650; overflow-wrap: anywhere; display: inline-block; min-height: 24px; }

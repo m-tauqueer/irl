@@ -53,33 +53,33 @@ export function Shell({ scopes, children }: { scopes: ScopeSummary[]; children: 
     <div className="side-slot">
       <aside className="side" aria-label="Sidebar">
         <div className="side-head">
-          <a className="brand" href="/scopes" aria-label="irl, all scopes"><Mark />irl</a>
+          <a className="brand" href="/scopes" aria-label="irl, all workspaces"><Mark />irl</a>
           <button type="button" className="btn btn-icon btn-quiet" aria-label="Show or hide menu labels" title="Show or hide menu labels" onClick={toggleSide}><Icon name="menu" /></button>
         </div>
         <nav className="nav" aria-label="Main">
           {scope ? <ul>{PRIMARY.map(([key, label]) => <li key={key}><a href={`/scopes/${scope.scopeId}/${key}`} aria-current={section === key ? "page" : undefined} title={label}><Icon name={key} /><span>{label}</span></a></li>)}</ul> : <span />}
-          <ul><li><a href={settings} aria-current={scope && section === "settings" ? "page" : undefined} title={scope ? "Settings" : "All scopes"}><Icon name="settings" /><span>{scope ? "Settings" : "All scopes"}</span></a></li></ul>
+          <ul><li><a href={settings} aria-current={scope && section === "settings" ? "page" : undefined} title={scope ? "Settings" : "All workspaces"}><Icon name="settings" /><span>{scope ? "Settings" : "All workspaces"}</span></a></li></ul>
         </nav>
       </aside>
     </div>
     <div className="main-col">
       <header className="topbar">
         <Menu className="scope" buttonClass="scope-btn"
-          trigger={<><span className="sr-only">Scope: </span><span className="scope-text"><span className="scope-name">{scope ? scopeName(scope, scopes) : "Choose a scope"}</span>{scope && <span className="scope-kind">{kindOf(scope)}</span>}</span><Icon name="chevron" /></>}>
+          trigger={<><span className="sr-only">Workspace: </span><span className="scope-text"><span className="scope-name">{scope ? scopeName(scope, scopes) : "Choose a workspace"}</span>{scope && <span className="scope-kind">{kindOf(scope)}</span>}</span><Icon name="chevron" /></>}>
           {(["PERSONAL", "WORKSPACE"] as const).map((kind) => {
             const group = scopes.filter((item) => item.kind === kind);
             return group.length > 0 && <div key={kind}><p className="menu-title" aria-hidden="true">{kind === "PERSONAL" ? "Personal" : "Workspaces"}</p>
               <ul aria-label={kind === "PERSONAL" ? "Personal" : "Workspaces"}>{group.map((item) => <li key={item.scopeId}><a href={`/scopes/${item.scopeId}/${section}`} aria-current={item.scopeId === scope?.scopeId ? "true" : undefined}>
                 <span>{scopeName(item, scopes)}<span className="muted small"> {ROLE_LABEL[item.role]}</span></span>{item.scopeId === scope?.scopeId && <Icon name="check" />}</a></li>)}</ul></div>;
           })}
-          <div className="menu-foot"><a href="/scopes">All scopes and new workspace</a></div>
+          <div className="menu-foot"><a href="/scopes">See all or create a workspace</a></div>
         </Menu>
         <span className="spacer" />
         <ThemeToggle />
         <Menu buttonClass="btn-icon" align="right" label="Account menu" trigger={<Icon name="user" />}>
           <ul>
             {scope && <li><a href={settings}>Settings for {scopeName(scope, scopes)}</a></li>}
-            <li><a href="/scopes">All scopes</a></li>
+            <li><a href="/scopes">All workspaces</a></li>
           </ul>
           <div className="menu-foot"><ActionForm endpoint="/api/v1/auth/logout" label="Sign out" redirectTo="/login" variant="quiet" /></div>
         </Menu>

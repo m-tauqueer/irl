@@ -41,6 +41,12 @@ export function selectionFrom(params: Params, now: Date, defaultDays = 30): Sele
   return { range: "custom", from: from.toISOString(), to: to.toISOString(), cutoff: pin.toISOString(), accountId, fromDate, toDate, problem: null };
 }
 
+/** "7 days", for "the previous 7 days". The API compares with the period of equal length just before this one. */
+export function lengthWords(selection: Selection): string {
+  const days = Math.max(1, Math.round((Date.parse(selection.to) - Date.parse(selection.from)) / DAY));
+  return days === 1 ? "day" : `${days} days`;
+}
+
 export function apiQuery(selection: Selection, extra: Record<string, string | null> = {}): string {
   const query = new URLSearchParams({ from: selection.from, to: selection.to, knowledgeCutoffAt: selection.cutoff });
   if (selection.accountId) query.set("accountId", selection.accountId);

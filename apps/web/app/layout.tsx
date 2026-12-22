@@ -8,8 +8,9 @@ import "./charts.css";
 
 export const metadata: Metadata = { title: { default: "irl", template: "%s · irl" }, description: "Self-hosted creator analytics" };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: [{ media: "(prefers-color-scheme: light)", color: "#f3f3f1" }, { media: "(prefers-color-scheme: dark)", color: "#0a0a0b" }] };
-// Runs before the first paint: the saved theme and sidebar state never flash.
-const boot = `(function(){try{var d=document.documentElement,t=localStorage.getItem("irl-theme");d.classList.toggle("dark",t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches));d.classList.toggle("side-collapsed",localStorage.getItem("irl-side")==="collapsed");}catch(e){}})();`;
+// Runs before the first paint: the saved theme and sidebar state never flash. The cookie says that scripts run here, so
+// the next page may show a loading picture that a script replaces (scopes/[scopeId]/layout.tsx).
+const boot = `(function(){document.cookie="irl_js=1;path=/;samesite=lax";try{var d=document.documentElement,t=localStorage.getItem("irl-theme");d.classList.toggle("dark",t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches));d.classList.toggle("side-collapsed",localStorage.getItem("irl-side")==="collapsed");}catch(e){}})();`;
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const scopes = await load<ScopeSummary[]>("/scopes");

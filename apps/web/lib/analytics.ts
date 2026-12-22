@@ -3,20 +3,33 @@ export const METRICS = ["impressions", "likes", "replies", "reposts", "core_enga
 export type Metric = (typeof METRICS)[number];
 export interface Reading { value: string | null; reason: string | null; display: string | null }
 interface Range { min: string | null; max: string | null }
-export interface LifetimeMetric { metric: Metric; reason: string | null; total: string | null; postsWithValue: number; postsMissing: number; missingReasons: Record<string, number>; observedRange: Range }
+export interface LifetimeMetric { metric: Metric; reason: string | null; total: string | null; postsWithValue: number; postsMissing: number; missingReasons: Record<string, number>; observedRange: Range; postsUsingOlderReading: number }
 export interface WindowMetric { metric: Metric; reason: string | null; netChange: string | null; postsWithChange: number; postsDecreased: number; excluded: Record<string, number> }
+export interface SinceFirstMetric { metric: Metric; reason: string | null; netChange: string | null; postsWithChange: number; postsDecreased: number; postsReadBeforeRange: number; excluded: Record<string, number>; firstObservedRange: Range; lastObservedRange: Range }
+export type Basis = "window" | "sinceFirst";
+export interface GrowthSeries { platform: string; metric: Metric; basis: Basis; posts: number; readingTimes: number; points: Array<{ at: string; change: string }> }
+export interface Compared { current: { value: string | null; coverage: number }; previous: { value: string | null; coverage: number }; status: string; changePercent: number | null }
 export interface FollowerChange {
   status: string; reason: string | null; net: string | null; elapsedHours: number | null; velocityPerHour: number | null; growthPercent: number | null;
   start: { observedAt: string; value: string } | null; end: { observedAt: string; value: string } | null; coverage: { observations: number; exactInstants: number };
 }
 export interface Overview {
   window: { from: string; to: string }; knowledgeCutoffAt: string;
-  lifetime: Array<{ platform: string; posts: number; metrics: LifetimeMetric[]; weightedEngagementRate: { reason: string | null; numerator: string | null; denominatorValue: string | null; percent: number | null; postsIncluded: number; postsExcluded: number; excluded: Record<string, number> } }>;
+  lifetime: Array<{ platform: string; posts: number; metrics: LifetimeMetric[]; weightedEngagementRate: { reason: string | null; numerator: string | null; denominatorValue: string | null; percent: number | null; postsIncluded: number; postsExcluded: number; postsUsingOlderReading: number; excluded: Record<string, number> } }>;
   windowChange: Array<{ platform: string; posts: number; metrics: WindowMetric[] }>;
+  growthSinceFirst: Array<{ platform: string; posts: number; metrics: SinceFirstMetric[] }>;
+  growthSeries: GrowthSeries | null;
+  previousPeriod: { window: { from: string; to: string }; totals: Array<{ platform: string; posts: { current: number; previous: number }; metrics: Array<Compared & { metric: Metric }> }>; followers: Array<Compared & { accountId: string }> };
+  tracked: { posts: number; postsWithReading: number };
   audience: Array<FollowerChange & { accountId: string; displayHandle: string | null }>;
 }
-export interface PostName { postId: string; accountId: string; externalPostId: string | null; manualKey: string | null }
-export interface PostFact extends PostName { platform: string; publishedAt: string; latestObservation: { observedAt: string; source: { trust: string; sourceKind: string } } | null; metrics: Record<Metric, Reading> }
+export interface PostName { postId: string; accountId: string; externalPostId: string | null; manualKey: string | null; text?: string | null }
+export interface PostFact extends PostName {
+  platform: string; publishedAt: string; url: string | null; olderReadings: Partial<Record<Metric, string>>;
+  engagementRate: { percent: number | null; reason: string | null; observedAt: string | null };
+  growthSinceFirst: Record<Metric, { change: string | null; reason: string | null; firstObservedAt: string | null; lastObservedAt: string | null }>;
+  latestObservation: { observedAt: string; source: { trust: string; sourceKind: string } } | null; metrics: Record<Metric, Reading>;
+}
 export interface PostPage { items: PostFact[]; undated: { total: number; items: PostName[] }; nextCursor: string | null }
 export interface FollowerPage extends FollowerChange {
   observations: { items: Array<{ snapshotId: string; gapBefore: boolean; observedAt: string; value: string | null; availability: string; quality: string; display: string | null; source: { trust: string; sourceVersion: string } }>; nextCursor: string | null };
@@ -46,5 +59,6 @@ export function replacedText(now: Reading, before: Reading | undefined, format: 
   return before.value !== null ? format(before.value) : before.display ? `about ${before.display}` : "missing";
 }
 
-export const postName = (post: { externalPostId: string | null; manualKey: string | null; postId?: string }): string => post.manualKey ?? (post.externalPostId ? `Post ${post.externalPostId}` : `Post ${post.postId?.slice(0, 8) ?? ""}`);
+const snippet = (text: string): string => text.length > 90 ? `${text.slice(0, 89).trimEnd()}…` : text;
+export const postName = (post: { externalPostId: string | null; manualKey: string | null; postId?: string; text?: string | null }): string => post.manualKey ?? (post.text?.trim() ? snippet(post.text.trim().replace(/\s+/g, " ")) : null) ?? (post.externalPostId ? `Post ${post.externalPostId}` : `Post ${post.postId?.slice(0, 8) ?? ""}`);
 export const SOURCE_LABEL: Record<string, string> = { OFFICIAL_API: "Collected", MANUAL: "Entered by hand", IMPORT: "Imported" };

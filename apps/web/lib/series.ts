@@ -39,6 +39,11 @@ export function niceTicks(low: number, high: number, count = 4): number[] {
 
 /** Short axis labels with enough decimals to tell neighbouring ticks apart. */
 export function tickText(value: number, step: number): string {
+  // Above a thousand trillion no short unit is common, so the power of ten is written out.
+  if (Math.abs(value) >= 1e15) {
+    const power = Math.floor(Math.log10(Math.abs(value)));
+    return `${Number((value / 10 ** power).toFixed(2))}×10${[...String(power)].map((digit) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(digit)]).join("")}`;
+  }
   for (const [size, unit] of [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]] as const) if (Math.abs(value) >= size) return `${Number((value / size).toFixed(Math.min(12, Math.max(0, Math.ceil(Math.log10(size / Math.max(step, 1)))) + 1)))}${unit}`;
   return String(value);
 }
