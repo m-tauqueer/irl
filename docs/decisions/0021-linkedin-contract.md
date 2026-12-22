@@ -15,6 +15,7 @@ The [public documentation review](../evidence/p09-linkedin-research.md) (read 20
 | Storage | LinkedIn API metrics are not stored without LinkedIn's express permission. Personal-profile API metric storage stays disabled. | Documented: storage only as expressly permitted. No storage row names personal analytics numbers, so their class is unverified (§7) |
 | Page statistics | Retention is capped at the documented one year. The documented row is the only storage permission relied on; it is not approval to collect. | Documented (§7) |
 | Page permission | `rw_organization_admin` is not requested. It can write, and the owner has not approved it. | Documented on the statistics pages; the pages disagree about a read-only alternative (§4.1) |
+| Page discovery (added 2026-12-23) | The cutoff is the publication time. A pass reads the list to its end, sorted by creation, with overlapping pages, and is `COMPLETE` only when the pages are shown to join up. | Documented fields and sort orders (§4.2); overlap and end rule are ours |
 | Omitted Page metrics | Stay missing. | **Open question**, below |
 | External AI | API-derived LinkedIn data, including derived numbers, is not sent to an external model. | Documented default ban; that no exception covers metrics is our reading (§8) |
 | Live collector | Refuses every call with `CAPABILITY_UNAVAILABLE`. | Decision 0018 |

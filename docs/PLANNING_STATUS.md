@@ -1,6 +1,6 @@
 # Planning Status and Model Handoff
 
-Updated: 2026-12-22. Implementation started on 2026-10-07. See [progress](progress.md).
+Updated: 2026-12-23. Implementation started on 2026-10-07. See [progress](progress.md).
 
 ## Completed in the planning/documentation task
 
@@ -24,9 +24,9 @@ The direct Git network transport failed DNS in this environment. Authentic shall
 
 ## Implemented and current verification status
 
-Implementation exists through P08: identity/workspaces, account/credential foundations, manual/import observations, deterministic analytics/screens, fixture report adapters, encrypted backup and restore, whole-scope erasure, full export and an installation guide ([p08](evidence/p08.md)). Several tasks previously marked DONE do not meet their full acceptance contracts. See the [P00–P08 logic review](evidence/p00-p08-logic-review.md) and [decision 0016](decisions/0016-phase-review-dispatch-gates.md).
+Local implementation exists through P10 (decisions [0017](decisions/0017-continuous-completion-run.md) and [0018](decisions/0018-extend-run-through-p10.md)). P09 and P10 are contracts, fixtures, manual entry and labels only: every task there is blocked on real access, and no LinkedIn or Instagram login exists ([p09](evidence/p09.md), [p10](evidence/p10.md)). Through P08 it covers identity/workspaces, account/credential foundations, manual/import observations, deterministic analytics/screens, fixture report adapters, encrypted backup and restore, whole-scope erasure, full export and an installation guide ([p08](evidence/p08.md)). The 2026-10-09 review found tasks marked DONE that did not meet their full acceptance contracts; [progress](progress.md) has the current state of each. See the [P00–P08 logic review](evidence/p00-p08-logic-review.md) and [decision 0016](decisions/0016-phase-review-dispatch-gates.md).
 
-The current review corrects local logic while preserving earlier uncommitted X-login work. A live X read path was added on 2026-12-22 and is off by default ([decision 0023](decisions/0023-live-x-read-gate.md)); nothing has been read from X, and the live tasks stay blocked until the owner runs the operator X runbook. X login alone stores tokens on an unverified manual row; it does not prove profile identity or collection access. Live AI is off by default even if a key is configured; an operator must complete every step of [decision 0019](decisions/0019-live-ai-dispatch-gate.md).
+A live X read path was added on 2026-12-22 and is off by default ([decision 0023](decisions/0023-live-x-read-gate.md)); nothing has been read from X, and the live tasks stay blocked until the owner runs the operator X runbook. X login alone stores tokens on an unverified manual row; it does not prove profile identity or collection access. Live AI is off by default even if a key is configured; an operator must complete every step of [decision 0019](decisions/0019-live-ai-dispatch-gate.md). The only live AI calls so far are 48 OpenAI calls on invented data ([p07](evidence/p07.md)).
 
 ## Next execution
 

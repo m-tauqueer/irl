@@ -1,6 +1,6 @@
 # AI interpretation specification
 
-Status: implemented with fixture transports (P07). Live Claude and OpenAI calls are off by default and none has been made. Owner choices are binding; the active model and key remain operator configuration. Sources checked on 2026-10-07; request shapes were rechecked on 2026-10-09.
+Status: implemented (P07). Live Claude and OpenAI calls are off by default. On 2026-12-22 the owner allowed 48 live OpenAI calls on invented data ([evidence](evidence/p07.md)); Claude has not been called. Owner choices are binding; the active model and key remain operator configuration. Sources checked on 2026-10-07; request shapes were rechecked on 2026-10-09.
 
 Read with [PRD](PRD.md), [architecture](ARCHITECTURE.md), [technical design](TRD.md), [metrics](METRICS.md), [provider capabilities](PROVIDER_CAPABILITIES.md), and [security/operations](SECURITY_AND_OPERATIONS.md).
 
@@ -123,4 +123,4 @@ See [implementation plan](IMPLEMENTATION_PLAN.md) for the dependency on snapshot
 
 ## Current implementation gate (2026-12-22)
 
-P07 is implemented with fixture transports: policy, evidence, both adapters, the claim validator, admission, durable jobs, stored reports, the analyst screens and a deterministic evaluation set. Live calls are off unless the operator completes every step of [decision 0019](decisions/0019-live-ai-dispatch-gate.md). No provider was called. Live generations and a human rubric remain open.
+P07 is implemented: policy, evidence, both adapters, the claim validator, admission, durable jobs, stored reports, the analyst screens and a deterministic evaluation set. Live calls are off unless the operator completes every step of [decision 0019](decisions/0019-live-ai-dispatch-gate.md). 48 live OpenAI generations on invented data were made on 2026-12-22, in a separate checkout on a throwaway database; Claude was not called ([evidence](evidence/p07.md)). The human rubric and a report from the owner's own hand-entered numbers remain open.
