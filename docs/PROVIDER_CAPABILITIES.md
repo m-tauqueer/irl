@@ -65,7 +65,7 @@ The metrics page says public impressions count times a post appeared on a screen
 
 ### Zero-payment route
 
-A personal owner or workspace `OWNER`/`ADMIN` can register an owned-account label and add post URLs/content, then enter currently visible counters and account follower totals. These are unverified user observations, not official API records or verified account ownership. Preserve approximations from rounded displays. An entered handle or URL cannot reserve another person's globally exclusive verified social identity; ownership must be resolved during an authorized connection upgrade.
+A personal owner or workspace `OWNER`/`ADMIN` can register an owned-account label and add post URLs/content, then enter currently visible counters and account follower totals (built, [decision 0025](decisions/0025-entry-by-hand.md)). These are unverified user observations, not official API records or verified account ownership. Preserve approximations from rounded displays. An entered handle or URL cannot reserve another person's globally exclusive verified social identity; ownership must be resolved during an authorized connection upgrade.
 
 The [official archive](https://help.x.com/en/managing-your-account/how-to-download-your-x-archive) contains account/post information and machine-readable files, but can take days to prepare. It is not documented hour-by-hour impression history. Do not promise a free organic analytics CSV export: the reviewed X CSV documentation concerned ads. Parse only fields demonstrated by a real supplied export. Do not ingest unrelated archive DMs, address books or follower identities by default.
 

@@ -116,9 +116,9 @@ Credential access never returns through public DTOs. Jobs contain credential IDs
 - CollectionRun: id; scopeId; accountId; trigger; actorUserId nullable; idempotencyKey; generation; state; checkpoints; startedAt/finishedAt; result counts; redacted failure reason.
 - RequestAttempt: runId; endpoint family; attempt identity; dispatchedAt; outcome; resource estimate; rate-limit metadata; budget reservation IDs; reconciliation state.
 
-Post uniqueness is accountId plus verified externalPostId. Add a separate local deduplication key for manual posts; do not invent official IDs from arbitrary text.
+Post uniqueness is accountId plus verified externalPostId. Add a separate local deduplication key for manual posts, unique among the account's active posts; do not invent official IDs from arbitrary text.
 
-Common cumulative PostSnapshot columns are nullable: impressions, views, reach, likes, replies, comments, reposts, quotes, bookmarks, clicks, and profileVisits. AccountSnapshot common columns are nullable followers, following, and totalPosts.
+Common cumulative PostSnapshot columns are nullable: impressions, views, reach, likes, replies, comments, reposts, quotes, bookmarks, shares, saves, clicks, and profileVisits. AccountSnapshot common columns are nullable followers, following, and totalPosts.
 
 Use versioned JSONB for additional provider metrics and per-metric metadata. Metadata specifies availability, measurement semantics, unit, provider field, approximation, and policy classification. Typed columns and metadata must agree: exact measured zero is 0 with PRESENT; unavailable is NULL with a reason, never 0.
 
@@ -128,7 +128,7 @@ Lifetime counters, interval aggregates, and point-in-time account values are dis
 
 observationKey is unique for the captured resource and response event. Retrying database persistence reuses it. A new provider fetch is a new event even if its counters happen to equal the previous event.
 
-Manual corrections append a same-subject replacement with supersedesSnapshotId and audit attribution; they never update the original counter in place. Only permitted manual/import observations can be corrected by a user. Analytics selects the effective revision known at knowledgeCutoffAt, so original report replays keep their original evidence. Provider counter decreases at a later time remain independent measured observations, not manual revisions.
+Manual corrections append a same-subject replacement with supersedesSnapshotId and audit attribution; they never update the original counter in place. Only permitted manual/import observations can be corrected by a user. Analytics selects the effective revision known at knowledgeCutoffAt, so original report replays keep their original evidence. A withdrawal is a replacement with `withdrawn` set and no values; analytics then uses neither row. AccountSnapshot has the same two columns. Provider counter decreases at a later time remain independent measured observations, not manual revisions.
 
 All scoped children carry scopeId. Enforce composite foreign keys such as (postId, scopeId) and (accountId, scopeId), backed by unique parent keys. Provider payloads cannot choose a different scope. Use raw SQL migrations for constraints Prisma cannot express.
 
