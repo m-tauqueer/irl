@@ -1,12 +1,11 @@
 import type pg from "pg";
-import { ContractError } from "@ca/contracts";
+import { ContractError, POST_COUNTERS, POST_METRICS, supportsMetric, type PostCounter, type PostMetric } from "@ca/contracts";
 import type { CountPoint } from "@ca/domain";
 
-/** Post metrics with an analytics definition. `core_engagements` is X likes + replies + reposts at one observation. */
-export const POST_METRICS = ["impressions", "likes", "replies", "reposts", "core_engagements"] as const;
-export type PostMetric = (typeof POST_METRICS)[number];
-export const COUNTER_COLUMNS = ["impressions", "likes", "replies", "reposts"] as const;
-export type CounterColumn = (typeof COUNTER_COLUMNS)[number];
+/** The shared list (@ca/contracts). `core_engagements` is X likes + replies + reposts at one observation. */
+export { POST_METRICS, type PostMetric };
+export const COUNTER_COLUMNS = POST_COUNTERS;
+export type CounterColumn = PostCounter;
 const CORE_COMPONENTS: CounterColumn[] = ["likes", "replies", "reposts"];
 
 export function parsePostMetric(value: unknown): PostMetric {
@@ -14,15 +13,11 @@ export function parsePostMetric(value: unknown): PostMetric {
   throw new ContractError("VALIDATION_ERROR");
 }
 
-export interface SnapshotRow {
+export interface SnapshotRow extends Record<CounterColumn, string | null> {
   id: string;
   post_id: string;
   observed_at: Date;
   collected_at: Date;
-  impressions: string | null;
-  likes: string | null;
-  replies: string | null;
-  reposts: string | null;
   quality: string;
   metric_metadata: Record<string, { availability?: string; quality?: string; display?: string } | undefined>;
   source_kind: string;
@@ -30,10 +25,12 @@ export interface SnapshotRow {
   metric_schema_version: string;
   supersedes_snapshot_id: string | null;
   trust: "API_VERIFIED" | "SELF_REPORTED";
+  /** A reading taken back: it holds no value and ends the one it supersedes. */
+  withdrawn: boolean;
 }
 
-export const SNAPSHOT_COLUMNS = `id, post_id, observed_at, collected_at, impressions::text, likes::text, replies::text, reposts::text, quality::text,
-  metric_metadata, source_kind::text, source_version, metric_schema_version, supersedes_snapshot_id, trust::text`;
+export const SNAPSHOT_COLUMNS = `id, post_id, observed_at, collected_at, ${POST_COUNTERS.map((name) => `${name}::text`).join(", ")}, quality::text,
+  metric_metadata, source_kind::text, source_version, metric_schema_version, supersedes_snapshot_id, trust::text, withdrawn`;
 
 /** Per-metric quality: the metric's own metadata wins; legacy rows fall back to the snapshot quality. */
 export function metricQuality(row: SnapshotRow, column: CounterColumn): string {
@@ -65,7 +62,7 @@ export function metricReason(row: SnapshotRow, metric: PostMetric, platform: str
     const missing = CORE_COMPONENTS.find((column) => exactCounter(row, column) === null);
     return missing ? `COMPONENT_${missing.toUpperCase()}_${columnReason(row, missing)}` : "PRESENT";
   }
-  return columnReason(row, metric);
+  return row[metric] === null && !row.metric_metadata[metric] && !supportsMetric(platform, metric) ? "UNSUPPORTED" : columnReason(row, metric);
 }
 
 function columnReason(row: SnapshotRow, column: CounterColumn): string {
@@ -94,13 +91,13 @@ export function metricPoints(rows: SnapshotRow[], metric: PostMetric, platform: 
 
 /**
  * Effective snapshots at a replay boundary: observed at or before asOf, learned at or before the
- * knowledge cutoff, and not superseded by a correction that is itself visible at that boundary.
+ * knowledge cutoff, and not superseded by a correction or withdrawal that is itself visible at that boundary.
  */
 export function effectiveRows(rows: SnapshotRow[], asOf: Date, knowledgeCutoffAt: Date): SnapshotRow[] {
   const visible = rows.filter((row) => row.observed_at.getTime() <= asOf.getTime() && row.collected_at.getTime() <= knowledgeCutoffAt.getTime());
   const superseded = new Set(visible.map((row) => row.supersedes_snapshot_id).filter((id): id is string => Boolean(id)));
   return visible
-    .filter((row) => !superseded.has(row.id))
+    .filter((row) => !superseded.has(row.id) && !row.withdrawn)
     .sort((left, right) => left.observed_at.getTime() - right.observed_at.getTime() || left.collected_at.getTime() - right.collected_at.getTime() || left.id.localeCompare(right.id));
 }
 

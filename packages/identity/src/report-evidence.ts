@@ -1,8 +1,7 @@
 import type pg from "pg";
-import { ContractError } from "@ca/contracts";
+import { ContractError, isOptionalMetric, metricsFor } from "@ca/contracts";
 import { COHORT_VERSION, buildEvidenceBundle, contentHash, type BundleResult, type Direction, type FactDraft, type LineageRecord, type ReportSubject } from "@ca/domain";
 import { postAnalyticsWithin } from "./analytics.js";
-import { POST_METRICS } from "./analytics-points.js";
 import { overviewWithin, type OverviewEvidence } from "./overview.js";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -41,12 +40,24 @@ function comparison(kind: "COUNT_COMPARISON" | "SPEED_COMPARISON", metric: strin
   }];
 }
 
+/** An optional count nobody ever recorded. It is not missing: the post was never followed by it. */
+const neverRecorded = (found: PostAnalysis["metrics"]["likes"], metric: PostAnalysis["metrics"]["likes"]["metric"]): boolean =>
+  isOptionalMetric(metric) && found.value === null && !found.latestObservation?.display && ["NO_OBSERVATION", "NOT_RETURNED", "UNSUPPORTED"].includes(found.reason ?? "");
+
+/** What the evidence is identified by. Counts that say nothing are left out, so a longer metric list does not make a stored report look out of date. */
+function identified(analysis: PostAnalysis): unknown {
+  const { platform } = analysis.post;
+  return { ...analysis, metrics: Object.fromEntries(metricsFor(platform).filter((metric) => !neverRecorded(analysis.metrics[metric], metric)).map((metric) => [metric, analysis.metrics[metric]])) };
+}
+
 function postFacts(analysis: PostAnalysis): { facts: FactDraft[]; limitations: string[] } {
   const limits = new Set<string>(["NO_CAUSE", "SELF_REPORTED"]);
   const facts: FactDraft[] = [];
-  for (const metric of POST_METRICS) {
+  // Only what this platform has: a count that cannot exist is not a gap, and the bundle has room for few facts.
+  for (const metric of metricsFor(analysis.post.platform)) {
     const found = analysis.metrics[metric];
     if (found.value === null) {
+      if (neverRecorded(found, metric)) continue;
       limits.add("MISSING_METRICS");
       facts.push({ kind: "MISSING", metric, status: found.reason ?? "NO_OBSERVATION", values: {}, direction: null, observedAt: found.latestObservation?.observedAt ?? null, snapshotIds: ids(found.latestObservation?.snapshotId) });
       continue;
@@ -168,15 +179,18 @@ export async function loadReportEvidence(client: pg.PoolClient, input: { scopeId
   }
 
   let analysis: { schemaVersion: string; algorithmVersion: string };
+  let hashed: unknown;
   let drafted: { facts: FactDraft[]; limitations: string[] };
   if (subject.type === "post") {
     const found = await postAnalyticsWithin(client, { scopeId, postId: subject.postId, ...boundary });
     analysis = found;
+    hashed = identified(found);
     drafted = postFacts(found);
   } else {
     const evidence: OverviewEvidence = { lifetime: {}, window: {}, rate: [] };
     const found = await overviewWithin(client, { scopeId, accountId, from: from!, to: boundary.asOf, knowledgeCutoffAt: boundary.knowledgeCutoffAt }, evidence);
     analysis = found;
+    hashed = found;
     drafted = periodFacts(found, evidence);
   }
   const cited = [...new Set(drafted.facts.flatMap((fact) => fact.snapshotIds))];
@@ -188,7 +202,7 @@ export async function loadReportEvidence(client: pg.PoolClient, input: { scopeId
   );
   const result = buildEvidenceBundle({
     scopeId, accountId, accountGeneration: owner.generation, platform: owner.platform, subject,
-    analysis: { schemaVersion: analysis.schemaVersion, algorithmVersion: analysis.algorithmVersion, cohortVersion: COHORT_VERSION, resultHash: contentHash(analysis) },
+    analysis: { schemaVersion: analysis.schemaVersion, algorithmVersion: analysis.algorithmVersion, cohortVersion: COHORT_VERSION, resultHash: contentHash(hashed) },
     asOf: boundary.asOf.toISOString(), knowledgeCutoffAt: boundary.knowledgeCutoffAt.toISOString(),
     facts: drafted.facts, limitations: drafted.limitations, lineage: [...origins.rows.map(toRecord), ...lineage.rows.map(toRecord)],
   });
