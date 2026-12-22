@@ -204,35 +204,52 @@ export function discoverLinkedInProfilePosts(): never {
 }
 
 export const LINKEDIN_DISCOVERY_MAX_PAGES = 20;
+/** Rows read again at the start of each next page. LinkedIn pages by index, so a deletion moves later posts forward. */
+export const LINKEDIN_DISCOVERY_OVERLAP = 50;
 
-/** Serializable progress for one page's discovery pass. */
+/**
+ * Serializable progress for one page's discovery pass. Every pass starts at index 0 and reads the whole list.
+ * INCOMPLETE means the end was reached but a post may have been skipped on the way: a new pass is needed.
+ */
 export interface LinkedInDiscoveryCheckpoint {
   mapperId: typeof LINKEDIN_MAPPER_ID;
   organizationUrn: string;
+  /** Compared with the publication time. */
   cutoff: string;
+  /** The `start` to send next. It lies before the provider's own next index by the overlap. */
   nextStart: number;
+  /** The oldest row read so far. The next page must reach back to it. */
+  anchor: { urn: string; createdAt: number } | null;
+  /** False once two pages could not be shown to join up. */
+  contiguous: boolean;
   pagesRead: number;
-  status: "RUNNING" | "PAGE_BOUND" | "COMPLETE";
+  status: "RUNNING" | "PAGE_BOUND" | "COMPLETE" | "INCOMPLETE";
 }
 
 export function startLinkedInDiscovery(organizationUrn: string, cutoff: Date): LinkedInDiscoveryCheckpoint {
   if (Number.isNaN(cutoff.getTime())) throw new SchemaError();
-  return { mapperId: LINKEDIN_MAPPER_ID, organizationUrn: parseLinkedInOrganization(organizationUrn).externalAccountId, cutoff: cutoff.toISOString(), nextStart: 0, pagesRead: 0, status: "RUNNING" };
+  return {
+    mapperId: LINKEDIN_MAPPER_ID, organizationUrn: parseLinkedInOrganization(organizationUrn).externalAccountId, cutoff: cutoff.toISOString(),
+    nextStart: 0, anchor: null, contiguous: true, pagesRead: 0, status: "RUNNING",
+  };
 }
 
 /** Validates a stored checkpoint. A pass stopped by the page bound continues with a fresh page allowance. */
 export function resumeLinkedInDiscovery(stored: unknown, organizationUrn: string): LinkedInDiscoveryCheckpoint {
   const value = object(stored);
   const natural = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
-  const { nextStart, pagesRead, status, cutoff } = value;
+  const { nextStart, pagesRead, status, cutoff, contiguous } = value;
   if (value.mapperId !== LINKEDIN_MAPPER_ID || value.organizationUrn !== parseLinkedInOrganization(organizationUrn).externalAccountId) throw new SchemaError();
-  if (!natural(nextStart) || !natural(pagesRead) || typeof cutoff !== "string" || Number.isNaN(Date.parse(cutoff))) throw new SchemaError();
-  if (status !== "RUNNING" && status !== "PAGE_BOUND" && status !== "COMPLETE") throw new SchemaError();
+  if (!natural(nextStart) || !natural(pagesRead) || typeof cutoff !== "string" || Number.isNaN(Date.parse(cutoff)) || typeof contiguous !== "boolean") throw new SchemaError();
+  if (status !== "RUNNING" && status !== "PAGE_BOUND" && status !== "COMPLETE" && status !== "INCOMPLETE") throw new SchemaError();
+  const anchor = value.anchor === null ? null : object(value.anchor);
   return {
     mapperId: LINKEDIN_MAPPER_ID,
     organizationUrn: value.organizationUrn as string,
     cutoff,
     nextStart,
+    anchor: anchor && { urn: parseLinkedInPostUrn(anchor.urn), createdAt: epoch(anchor.createdAt).getTime() },
+    contiguous,
     pagesRead: status === "PAGE_BOUND" ? 0 : pagesRead,
     status: status === "PAGE_BOUND" ? "RUNNING" : status,
   };
@@ -255,13 +272,30 @@ function nextStart(payload: Json): number | null {
   return Number(start);
 }
 
+type Row = { urn: string; createdAt: number };
+
+/** True when nothing can lie unread between the anchor and this page. The list is sorted by creation time, newest first. */
+function joins(checkpoint: LinkedInDiscoveryCheckpoint, rows: Row[]): boolean {
+  if (rows.some((row, index) => index > 0 && row.createdAt > rows[index - 1]!.createdAt)) return false;
+  if (checkpoint.nextStart === 0) return true;
+  const { anchor } = checkpoint;
+  const first = rows[0];
+  // The order of posts created in the same millisecond is not documented, so an equal time proves nothing.
+  return anchor !== null && first !== undefined && (first.createdAt > anchor.createdAt || rows.some((row) => row.urn === anchor.urn));
+}
+
 /**
  * Maps one /rest/posts page read with sortBy=CREATED at checkpoint.nextStart. A short or empty page with a
  * next link is not the end. A next link that does not move forward throws and leaves the checkpoint unchanged.
+ *
+ * The cutoff is the publication time. The list is sorted by creation time and a post can be published long after it
+ * was created, so an old creation time never ends the pass: only the end of the list does.
  */
 export function mapLinkedInPageDiscovery(input: { checkpoint: LinkedInDiscoveryCheckpoint; observedAt: Date; payload: unknown; maxPages?: number }): {
   posts: DiscoveryPageResponse["posts"];
   sponsoredSkipped: number;
+  /** Created before the cutoff and returned without a publication time, so the cutoff cannot be applied. Not collected. */
+  publicationUnknown: string[];
   checkpoint: LinkedInDiscoveryCheckpoint;
 } {
   const { checkpoint } = input;
@@ -269,37 +303,55 @@ export function mapLinkedInPageDiscovery(input: { checkpoint: LinkedInDiscoveryC
   if (checkpoint.status !== "RUNNING" || checkpoint.pagesRead >= maxPages) throw new SchemaError();
   const cutoff = Date.parse(checkpoint.cutoff);
   const posts = new Map<string, DiscoveryPageResponse["posts"][number]>();
+  const rows: Row[] = [];
+  const publicationUnknown = new Set<string>();
   let sponsoredSkipped = 0;
-  let reachedCutoff = false;
   for (const row of elements(input.payload)) {
     const urn = parseLinkedInPostUrn(row.id);
     if (row.author !== checkpoint.organizationUrn) throw new SchemaError();
-    if (epoch(row.createdAt).getTime() < cutoff) {
-      reachedCutoff = true;
-      continue;
-    }
+    const createdAt = epoch(row.createdAt).getTime();
+    rows.push({ urn, createdAt });
+    // DRAFT, PUBLISH_REQUESTED and PUBLISH_FAILED are not published. A later pass finds the post once it is.
+    if (row.lifecycleState !== undefined && row.lifecycleState !== "PUBLISHED") continue;
+    // publishedAt is documented as optional. Without it, a creation after the cutoff still means a publication after it.
+    const publishedAt = row.publishedAt === undefined || row.publishedAt === null ? null : epoch(row.publishedAt);
+    if (publishedAt && publishedAt.getTime() < cutoff) continue;
     const ad = row.adContext === undefined || row.adContext === null ? {} : object(row.adContext);
     if (ad.isDsc === true || typeof ad.dscAdAccount === "string") {
       sponsoredSkipped += 1;
       continue;
     }
+    if (!publishedAt && createdAt < cutoff) {
+      publicationUnknown.add(urn);
+      continue;
+    }
     const commentary = typeof row.commentary === "string" && row.commentary.trim() !== "";
     posts.set(urn, {
       externalPostId: urn,
-      publishedAt: row.publishedAt === undefined || row.publishedAt === null ? null : epoch(row.publishedAt),
+      publishedAt,
       kind: row.reshareContext && !commentary ? "repost" : "post",
       observationKey: observationKey(urn, input.observedAt),
       metrics: [],
     });
   }
   const next = nextStart(object(input.payload));
-  if (!reachedCutoff && next !== null && next <= checkpoint.nextStart) throw new SchemaError();
-  const complete = reachedCutoff || next === null;
+  if (next !== null && next <= checkpoint.nextStart) throw new SchemaError();
+  const contiguous = checkpoint.contiguous && joins(checkpoint, rows);
   const pagesRead = checkpoint.pagesRead + 1;
+  // At most half a step back, so a small page still moves forward.
+  const overlap = next === null ? 0 : Math.min(LINKEDIN_DISCOVERY_OVERLAP, Math.floor((next - checkpoint.nextStart) / 2));
   return {
     posts: [...posts.values()],
     sponsoredSkipped,
-    checkpoint: { ...checkpoint, pagesRead, nextStart: complete ? checkpoint.nextStart : next, status: complete ? "COMPLETE" : pagesRead >= maxPages ? "PAGE_BOUND" : "RUNNING" },
+    publicationUnknown: [...publicationUnknown],
+    checkpoint: {
+      ...checkpoint,
+      pagesRead,
+      contiguous,
+      anchor: rows.at(-1) ?? checkpoint.anchor,
+      nextStart: next === null ? checkpoint.nextStart : next - overlap,
+      status: next === null ? (contiguous ? "COMPLETE" : "INCOMPLETE") : pagesRead >= maxPages ? "PAGE_BOUND" : "RUNNING",
+    },
   };
 }
 
@@ -333,19 +385,25 @@ export interface LinkedInFailure {
   classified: ClassifiedFailure;
 }
 
-/** Only a 404 for a post means the post was deleted. */
+/**
+ * Only a 404 for a post means the post was deleted. Only a 401 asks for a new sign-in: LinkedIn documents 403 as a
+ * missing permission or page role, which signing in again does not restore. A 400 or 426 (inactive API version) gets
+ * the same answer every time, so it is not reported as a passing outage.
+ */
 export function mapLinkedInFailure(error: unknown, target: "post" | "account"): LinkedInFailure {
   if (error instanceof SchemaError) return { code: "SERVICE_UNAVAILABLE", availability: "FETCH_ERROR", classified: classifyProviderFailure({ status: 502 }) };
   if (error instanceof ContractError && error.code === "CAPABILITY_UNAVAILABLE") return { code: error.code, availability: "UNSUPPORTED", classified: classifyProviderFailure({ status: 422 }) };
   if (!(error instanceof ProviderCallError)) throw error;
   const classified = classifyProviderFailure({ status: error.status, retryAfterSeconds: error.retryAfterSeconds });
   if (error.status === 401) return { code: "REAUTH_REQUIRED", availability: "PERMISSION_DENIED", classified };
-  if (error.status === 403) return { code: "CAPABILITY_UNAVAILABLE", availability: "PERMISSION_DENIED", classified };
+  if (error.status === 403) return { code: "CAPABILITY_UNAVAILABLE", availability: "PERMISSION_DENIED", classified: { ...classified, connectionStatus: null } };
   if (error.status === 429) return { code: "PROVIDER_RATE_LIMITED", availability: "FETCH_ERROR", classified };
   if (error.status === 404) {
     return { code: "NOT_FOUND", availability: "FETCH_ERROR", classified: target === "post" ? classified : classifyProviderFailure({ status: 422 }) };
   }
   if (error.status === 422) return { code: "CAPABILITY_UNAVAILABLE", availability: "UNSUPPORTED", classified };
+  // The request was refused, which says nothing about the metric itself.
+  if (classified.kind === "UNSUPPORTED") return { code: "CAPABILITY_UNAVAILABLE", availability: "FETCH_ERROR", classified };
   return { code: "SERVICE_UNAVAILABLE", availability: "FETCH_ERROR", classified };
 }
 
