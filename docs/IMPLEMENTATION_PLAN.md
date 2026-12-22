@@ -628,7 +628,7 @@ Status: ACCEPTED under decision 0017 on local fixtures (2026-12-22). Owner check
 
 ## P07 — Evidence-based AI reports, Claude and OpenAI
 
-Status: P07.S01, P07.S02 and P07.S03.T01 are done under decision 0018. P07.S03.T02 and T03 are finished locally and blocked on authorized live generations and a human rubric. Live calls are off by default ([decision 0019](decisions/0019-live-ai-dispatch-gate.md)); none was made. See [p07](evidence/p07.md). Goal: explain deterministic analytics through two implemented adapters, one active deployment provider. Relevant requirements: FR-041–046, NFR-001/005/006/010. Disabled AI remains a supported state.
+Status: P07.S01, P07.S02 and P07.S03.T01 are done under decision 0018. P07.S03.T02 waits on the owner's marks for the live reports, and T03 on one report from the owner's own numbers. Live calls are off by default ([decision 0019](decisions/0019-live-ai-dispatch-gate.md)). See [p07](evidence/p07.md). Goal: explain deterministic analytics through two implemented adapters, one active deployment provider. Relevant requirements: FR-041–046, NFR-001/005/006/010. Disabled AI remains a supported state.
 
 ### P07.S01 — Permitted evidence and provider adapters
 
@@ -685,12 +685,13 @@ Status: P07.S01, P07.S02 and P07.S03.T01 are done under decision 0018. P07.S03.T
 - Result (2026-10-09): the analyst page explains that AI is off and lists stored reports for the scope in the URL. A post page links to that scope's analyst. The owner has not clicked the journey yet.
 - Result (2026-12-22): request, queued, being written, failed and retry states, a report page that links every statement to its facts, and a reason whenever reports are off. Member, scope-switch, failure and no-provider journeys pass, agent-run on fixtures. The owner's look at the design is listed in the evidence. Evidence: `docs/evidence/p07.md`.
 
-**P07.S03.T02 — Evaluate report factuality and injection resistance [BLOCKED]**
+**P07.S03.T02 — Evaluate report factuality and injection resistance [READY_FOR_OWNER_QA]**
 - Dependencies: P07.S03.T01.
 - Accept: reports preserve approved measured facts, disclose baseline limitations and make no invented sentiment/causal/mathematical claims; untrusted text cannot obtain tools/secrets/scope changes.
 - Validate: deterministic adversarial dataset through both adapters' fixtures and selected authorized live generations; human rubric with concrete failure examples. Artifacts: AI evaluation set/results and fixes.
 - Result (2026-10-09): fixture checks reject invented numbers, causal claims, unknown evidence, refusal, and truncation. No live generation was judged.
 - Result (2026-12-22): the 56-case deterministic set passes through both adapters, with four recorded misses. Blocked on authorized live generations and the human rubric. Evidence: `docs/evidence/p07.md`.
+- Result (2026-12-22, later): 48 live OpenAI generations on invented data. They exposed prompt and checker faults, now fixed; the committed code published 8 of 11 with no false statement found by an agent. The owner's rubric marks are outstanding. Evidence: `docs/evidence/p07.md`, `docs/evidence/p07-live-reports.md`.
 
 **P07.S03.T03 — Verify provider-off and one-active-provider operations [BLOCKED]**
 - Dependencies: P07.S03.T02.
@@ -698,6 +699,7 @@ Status: P07.S01, P07.S02 and P07.S03.T01 are done under decision 0018. P07.S03.T
 - Validate: no-key startup, provider switch, usage limits and policy-disabled API-data report. Artifacts: operator AI runbook and accepted report evidence.
 - Result (2026-10-09): AI disabled rejects a report before a reservation. An official snapshot cannot be sent. Provider and model still come from one operator setting. No owner report was sent to a hosted model.
 - Result (2026-12-22): no-key start, provider switch, limits, blocked platform data and the operator runbook are tested, including the built worker process. Blocked on one permitted live owner report. Evidence: `docs/evidence/p07.md`.
+- Result (2026-12-22, later): the production worker ran live with one provider and its ceilings. One report on the owner's own hand-entered numbers is still outstanding.
 
 ## P08 — Internal X acceptance, operations and public distribution gate
 
