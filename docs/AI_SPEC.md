@@ -1,6 +1,6 @@
 # AI interpretation specification
 
-Status: fixture adapters and the manual-evidence gate are implemented. Live Claude and OpenAI calls are not authorized. Owner choices are binding; the active model and key remain operator configuration. Sources checked on 2026-10-07; request shapes were rechecked on 2026-10-09.
+Status: implemented with fixture transports (P07). Live Claude and OpenAI calls are off by default and none has been made. Owner choices are binding; the active model and key remain operator configuration. Sources checked on 2026-10-07; request shapes were rechecked on 2026-10-09.
 
 Read with [PRD](PRD.md), [architecture](ARCHITECTURE.md), [technical design](TRD.md), [metrics](METRICS.md), [provider capabilities](PROVIDER_CAPABILITIES.md), and [security/operations](SECURITY_AND_OPERATIONS.md).
 
@@ -79,6 +79,18 @@ Each attempt transitions through reserved, submitted and reconciled or uncertain
 
 Cache by scope, subject/range, exact evidence fingerprint, analytics/definition/capability/policy versions, source fences and active provider/model/prompt/schema versions. Never use a global text-only cache that can cross personal/workspace boundaries. A cache hit must still pass current authorization and data-policy checks. Show generated time and evidence observation time independently. Do not call an old report fresh after collection failed.
 
+### Implemented lifecycle (2026-12-22)
+
+- **Request.** One transaction, under one lock, authorizes the requester, builds the evidence, looks for a stored report or the same work in flight, checks every ceiling, reserves the request and its first call, stores the request and queues the job. A refusal leaves nothing behind.
+- **Ceilings.** Installation, scope and requester each limit requests, tokens, calls in flight and money. The money ceiling names a price list version (`ai_rate_cards`, USD, integer millionths). The reservation is the most a call can cost: every byte of the request as one token, 4,096 more for text the provider adds, and the full output limit.
+- **Before the call.** The worker checks access, account, post, generation, policy, evidence, provider/model/prompt and ceilings again. It then marks the call as sent and commits. A second worker or a restart finds the mark and never sends it again.
+- **After the call.** The charge is settled first, from the provider's reported tokens. Then everything is checked again before the report is stored. A late answer cannot restore a removed post, a lost membership or a disconnected account's old generation.
+- **Retries.** Only a call that was certainly not charged (never connected, or HTTP 429) is tried again, with a new reservation, at most three calls per report. A timeout, a crash after sending, HTTP 400 or a 5xx stays reserved in full as `UNCERTAIN` and ends the report as failed.
+- **Stored reports.** The key covers scope, subject and range, asOf, knowledge cutoff, account generation, every fact and snapshot, analysis and policy versions, provider, model, prompt, output and validator versions. Reading checks current access. The reader sees when the text was written, when the data was last observed, whether newer data is stored, and whether the last collection failed. No report is called fresh.
+- **Records.** `report_requests` holds the evidence and outcome, `budget_reservations` one row per call, `usage_ledger_entries` the settlement with the provider request id. Evidence and text are immutable in the database.
+
+Live calls also need the separate opt-in of [decision 0019](decisions/0019-live-ai-dispatch-gate.md).
+
 Use durable job uniqueness/coalescing to avoid simultaneous identical generation. Audit cache hits, reservations, denial reasons and usage without storing raw secret-bearing requests. Installation operators can disable AI globally, but ordinary workspace admins cannot raise the installation ceiling.
 
 ## Provider-data policy gate
@@ -111,4 +123,4 @@ See [implementation plan](IMPLEMENTATION_PLAN.md) for the dependency on snapshot
 
 ## Current implementation gate (2026-12-22)
 
-P07.S01 is implemented: the source policy, the evidence bundle for post and account-period reports, both adapters and the claim validator. The earlier synchronous generator was removed; `POST /scopes/:scopeId/reports` refuses with `CAPABILITY_UNAVAILABLE` until the durable admission of P07.S02 exists. No provider was called.
+P07.S01 and P07.S02 are implemented with fixture transports: policy, evidence, both adapters, the claim validator, admission, durable jobs and stored reports. Live calls are off unless the operator completes every step of [decision 0019](decisions/0019-live-ai-dispatch-gate.md). No provider was called. Live generations and a human rubric remain open.

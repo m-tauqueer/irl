@@ -5,12 +5,13 @@ import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import pg from "pg";
 import { ContractError } from "@ca/contracts";
-import { FIXTURE_COLLECTORS, LIVE_X_COLLECTOR, createCollectorRegistry, fixtureCollectorRuntime } from "@ca/domain";
+import { FIXTURE_COLLECTORS, LIVE_X_COLLECTOR, createCollectorRegistry, fixtureCollectorRuntime, fixtureReportRuntime } from "@ca/domain";
 import { createSession, sessionCookie } from "@ca/identity";
 import { CONTROLLERS } from "../../src/app.module.js";
 import { COLLECTOR_REGISTRY } from "../../src/collector-registry.js";
 import { configureApp } from "../../src/configure.js";
 import { ApiDatabase } from "../../src/database.service.js";
+import { REPORT_RUNTIME } from "../../src/report-runtime.js";
 import { seedFixture, type FixtureIds } from "./seed.js";
 
 // The real API with three test-only additions: a sign-in that skips Google, a per-scope delay, and a collector
@@ -54,7 +55,8 @@ class FixtureController {
 const reads = FIXTURE_COLLECTORS.find((item) => item.capabilityVersion === "fixture-read-complete")!;
 @Module({
   controllers: [...CONTROLLERS, FixtureController],
-  providers: [ApiDatabase, { provide: COLLECTOR_REGISTRY, useValue: createCollectorRegistry([LIVE_X_COLLECTOR, fixtureCollectorRuntime({ adapterVersion: "fixture-1", definition: reads })], { allowFixtures: true, nodeEnv: "test" }) }],
+  providers: [ApiDatabase, { provide: COLLECTOR_REGISTRY, useValue: createCollectorRegistry([LIVE_X_COLLECTOR, fixtureCollectorRuntime({ adapterVersion: "fixture-1", definition: reads })], { allowFixtures: true, nodeEnv: "test" }) },
+    { provide: REPORT_RUNTIME, useValue: fixtureReportRuntime({ provider: "claude", model: "fixture-model", respond: async () => ({ delivery: "NOT_SENT" }) }) }],
 })
 class FixtureModule {}
 

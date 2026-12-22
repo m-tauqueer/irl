@@ -655,23 +655,26 @@ Status: partial fixture implementation; durable lifecycle and monetary/token/con
 
 ### P07.S02 — Report generation and metered execution
 
-**P07.S02.T01 — Implement versioned prompts and strict report output [IN_PROGRESS]**
+**P07.S02.T01 — Implement versioned prompts and strict report output [DONE]**
 - Dependencies: P07.S01.T03.
 - Accept: post and account-period reports explain approved facts, cite only allowed evidence IDs and separate measured facts from hypotheses; server owns numeric displays/URLs/metadata.
 - Validate: cold-start facts, injected source instructions, invented reference IDs, unsupported causal claims and schema refusal/truncation. Artifacts: prompt/schema versions, render contract and evaluation fixtures.
 - Result (2026-10-09): invented evidence IDs, new numbers, causal wording, refusal, and truncation fail validation. Prompt text is separated from the evidence JSON. Account-period reports are not generated yet.
+- Result (2026-12-22): post and account-period reports share one versioned prompt and output contract. The model writes no title, number or link; causes, unsupported directions and invented ids are refused. Evidence: `docs/evidence/p07.md`.
 
-**P07.S02.T02 — Implement atomic report admission and durable lifecycle [IN_PROGRESS]**
+**P07.S02.T02 — Implement atomic report admission and durable lifecycle [DONE]**
 - Dependencies: P07.S02.T01, P04.S01.T03, P03.S02.T03.
 - Accept: members can request generation under installation/scope/requester caps; evidence is reauthorized, attempts reserved, usage reconciled and generation fences checked before saving.
 - Validate: concurrency, membership loss, account disconnect/delete, uncertain billing outcome, retry and zero allowance. Artifacts: report orchestration/jobs and transaction/permission tests.
 - Result (2026-10-09): a manual post report reserves one AI allowance and confirms it. A timeout keeps that reservation uncertain after the transaction commits. Disabled AI reserves nothing. A concurrent race was not added.
+- Result (2026-12-22): one transaction admits requests, tokens, calls in flight and money for installation, scope and requester. The worker runs durable report jobs, marks a call before sending it, and rechecks access and generation before and after. Races, membership loss, disconnect, deletion, uncertain outcomes, retries and zero limits are tested on PostgreSQL. Live calls stay off (decision 0019). Evidence: `docs/evidence/p07.md`.
 
-**P07.S02.T03 — Implement safe report caching and freshness [IN_PROGRESS]**
+**P07.S02.T03 — Implement safe report caching and freshness [DONE]**
 - Dependencies: P07.S02.T02.
 - Accept: cache key includes scope/subject/range/evidence, observation asOf, knowledgeCutoffAt and analytics/source/policy/provider/model/prompt versions; current authorization always applies; generation time differs from evidence observation time.
 - Validate: same prompt across two scopes, changed metric/source generation, revoked membership and failed-refresh stale evidence. Artifacts: report repository/cache and freshness contract tests.
 - Result (2026-10-09): repeating the same post returns the stored report. The cache key changes with scope and provider. The other scope's list stays empty.
+- Result (2026-12-22): the key covers every named field. New data, a correction, a new generation, official data or removal ends reuse. Writing time and observation time are separate, and a failed collection is shown. Evidence: `docs/evidence/p07.md`.
 
 ### P07.S03 — Analyst UX and report acceptance
 

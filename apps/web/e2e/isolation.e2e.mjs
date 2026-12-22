@@ -28,7 +28,7 @@ const BODIES = {
   "scopes/:scopeId/accounts/:accountId/posts": () => ({ dedupKey: "probe" }),
   "scopes/:scopeId/posts/:postId/observations": observation,
   "scopes/:scopeId/accounts/:accountId/posts/:postId/observations": observation,
-  "scopes/:scopeId/reports": (ids) => ({ postId: ids.post }),
+  "scopes/:scopeId/reports": (ids) => ({ postId: ids.post, requestIdentity: "probe" }),
   "scopes/:scopeId/imports/preview": (ids) => ({ accountId: ids.account, format: "irl-import-csv-v1", content: `post_id,observed_at,observation_key,likes,replies,reposts,impressions\n${ids.post},${minute()},probe,1,,,\n` }),
   "scopes/:scopeId/imports/:importId/commit": () => ({ expectedAdditions: 1 }),
   "scopes/:scopeId/refresh": () => ({}),
@@ -41,10 +41,6 @@ const BODIES = {
 /** Routes that also take a record id in the query. */
 const QUERIES = { "scopes/:scopeId/audience": ["accountId"], "scopes/:scopeId/overview": [null, "accountId"], "scopes/:scopeId/analytics/posts": [null, "accountId"], "scopes/:scopeId/oauth/x/start": ["accountId"] };
 const NAMES_A_RECORD = /:(postId|accountId|reportId|importId)/;
-const ANSWERS_WITHOUT_A_SCOPE = {
-  // AI is off, so the route refuses everyone before it looks at the scope or the post.
-  "POST scopes/:scopeId/reports": [409, "CAPABILITY_UNAVAILABLE"],
-};
 const NOBODY = "00000000-0000-4000-8000-0000000000aa";
 
 /** One request per route (and per query form). `foreign` keeps to requests that name one of the given records. */
@@ -88,8 +84,7 @@ async function refused(context, person, scopeId, ids, status, code) {
       assert.deepEqual([response.status(), response.headers().location], [302, `${app.base}/login/error?reason=unavailable`], label);
       continue;
     }
-    const [expectedStatus, expectedCode] = ANSWERS_WITHOUT_A_SCOPE[`${request.method} ${request.template}`] ?? [status, code];
-    assert.deepEqual([response.status(), JSON.parse(text).code], [expectedStatus, expectedCode], label);
+    assert.deepEqual([response.status(), JSON.parse(text).code], [status, code], label);
     assert.doesNotMatch(text, /private/i, label);
   }
   assert.deepEqual(await fingerprint(), before, `${person}: a refused request changed stored data`);

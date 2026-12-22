@@ -215,7 +215,7 @@ export function authorizationHeaders(provider: AiProvider, apiKey: string): Reco
 export type ProviderRaw =
   | { delivery: "NOT_SENT" }
   | { delivery: "UNKNOWN" }
-  | { delivery: "ANSWERED"; httpStatus: number; body: unknown; requestId?: string | null };
+  | { delivery: "ANSWERED"; httpStatus: number; body: unknown; requestId?: string | null; retryAfterSeconds?: number | null };
 export type ProviderOutcome = "COMPLETED" | "REFUSED" | "TRUNCATED" | "MALFORMED" | "NOT_SENT" | "RATE_LIMITED" | "REJECTED" | "UNCERTAIN";
 export interface DecodedResult {
   outcome: ProviderOutcome;
@@ -224,6 +224,8 @@ export interface DecodedResult {
   outputText: string | null;
   usage: { inputTokens: number; outputTokens: number } | null;
   requestId: string | null;
+  /** The pause a rate-limited answer asked for. */
+  retryAfterSeconds: number | null;
 }
 
 /** Refused before any model ran. A 400 is not here: Claude can answer 400 after generating output that never matched. */
@@ -232,20 +234,20 @@ const count = (value: unknown): number | null => typeof value === "number" && Nu
 const items = (value: unknown): Array<Record<string, unknown>> => Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null) : [];
 
 export function decodeProviderResult(provider: AiProvider, raw: ProviderRaw): DecodedResult {
-  const none = { outputText: null, usage: null, requestId: null };
+  const none = { outputText: null, usage: null, requestId: null, retryAfterSeconds: null };
   if (raw.delivery === "NOT_SENT") return { ...none, outcome: "NOT_SENT", billing: "NONE" };
   if (raw.delivery === "UNKNOWN") return { ...none, outcome: "UNCERTAIN", billing: "UNKNOWN" };
   const requestId = typeof raw.requestId === "string" && /^[\w-]{1,128}$/.test(raw.requestId) ? raw.requestId : null;
   if (raw.httpStatus !== 200) {
     if (!NOT_BILLED.has(raw.httpStatus)) return { ...none, requestId, outcome: "UNCERTAIN", billing: "UNKNOWN" };
-    return { ...none, requestId, outcome: raw.httpStatus === 429 ? "RATE_LIMITED" : "REJECTED", billing: "NONE" };
+    return { ...none, requestId, outcome: raw.httpStatus === 429 ? "RATE_LIMITED" : "REJECTED", billing: "NONE", retryAfterSeconds: raw.httpStatus === 429 ? count(raw.retryAfterSeconds) : null };
   }
   const body = (typeof raw.body === "object" && raw.body !== null ? raw.body : {}) as Record<string, unknown>;
   const reported = (typeof body.usage === "object" && body.usage !== null ? body.usage : {}) as Record<string, unknown>;
   const input = count(reported.input_tokens), output = count(reported.output_tokens);
   // Claude reports cached input beside input_tokens; OpenAI reports it inside.
   const cached = provider === "claude" ? (count(reported.cache_creation_input_tokens) ?? 0) + (count(reported.cache_read_input_tokens) ?? 0) : 0;
-  const settled = { requestId, billing: "USED" as const, usage: input === null || output === null ? null : { inputTokens: input + cached, outputTokens: output } };
+  const settled = { requestId, retryAfterSeconds: null, billing: "USED" as const, usage: input === null || output === null ? null : { inputTokens: input + cached, outputTokens: output } };
   let outcome: ProviderOutcome = "MALFORMED";
   let outputText: string | null = null;
   if (provider === "openai") {

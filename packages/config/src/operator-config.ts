@@ -24,6 +24,7 @@ export const OPERATOR_ENV_KEYS = [
   "AI_PROVIDER",
   "AI_MODEL",
   "AI_API_KEY",
+  "AI_LIVE_DISPATCH",
   "PAID_COLLECTION_ENABLED",
   "AUTO_RECHARGE",
 ] as const;
@@ -54,6 +55,8 @@ export interface OperatorConfig {
   aiProvider?: "claude" | "openai";
   aiModel?: string;
   aiApiKey?: string;
+  /** The separate opt-in for real model calls (decision 0019). AI_ENABLED alone never sends one. */
+  aiLiveDispatch: boolean;
   paidCollectionEnabled: boolean;
 }
 
@@ -165,6 +168,10 @@ export function loadOperatorConfig(env: Record<string, string | undefined> = pro
       invalid.push("AI_API_KEY");
     }
   }
+  const aiLiveDispatch = env.AI_LIVE_DISPATCH === "true";
+  if ((env.AI_LIVE_DISPATCH !== undefined && env.AI_LIVE_DISPATCH !== "true" && env.AI_LIVE_DISPATCH !== "false") || (aiLiveDispatch && !aiEnabled)) {
+    invalid.push("AI_LIVE_DISPATCH");
+  }
   const paidCollectionEnabled = env.PAID_COLLECTION_ENABLED === "true";
   if (env.PAID_COLLECTION_ENABLED !== undefined && env.PAID_COLLECTION_ENABLED !== "true" && env.PAID_COLLECTION_ENABLED !== "false") {
     invalid.push("PAID_COLLECTION_ENABLED");
@@ -195,6 +202,7 @@ export function loadOperatorConfig(env: Record<string, string | undefined> = pro
     ...(present(env.META_APP_ID) ? { metaAppId: env.META_APP_ID, metaAppSecret: env.META_APP_SECRET } : {}),
     aiEnabled,
     ...(aiEnabled ? { aiProvider: env.AI_PROVIDER as "claude" | "openai", aiModel: env.AI_MODEL, aiApiKey: env.AI_API_KEY } : {}),
+    aiLiveDispatch,
     paidCollectionEnabled,
   };
 }

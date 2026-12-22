@@ -581,6 +581,9 @@ model UsagePolicy {
   providerUnitLimit BigInt  @default(0) @map("provider_unit_limit")
   aiRequestLimit   Int      @map("ai_request_limit")
   aiTokenLimit     Int      @map("ai_token_limit")
+  aiConcurrencyLimit Int    @default(0) @map("ai_concurrency_limit")
+  aiCostLimitMicros BigInt  @default(0) @map("ai_cost_limit_micros")
+  aiRateCardVersion String? @map("ai_rate_card_version")
   effectiveVersion Int      @map("effective_version")
   scope            Scope?   @relation(fields: [scopeId], references: [id], onDelete: Cascade)
 
@@ -609,6 +612,9 @@ model BudgetReservation {
   dispatchedAt    DateTime?        @map("dispatched_at") @db.Timestamptz(3)
   requestAttemptId String?         @map("request_attempt_id") @db.Uuid
   generation      Int?
+  reportRequestId String?          @map("report_request_id") @db.Uuid
+  reservedTokens  BigInt?          @map("reserved_tokens")
+  reservedCostMicros BigInt?       @map("reserved_cost_micros")
   ledgerEntries   UsageLedgerEntry[]
   providerAllowance ProviderAllowance? @relation(fields: [providerAllowanceId], references: [id], map: "budget_reservations_provider_allowance_fkey")
 
@@ -667,11 +673,60 @@ model AnalysisReport {
   state                  String
   validatedOutput        Json?    @map("validated_output") @db.JsonB
   usage                  Json     @db.JsonB
+  evidence               Json?    @db.JsonB
+  evidenceHash           String?  @map("evidence_hash")
   createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   scope                  Scope    @relation(fields: [scopeId], references: [id])
 
   @@index([scopeId, subjectId, createdAt])
   @@map("analysis_reports")
+}
+
+// Operator-recorded model prices. Checks live in migration SQL; nothing in the app writes a row.
+model AiRateCard {
+  id                           String    @id @db.Uuid
+  provider                     String
+  model                        String
+  version                      String
+  currency                     String
+  inputMicrosPerMillionTokens  BigInt    @map("input_micros_per_million_tokens")
+  outputMicrosPerMillionTokens BigInt    @map("output_micros_per_million_tokens")
+  validUntil                   DateTime  @map("valid_until") @db.Timestamptz(3)
+  disabledAt                   DateTime? @map("disabled_at") @db.Timestamptz(3)
+  createdAt                    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([provider, model, version], map: "ai_rate_cards_version_key")
+  @@map("ai_rate_cards")
+}
+
+// One requested report. Foreign keys, checks, the in-flight index and the immutability trigger live in migration SQL.
+model ReportRequest {
+  id                String   @id @db.Uuid
+  scopeId           String   @map("scope_id") @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  requestedByUserId String   @map("requested_by_user_id") @db.Uuid
+  operationId       String   @map("operation_id") @db.Uuid
+  subject           Json     @db.JsonB
+  subjectId         String   @map("subject_id") @db.Uuid
+  accountGeneration Int      @map("account_generation")
+  asOf              DateTime @map("as_of") @db.Timestamptz(3)
+  knowledgeCutoffAt DateTime @map("knowledge_cutoff_at") @db.Timestamptz(3)
+  evidence          Json     @db.JsonB
+  evidenceHash      String   @map("evidence_hash")
+  cacheKey          String   @map("cache_key")
+  provider          String
+  model             String
+  state             String
+  failureCode       String?  @map("failure_code")
+  reportId          String?  @map("report_id") @db.Uuid
+  notBefore         DateTime? @map("not_before") @db.Timestamptz(3)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([id, scopeId], map: "report_requests_id_scope_key")
+  @@unique([scopeId, operationId], map: "report_requests_operation_key")
+  @@index([scopeId, createdAt], map: "report_requests_scope_created_idx")
+  @@map("report_requests")
 }
 
 model ApplicationJob {

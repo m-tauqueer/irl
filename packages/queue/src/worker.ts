@@ -1,12 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { PgBoss } from "pg-boss";
+import { PgBoss, type JobWithMetadata } from "pg-boss";
 import { ContractError, SchemaError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
 import { authorize } from "@ca/identity";
 import { classifyOperationalError, writeLog } from "@ca/observability";
-import { COMMAND_QUEUE, PermanentJobError, parseJobCommand, type JobCommand, type JobKind } from "./command.js";
+import { COMMAND_QUEUE, REPORT_QUEUE, queueOf, PermanentJobError, parseJobCommand, type JobCommand, type JobKind } from "./command.js";
 
 const RETRY_LIMIT = 3;
 
@@ -20,7 +20,7 @@ export interface JobContext {
 export type JobHandler = (command: JobCommand, context: JobContext) => Promise<void>;
 
 export interface QueueRuntime {
-  shutdown(options?: { graceful?: boolean }): Promise<void>;
+  shutdown(options?: { graceful?: boolean; /** How long a job in progress may finish before it is aborted. */ timeoutMs?: number }): Promise<void>;
 }
 
 export interface EnqueueOptions {
@@ -28,6 +28,12 @@ export interface EnqueueOptions {
   /** In-flight jobs with the same key in a scope coalesce; see application_jobs_inflight_coalesce_key. */
   coalesceKey?: string;
   startAfter?: Date;
+  /** Spacing of retries; the default suits short provider calls. */
+  retry?: { limit: number; delaySeconds: number; maxDelaySeconds: number };
+}
+
+async function createQueues(boss: PgBoss): Promise<void> {
+  for (const name of [COMMAND_QUEUE, REPORT_QUEUE]) await boss.createQueue(name, { policy: "exclusive" });
 }
 
 /**
@@ -48,11 +54,11 @@ export async function enqueueWithin(boss: PgBoss, client: pg.PoolClient, command
   if (stored.rows[0]?.kind !== parsed.kind || !isDeepStrictEqual(stored.rows[0]?.subject_ids, subjectIds(parsed))) throw new ContractError("CONFLICT");
   if (stored.rows[0].state === "SUCCEEDED") return false;
   // The queue row and application acknowledgement share one transaction.
-  await boss.send(COMMAND_QUEUE, parsed, {
+  await boss.send(queueOf(parsed.kind), parsed, {
     db: { executeSql: (sql, values) => client.query(sql, values) },
     singletonKey: `${parsed.scopeId}:${parsed.operationId}`,
     // Bounded exponential backoff with jitter for transient failures; every retry is admitted again.
-    retryLimit: RETRY_LIMIT, retryDelay: 1, retryBackoff: true, retryDelayMax: 60, expireInSeconds: options?.expireInSeconds ?? 30,
+    retryLimit: options?.retry?.limit ?? RETRY_LIMIT, retryDelay: options?.retry?.delaySeconds ?? 1, retryBackoff: true, retryDelayMax: options?.retry?.maxDelaySeconds ?? 60, expireInSeconds: options?.expireInSeconds ?? 30,
     ...(options?.startAfter ? { startAfter: options.startAfter } : {}),
   });
   return true;
@@ -64,7 +70,7 @@ export async function enqueueCommand(databaseUrl: string, command: JobCommand, o
   const boss = new PgBoss({ connectionString: databaseUrl, schema: "pgboss" });
   try {
     await boss.start();
-    await boss.createQueue(COMMAND_QUEUE, { policy: "exclusive" });
+    await createQueues(boss);
     await withTransaction(pool, async (client) => {
       await client.query("SELECT id FROM scopes WHERE id = $1 AND lifecycle = 'ACTIVE' FOR SHARE", [parsed.scopeId]).then((result) => {
         if (result.rowCount !== 1) throw new ContractError("FORBIDDEN_SCOPE");
@@ -88,20 +94,20 @@ export async function startQueueSender(databaseUrl: string): Promise<QueueSender
   // A producer only: queue maintenance and schedules belong to the worker process.
   const boss = new PgBoss({ connectionString: databaseUrl, schema: "pgboss", supervise: false, schedule: false });
   await boss.start();
-  await boss.createQueue(COMMAND_QUEUE, { policy: "exclusive" });
+  await createQueues(boss);
   return { boss, stop: () => boss.stop({ graceful: true, timeout: 5000 }) };
 }
 
 export async function startCommandWorker(
   databaseUrl: string,
-  options?: { beforeApply?: (command: JobCommand) => Promise<void>; allowedHostedDomains?: string[]; handlers?: Partial<Record<JobKind, JobHandler>> },
+  options?: { beforeApply?: (command: JobCommand) => Promise<void>; allowedHostedDomains?: string[]; handlers?: Partial<Record<JobKind, JobHandler>>; failures?: Partial<Record<JobKind, (command: JobCommand, error: unknown) => Promise<void>>> },
 ): Promise<QueueRuntime> {
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 4 });
   const boss = new PgBoss({ connectionString: databaseUrl, schema: "pgboss" });
   await boss.start();
-  await boss.createQueue(COMMAND_QUEUE, { policy: "exclusive" });
+  await createQueues(boss);
   const workOptions = { batchSize: 1, pollingIntervalSeconds: 0.5, perJobResults: true, includeMetadata: true } as const;
-  await boss.work(COMMAND_QUEUE, workOptions, async (jobs) => {
+  const process = async (jobs: Array<JobWithMetadata<unknown>>) => {
     const results = [];
     for (const job of jobs) {
       let parsedCommand: JobCommand | undefined;
@@ -166,6 +172,7 @@ export async function startCommandWorker(
         // released later by releaseDeadJobs.
         if (parsedCommand && (permanent || job.retryCount >= job.retryLimit)) {
           await pool.query("UPDATE application_jobs SET state = 'FAILED', updated_at = clock_timestamp() WHERE scope_id = $1 AND idempotency_key = $2 AND state <> 'SUCCEEDED'", [parsedCommand.scopeId, operationId]).catch(() => undefined);
+          await options?.failures?.[parsedCommand.kind]?.(parsedCommand, error).catch(() => undefined);
         } else if (parsedCommand) {
           await pool.query("UPDATE application_jobs SET state = 'PENDING', updated_at = clock_timestamp() WHERE scope_id = $1 AND idempotency_key = $2 AND state = 'RUNNING'", [parsedCommand.scopeId, operationId]).catch(() => undefined);
         }
@@ -173,10 +180,11 @@ export async function startCommandWorker(
       }
     }
     return results;
-  });
+  };
+  for (const name of [COMMAND_QUEUE, REPORT_QUEUE]) await boss.work(name, workOptions, process);
   return {
     async shutdown(stopOptions) {
-      await boss.stop({ graceful: stopOptions?.graceful ?? true, timeout: 2000 });
+      await boss.stop({ graceful: stopOptions?.graceful ?? true, timeout: stopOptions?.timeoutMs ?? 2000 });
       await pool.end();
     },
   };

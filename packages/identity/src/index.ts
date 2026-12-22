@@ -18,7 +18,11 @@ export {
 export { loadPostAnalytics, loadPostCohort, readAnalysisReport, saveAnalysisReport } from "./analytics.js";
 export { EARLIEST_ANALYTICS_INSTANT, MAX_ANALYTICS_RANGE_MS, MAX_OVERVIEW_POSTS, assertAnalyticsRange, parseAnalyticsInstant, audienceChange, listPostFacts, listPostObservations, scopeOverview, type LifetimeMetric, type Range, type WindowMetric } from "./overview.js";
 export { POST_METRICS, parsePostMetric, type PostMetric } from "./analytics-points.js";
-export { exportScopeFacts, listScopeReports } from "./reports.js";
+export {
+  abandonReportRequest, acceptReportRequest, beginReportAttempt, exportScopeFacts, finishReportAttempt, listScopeReports, readScopeReport,
+  type AcceptInput, type Accepted, type AttemptStart, type ReportAvailability, type ReportOverview, type ReportTicket, type ReportView, type RequestFailure,
+} from "./reports.js";
+export { MAX_REPORT_ATTEMPTS, lockReports, recoverReportAttempts, reportCeilings, type CeilingState, type ReportUsage } from "./report-budget.js";
 export { MAX_REPORT_DAYS, loadReportEvidence, parseReportSubject, type LoadedEvidence, type ReportBoundary } from "./report-evidence.js";
 export { addManualObservation, createManualPost, listScopePosts, postSeries } from "./manual.js";
 export {

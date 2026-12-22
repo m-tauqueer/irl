@@ -18,7 +18,7 @@ Copy `.env.example` to `.env`. Set the database URL, `APP_BASE_URL`, a session s
 
 An authorized X login may use `X_CLIENT_ID` and `X_CLIENT_SECRET` to save encrypted tokens without profile/post reads. Actual reads remain blocked until verified credits, expiry and auto-recharge-off evidence plus collector implementation are available. Do not buy credits or save a card for this app. `PAID_COLLECTION_ENABLED` stays `false`.
 
-`AI_ENABLED` stays `false`; live dispatch is blocked until durable token/concurrency/cost admission exists. The eventual configuration selects `claude` or `openai`, plus `AI_MODEL` and one `AI_API_KEY`. Do not configure both providers. Analytics pages work while AI is off.
+AI reports are off by default, and `AI_ENABLED=true` with a key still sends nothing. Real model calls need a second switch, `AI_LIVE_DISPATCH=true`, plus a price list and usage limits in the database. Follow the operator AI runbook in `docs/SECURITY_AND_OPERATIONS.md`. One provider is active at a time. All analytics pages work while AI is off.
 
 Back up with `scripts/backup.sh` and restore with `scripts/restore.sh` into an empty database. Do not start the worker until paid collection and AI are still off. A database restore does not include the encryption key. Without that key, stored connector secrets cannot be read. Full scope deletion is not implemented; disconnect keeps history and revokes the connector.
 

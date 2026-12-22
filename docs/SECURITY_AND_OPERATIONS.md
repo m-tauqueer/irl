@@ -88,7 +88,7 @@ Implemented names are in the repository `.env.example`. The API and worker refus
 - `SESSION_SECRET`, `CREDENTIAL_ENCRYPTION_KEY`, `CREDENTIAL_ENCRYPTION_KEY_ID`; optional `CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS` (`id:base64key,…`) holds retired keys for decryption only. The credential envelope is version 2: key id in the header, AES-256-GCM, associated data binding scope, account, credential id, provider, credential version and field. `pnpm --filter @ca/worker credentials:reencrypt` moves rows to the active key and reports `remaining`; retire a key only at `remaining=0`. Legacy unbound rows are readable only by that command.
 - `X_CLIENT_ID`, `X_CLIENT_SECRET`, and whichever separately documented application-key fields the chosen X OAuth flow needs. Do not overload these with a browser cookie or a user's access token.
 - `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`; `META_APP_ID`, `META_APP_SECRET` after choosing and verifying the Meta login path.
-- `AI_ENABLED`, `AI_PROVIDER` (`claude` or `openai`), `AI_MODEL`, one active `AI_API_KEY`, versioned input/output rate configuration, token ceilings and global/scope/requester limits.
+- `AI_ENABLED`, `AI_PROVIDER` (`claude` or `openai`), `AI_MODEL`, one active `AI_API_KEY`, and `AI_LIVE_DISPATCH`. Price lists and the installation, scope and requester limits are rows in the database; see the operator AI runbook.
 - Collection limits, backup destination/encryption configuration and retention settings with explicit units. Their exact variable names belong in the implemented deployment documentation.
 
 Secrets must not use `NEXT_PUBLIC_*`, client bundles, checked-in examples or command-line values that expose them in process listings/logs. Generate actual values outside documentation; validate format/presence without printing them. Disabled optional integrations should not block deterministic/manual analytics startup. Google/domain admission and credential-encryption requirements remain mandatory for the enabled product features.
@@ -115,6 +115,64 @@ Terminate/restart a worker in verification and demonstrate that durable jobs res
 
 For throttling/outage, use bounded backoff and provider reset headers, maintain visible last-success/failure/freshness state and allow manual observations where applicable. Balance exhaustion pauses automated X calls. Credential revocation requests reconnection by authorized users; do not silently scrape as recovery.
 
+### Operator AI runbook
+
+Implemented 2026-12-22. The SQL below runs in `packages/queue/test/ai-runbook.test.ts`. No live call has been made with it.
+
+**What is off by default.** No call is made without `AI_ENABLED=true`, a provider, model and key, `AI_LIVE_DISPATCH=true`, a current price list for that model, and an installation limit above 0 for requests, tokens, calls at once and money. The AI Analyst page says which part is missing.
+
+**Turn it on.**
+
+1. Read the provider's current price and data terms. Set a spend limit in the provider's own console as well.
+2. Put the provider, model and key in `.env`. Keep `AI_LIVE_DISPATCH=false`. `deploy/compose.yaml` fixes `AI_ENABLED` to `false`; with Compose, add the AI variables to its shared environment for the API and the worker.
+   Run the SQL with `psql -v name=value`, one `-v` for each `:name`.
+3. Record the price list. Prices are in millionths of a US dollar per million tokens, so 5 USD is `5000000`. Use the highest input and output price that can apply. `valid_until` forces a review: after it, reports stop.
+
+~~~sql
+-- runbook:price-list
+INSERT INTO ai_rate_cards (id, provider, model, version, currency, input_micros_per_million_tokens, output_micros_per_million_tokens, valid_until)
+VALUES (gen_random_uuid(), :'provider', :'model', :'price_version', 'USD', :input_price, :output_price, :'valid_until');
+~~~
+
+4. Set the installation limits. A new row replaces the previous one and keeps its refresh limits. Money is in millionths of a US dollar.
+
+~~~sql
+-- runbook:limits
+INSERT INTO usage_policies (id, enabled_collectors, manual_cooldown, refresh_request_limit, provider_unit_limit, ai_request_limit, ai_token_limit, ai_concurrency_limit, ai_cost_limit_micros, ai_rate_card_version, effective_version)
+SELECT gen_random_uuid(), COALESCE(last.enabled_collectors, '[]'), COALESCE(last.manual_cooldown, '15 minutes'), COALESCE(last.refresh_request_limit, 0), COALESCE(last.provider_unit_limit, 0),
+       :requests, :tokens, :calls_at_once, :money, :'price_version', COALESCE(last.effective_version, 0) + 1
+FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT * FROM usage_policies WHERE scope_id IS NULL AND user_id IS NULL ORDER BY effective_version DESC, id LIMIT 1) last ON true;
+~~~
+
+5. Set `AI_LIVE_DISPATCH=true` and restart the API and the worker. Request one report for an account with hand-entered counts and check it against the provider's usage page.
+
+**Limits.** They count from the first call and never reset; add a policy row to allow more. A waiting or running call counts at the most it could cost. A finished call counts at the tokens the provider reported. A scope or person can have a stricter row (`scope_id` or `user_id`), and that row needs every AI limit above 0 too.
+
+**See usage.**
+
+~~~sql
+-- runbook:usage
+SELECT state, count(*) AS calls, sum(reserved_tokens) AS tokens, sum(reserved_cost_micros) / 1000000.0 AS usd
+FROM budget_reservations WHERE allowance_type = 'ai_attempt' GROUP BY state ORDER BY state;
+~~~
+
+`UNCERTAIN` means the answer was lost after sending, for example in a timeout or crash. The full amount stays counted and the call is not repeated. Compare it with the provider's usage page. There is no command that refunds it; if it was not charged, allow for it in the next limit.
+
+**Turn it off.** Set `AI_LIVE_DISPATCH=false` and restart both services. To stop at once without a restart, disable the price list; waiting reports then end without a call. A call already sent cannot be recalled.
+
+~~~sql
+-- runbook:stop
+UPDATE ai_rate_cards SET disabled_at = now() WHERE disabled_at IS NULL;
+~~~
+
+**Switch provider or model.** Change the variables, record a price list for the new model, add limits that name it, and restart. Waiting reports end with "settings changed". Stored reports keep their provider's name and stay readable; they are not reused for the new model.
+
+**Rotate the key.** Replace `AI_API_KEY`, restart both services, then revoke the old key. The key is never stored in the database, in a job or in a log.
+
+**What is never sent.** Accounts with any official platform data are refused whatever the settings are. Names, handles, links, post text and ids are not in the request.
+
+**Restore.** Start restored systems with `AI_LIVE_DISPATCH=false`. Reservations are part of the backup, so usage after the backup is missing: lower the limits by what the provider shows.
+
 ### Incident, deletion and secret loss
 
 Disable affected outbound work, revoke sessions/invites and provider credentials as appropriate, rotate compromised secrets and account fences, preserve sanitized audit evidence, and review exposed scopes. If encryption keys are lost, clearly report connector decryption failure and reconnect after a recovery decision; do not pretend a backup without keys provides complete service recovery. Confirm deletion cascades and ensure restored backups do not undo them.
@@ -132,4 +190,4 @@ The application checks current allowed hosted domains on session use and product
 
 ## Existing-phase review status (2026-10-09)
 
-Production wildcard login is rejected. Expired/uncertain/rejected refresh tokens cannot be leased again, and X login rechecks scope permission and account generation. Live model dispatch remains unavailable pending complete metering. Backup file creation uses umask 077; the script does not itself encrypt dumps. Key-aware encrypted recovery, retention/erasure and credential associated-data binding are still unaccepted requirements. See [review evidence](evidence/p00-p08-logic-review.md).
+Production wildcard login is rejected. Expired/uncertain/rejected refresh tokens cannot be leased again, and X login rechecks scope permission and account generation. Live model dispatch now has complete metering and stays off by default (decision 0019). Backup file creation uses umask 077; the script does not itself encrypt dumps. Key-aware encrypted recovery, retention/erasure and credential associated-data binding are still unaccepted requirements. See [review evidence](evidence/p00-p08-logic-review.md).

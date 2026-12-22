@@ -1,6 +1,8 @@
 import { parseScopeId, SchemaError } from "@ca/contracts";
 
 export const COMMAND_QUEUE = "irl.commands";
+/** Model calls can take two minutes, so they wait in their own queue and never hold up collection. */
+export const REPORT_QUEUE = "irl.reports";
 
 export const JOB_KINDS = [
   "DISCOVER_POSTS",
@@ -13,6 +15,8 @@ export const JOB_KINDS = [
 ] as const;
 
 export type JobKind = (typeof JOB_KINDS)[number];
+
+export const queueOf = (kind: JobKind): string => kind === "GENERATE_ANALYSIS" ? REPORT_QUEUE : COMMAND_QUEUE;
 
 export interface JobCommand {
   operationId: string;

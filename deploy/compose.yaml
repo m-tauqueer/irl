@@ -71,6 +71,8 @@ services:
       retries: 20
 
   worker:
+    # A stopping worker lets a model call finish (up to 150 s); an aborted one stays charged in full.
+    stop_grace_period: 180s
     build:
       context: ..
       dockerfile: Dockerfile

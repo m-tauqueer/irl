@@ -86,6 +86,7 @@ export interface ActorContext {
 
 export * from "./report-evidence.js";
 export * from "./reports.js";
+export * from "./report-runtime.js";
 
 export function requiresExplicitScope(scopeId: string | undefined): string {
   return parseScopeId(scopeId);

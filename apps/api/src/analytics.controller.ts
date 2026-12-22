@@ -1,8 +1,11 @@
-import { Controller, Get, Param, Post, Query, Req, Res } from "@nestjs/common";
+import { Controller, Get, Inject, Param, Post, Query, Req, Res } from "@nestjs/common";
 import { ContractError } from "@ca/contracts";
-import { audienceChange, exportScopeFacts, listPostFacts, listPostObservations, parseAnalyticsInstant, listScopeReports, loadPostAnalytics, loadPostCohort, parsePostMetric, readAnalysisReport, scopeOverview } from "@ca/identity";
+import { audienceChange, exportScopeFacts, listPostFacts, listPostObservations, parseAnalyticsInstant, listScopeReports, loadPostAnalytics, loadPostCohort, parsePostMetric, parseReportSubject, readScopeReport, scopeOverview } from "@ca/identity";
+import type { ReportRuntime } from "@ca/domain";
+import { requestReport } from "@ca/queue";
 import { ApiDatabase } from "./database.service.js";
-import { authenticatedUser, uuid, type ApiRequest } from "./http-contract.js";
+import { authenticatedUser, textField, uuid, type ApiRequest } from "./http-contract.js";
+import { REPORT_RUNTIME } from "./report-runtime.js";
 
 /** Clock skew allowed for a client-supplied instant; a knowledge boundary in the future cannot be replayed. */
 const FUTURE_SKEW_MS = 60 * 1000;
@@ -34,7 +37,7 @@ function optionalUuid(value: unknown): string | null {
 
 @Controller()
 export class AnalyticsController {
-  constructor(private readonly database: ApiDatabase) {}
+  constructor(private readonly database: ApiDatabase, @Inject(REPORT_RUNTIME) private readonly reportRuntime: ReportRuntime) {}
 
   @Get("scopes/:scopeId/posts/:postId/analytics")
   async post(@Param("scopeId") id: string, @Param("postId") postId: string, @Query("asOf") asOf: unknown, @Query("knowledgeCutoffAt") cutoff: unknown, @Req() request: ApiRequest) {
@@ -112,24 +115,26 @@ export class AnalyticsController {
     return { format: "irl-scope-export-v1", scopeId, exportedAt, ...facts };
   }
 
+  /** Stored reports, requests in progress or failed, and whether a new one can be asked for now, with the reason. */
   @Get("scopes/:scopeId/reports")
   async reports(@Param("scopeId") id: string, @Req() request: ApiRequest) {
     const pool = this.database.getPool();
-    return { enabled: false, reason: "AI_BUDGET_CONTROLS_PENDING", reports: await listScopeReports(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id) }) };
+    return listScopeReports(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), runtime: this.reportRuntime });
   }
 
+  /** A post report (`postId`) or an account-period report (`accountId`, `from`, `to` as UTC days). */
   @Post("scopes/:scopeId/reports")
   async createReport(@Param("scopeId") id: string, @Req() request: ApiRequest) {
     const pool = this.database.getPool();
-    await authenticatedUser(pool, request, true);
-    uuid(id);
-    // Generation needs the durable admission of P07.S02. Until then nothing is counted, queued or sent.
-    throw new ContractError("CAPABILITY_UNAVAILABLE");
+    const actorUserId = await authenticatedUser(pool, request, true);
+    const { postId, accountId, from, to, requestIdentity } = request.body ?? {};
+    const subject = parseReportSubject({ ...(postId === undefined ? {} : { postId: uuid(postId) }), ...(accountId === undefined ? {} : { accountId: uuid(accountId) }), from, to });
+    return requestReport(pool, async () => (await this.database.getQueue()).boss, { actorUserId, scopeId: uuid(id), subject, requestIdentity: textField(requestIdentity, 96), runtime: this.reportRuntime });
   }
 
   @Get("scopes/:scopeId/reports/:reportId")
   async report(@Param("scopeId") id: string, @Param("reportId") reportId: string, @Req() request: ApiRequest) {
     const pool = this.database.getPool();
-    return readAnalysisReport(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), reportId: uuid(reportId) });
+    return readScopeReport(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), reportId: uuid(reportId) });
   }
 }

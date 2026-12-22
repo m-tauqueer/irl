@@ -177,3 +177,13 @@ test("credential keys are required in production and rotation keys are validated
     (error: unknown) => error instanceof ConfigError && error.keys.includes("NEXT_PUBLIC_CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS"),
   );
 });
+
+test("live model calls need their own switch; AI_ENABLED alone leaves it off", () => {
+  const ai = { ...validEnv(), AI_ENABLED: "true", AI_PROVIDER: "claude", AI_MODEL: "claude-test", AI_API_KEY: "test-key" };
+  assert.equal(loadOperatorConfig(ai).aiLiveDispatch, false);
+  assert.equal(loadOperatorConfig({ ...ai, AI_LIVE_DISPATCH: "false" }).aiLiveDispatch, false);
+  assert.equal(loadOperatorConfig({ ...ai, AI_LIVE_DISPATCH: "true" }).aiLiveDispatch, true);
+  for (const env of [{ ...ai, AI_LIVE_DISPATCH: "yes" }, { ...ai, AI_LIVE_DISPATCH: "" }, { ...validEnv(), AI_ENABLED: "false", AI_LIVE_DISPATCH: "true" }]) {
+    assert.throws(() => loadOperatorConfig(env), (error: unknown) => error instanceof ConfigError && error.keys.includes("AI_LIVE_DISPATCH"));
+  }
+});

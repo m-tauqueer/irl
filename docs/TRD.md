@@ -141,6 +141,8 @@ Useful indexes: account/scope; post(accountId,publishedAt,id); snapshots(postId,
 - UsagePolicy: installation and optionally scope/user limits; enabled collectors; manual cooldown; separate refresh request and AI request/token limits; effective version.
 - BudgetReservation: request identity; scope/account/actor; allowance type; conservative reserved quantity; PENDING/CONFIRMED/UNCERTAIN/RELEASED state; estimate version; timestamps.
 - UsageLedgerEntry: attempt; reservation; estimated/observed usage; source of evidence; reconciliation details.
+- AiRateCard: operator-recorded price list per provider, model and version, with an end date. UsagePolicy also holds AI concurrency and money ceilings and the price list version they were set for.
+- ReportRequest: scope, requester, subject, immutable evidence and hash, account generation, cache key, provider/model, state, failure code and the resulting report. Each provider call is a BudgetReservation of type `ai_attempt` with reserved tokens and cost (decision 0019).
 - AnalysisReport: id; scopeId; subject type/id; requestedBy; facts schema/version; algorithm version; snapshot/evidence IDs; provider/model; template version; input hash; createdAt; state; validated output; usage.
 
 AnalysisReport/fact bundles also record asOf and knowledgeCutoffAt. Measurement time and the ingestion knowledge boundary are distinct. Replaying an earlier report retains both cutoffs and exact evidence IDs; a later backdated import cannot enter its historical cohort.

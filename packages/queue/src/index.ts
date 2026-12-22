@@ -1,5 +1,6 @@
 export {
   COMMAND_QUEUE,
+  REPORT_QUEUE,
   JOB_KINDS,
   PermanentJobError,
   TransientJobError,
@@ -11,3 +12,4 @@ export { enqueueCommand, enqueueWithin, releaseDeadJobs, startCommandWorker, sta
 export { PURPOSE_JOB, collectionCoalesceKey, deterministicOperationId, requestAccountRefresh, type RefreshAcknowledgement } from "./refresh.js";
 export { collectionHandlers, type CollectionOptions } from "./collection.js";
 export { runSchedulerTick, startCollectionScheduler, type SchedulerOptions, type SchedulerRuntime, type TickResult } from "./scheduler.js";
+export { REPORT_SHUTDOWN_MS, reportFailures, reportHandlers, requestReport, settleLostReports, startReportSweeper, type ReportWorkerOptions } from "./reports.js";

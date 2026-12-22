@@ -29,6 +29,8 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 
 - [0018 — Extend the completion run through P10](0018-extend-run-through-p10.md): owner instruction. The same process continues through P10. LinkedIn and Instagram live gates stay blocked.
 
+- [0019 — A separate opt-in for live AI calls](0019-live-ai-dispatch-gate.md): technical decision. `AI_ENABLED` alone never calls a model; live calls also need `AI_LIVE_DISPATCH`, a current price list and every ceiling.
+
 ## Change protocol
 
 Record context, decision, rejected alternatives, consequences, evidence, affected documents and implementation tasks. Supersede an old record instead of deleting the history. Changing a default must not silently migrate existing observations or invalidate historical report semantics.
