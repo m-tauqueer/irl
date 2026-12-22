@@ -70,10 +70,12 @@ const checks = [
   () => run("test:db:offline", "pnpm", ["test:db:offline"]),
 ];
 const web = join(root, "apps/web");
+// A second checkout sets another first port, and its own TEST_ADMIN_DATABASE_URL.
+const firstPort = Number(process.env.VERIFY_FIRST_PORT ?? 3110);
 const slowest = ["screens.e2e.mjs", "isolation.e2e.mjs"];
 const journeys = process.argv.includes("--browser") ? readdirSync(join(web, "e2e")).filter((file) => file.endsWith(".e2e.mjs"))
   .sort((a, b) => Number(slowest.includes(b)) - Number(slowest.includes(a)) || a.localeCompare(b)).map((file, index) => () =>
     run(`browser ${file}`, process.execPath, ["--test", `e2e/${file}`],
-      { cwd: web, env: { IRL_FIXTURE_PREBUILT: "true", IRL_E2E_PORT: String(3110 + index * 2), IRL_E2E_API_PORT: String(3111 + index * 2) } })) : [];
+      { cwd: web, env: { IRL_FIXTURE_PREBUILT: "true", IRL_E2E_PORT: String(firstPort + index * 2), IRL_E2E_API_PORT: String(firstPort + 1 + index * 2) } })) : [];
 await Promise.all([pool(4, checks), pool(3, journeys)]);
 finish();
