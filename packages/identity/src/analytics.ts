@@ -2,18 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import {
-  ANALYTICS_ALGORITHM, ANALYTICS_FORMULAS, ANALYTICS_SCHEMA, COHORT_DEFAULTS, COHORT_LOOKBACK, COHORT_VERSION, acceleration, compareCountWithCohort, compareWithCohort, coreEngagement,
-  netVelocity, postFacts, roundFact, selectSameAgeCohort, selectSameAgeVelocityCohort, visiblePoints,
+  ANALYTICS_ALGORITHM, ANALYTICS_FORMULAS, ANALYTICS_SCHEMA, COHORT_DEFAULTS, COHORT_LOOKBACK, COHORT_VERSION, acceleration, compareCountWithCohort, compareWithCohort,
+  netVelocity, roundFact, selectSameAgeCohort, selectSameAgeVelocityCohort, visiblePoints,
   type CohortPost, type CountPoint, type SameAgeCohort,
 } from "@ca/domain";
 import { POST_METRICS, cohortCandidates, effectiveRows, exactMetric, metricPoints, metricReason, referenceSnapshots, scopedPost, snapshotsFor, type PostMetric, type ScopedPost, type SnapshotRow } from "./analytics-points.js";
 import { withTransaction } from "@ca/database";
 import { authorize } from "./access.js";
 import { consistentRead } from "./overview.js";
-
-function numberOrNull(value: string | null): number | null {
-  return value === null ? null : Number(value);
-}
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -166,31 +162,20 @@ function metricFacts(evidence: LoadedPostEvidence, metric: PostMetric, asOf: Dat
 }
 
 function engagementRateFacts(evidence: LoadedPostEvidence, asOf: Date, knowledgeCutoffAt: Date) {
-  const latest = effectiveRows(evidence.rows, asOf, knowledgeCutoffAt).at(-1);
-  const base = { denominator: "impressions" as const, snapshotId: latest?.id ?? null, observedAt: latest?.observed_at.toISOString() ?? null };
+  const platform = evidence.post.platform;
+  const effective = effectiveRows(evidence.rows, asOf, knowledgeCutoffAt);
+  const newest = effective.at(-1);
+  // Both sides of the rate come from one observation: the latest that has every part exact.
+  const latest = [...effective].reverse().find((row) => exactMetric(row, "core_engagements", platform) !== null && exactMetric(row, "impressions", platform) !== null) ?? newest;
+  const base = { denominator: "impressions" as const, usesOlderReading: latest !== newest, snapshotId: latest?.id ?? null, observedAt: latest?.observed_at.toISOString() ?? null };
   if (!latest) return { ...base, status: "UNAVAILABLE", reason: "NO_OBSERVATION", numerator: null, denominatorValue: null, rate: null, percent: null };
-  const numerator = exactMetric(latest, "core_engagements", evidence.post.platform);
-  const denominatorValue = exactMetric(latest, "impressions", evidence.post.platform);
+  const numerator = exactMetric(latest, "core_engagements", platform);
+  const denominatorValue = exactMetric(latest, "impressions", platform);
   if (numerator === null) return { ...base, status: "MISSING_COMPONENT", reason: metricReason(latest, "core_engagements", evidence.post.platform), numerator: null, denominatorValue, rate: null, percent: null };
   if (denominatorValue === null) return { ...base, status: "MISSING_COMPONENT", reason: `DENOMINATOR_${metricReason(latest, "impressions", evidence.post.platform)}`, numerator, denominatorValue: null, rate: null, percent: null };
   if (BigInt(denominatorValue) === 0n) return { ...base, status: "UNAVAILABLE", reason: "ZERO_DENOMINATOR", numerator, denominatorValue, rate: null, percent: null };
   const rate = Number(numerator) / Number(denominatorValue);
   return { ...base, status: "AVAILABLE", reason: null, numerator, denominatorValue, rate: roundFact(rate), percent: roundFact(100 * rate) };
-}
-
-async function postRows(client: pg.PoolClient, scopeId: string, postId: string) {
-  const post = await client.query<{ platform: string }>(
-    `SELECT scope_accounts.platform FROM posts JOIN scope_accounts ON scope_accounts.id = posts.account_id AND scope_accounts.scope_id = posts.scope_id
-     WHERE posts.id = $1 AND posts.scope_id = $2 AND posts.deletion_state = 'ACTIVE'`,
-    [postId, scopeId],
-  );
-  if (!post.rows[0]) throw new ContractError("NOT_FOUND");
-  const rows = await client.query<{ id: string; observed_at: Date; collected_at: Date; likes: string | null; replies: string | null; reposts: string | null; impressions: string | null; quality: string; metric_metadata: Record<string, { quality?: string }>; source_version: string; metric_schema_version: string; supersedes_snapshot_id: string | null; trust: "API_VERIFIED" | "SELF_REPORTED" }>(
-    `SELECT id, observed_at, collected_at, likes::text, replies::text, reposts::text, impressions::text, quality, metric_metadata, source_version, metric_schema_version, supersedes_snapshot_id, trust
-     FROM post_snapshots WHERE post_id = $1 AND scope_id = $2`,
-    [postId, scopeId],
-  );
-  return { platform: post.rows[0].platform, rows: rows.rows };
 }
 
 interface PostAnalyticsInput { actorUserId: string; scopeId: string; postId: string; asOf: Date; knowledgeCutoffAt: Date }
@@ -205,29 +190,7 @@ export async function loadPostAnalytics(pool: pg.Pool, input: PostAnalyticsInput
 
 /** The same analysis inside a caller's transaction. The caller has authorized the scope. */
 export async function postAnalyticsWithin(client: pg.PoolClient, input: Omit<PostAnalyticsInput, "actorUserId">) {
-  const loaded = await postRows(client, input.scopeId, input.postId);
   const evidence = await loadPostEvidence(client, input.scopeId, input.postId, input.asOf, input.knowledgeCutoffAt);
-  const points: CountPoint[] = loaded.rows.map((row) => ({
-    id: row.id,
-    observedAt: row.observed_at,
-    collectedAt: row.collected_at,
-    value: numberOrNull(row.likes),
-    exactValue: row.likes,
-    sourceVersion: `${row.source_version}:${row.metric_schema_version}`,
-    exact: (row.metric_metadata.likes?.quality ?? row.quality) === "EXACT" && row.likes !== null,
-    trust: row.trust,
-    supersedesId: row.supersedes_snapshot_id,
-  }));
-  const visible = loaded.rows.filter((row) => row.observed_at <= input.asOf && row.collected_at <= input.knowledgeCutoffAt);
-  const superseded = new Set(visible.map((row) => row.supersedes_snapshot_id));
-  const latest = visible.filter((row) => !superseded.has(row.id)).sort((left, right) => left.observed_at.getTime() - right.observed_at.getTime() || left.collected_at.getTime() - right.collected_at.getTime() || left.id.localeCompare(right.id)).at(-1);
-  const exactLatest = visiblePoints(points, input.asOf, input.knowledgeCutoffAt).at(-1);
-  const engagement = loaded.platform === "x" ? [numberOrNull(latest?.likes ?? null), numberOrNull(latest?.replies ?? null), numberOrNull(latest?.reposts ?? null)] : [null];
-  const impressions = numberOrNull(latest?.impressions ?? null);
-  const core = coreEngagement(engagement);
-  const coreExact = loaded.platform === "x" && latest?.likes != null && latest.replies != null && latest.reposts != null
-    ? BigInt(latest.likes) + BigInt(latest.replies) + BigInt(latest.reposts) : null;
-  const facts = postFacts({ points, asOf: input.asOf, knowledgeCutoffAt: input.knowledgeCutoffAt, engagement, impressions });
   const metrics = Object.fromEntries(POST_METRICS.map((metric) => [metric, metricFacts(evidence, metric, input.asOf, input.knowledgeCutoffAt)])) as Record<PostMetric, ReturnType<typeof metricFacts>>;
   const evidenceIds = new Set<string>();
   for (const metric of Object.values(metrics)) {
@@ -235,7 +198,7 @@ export async function postAnalyticsWithin(client: pg.PoolClient, input: Omit<Pos
   }
   const rate = engagementRateFacts(evidence, input.asOf, input.knowledgeCutoffAt);
   if (rate.snapshotId && rate.status !== "UNAVAILABLE") evidenceIds.add(rate.snapshotId);
-  for (const id of facts.velocity.startId && facts.velocity.endId ? [facts.velocity.startId, facts.velocity.endId] : []) evidenceIds.add(id);
+  const { likes, core_engagements: core } = metrics;
   return {
     schemaVersion: ANALYTICS_SCHEMA,
     algorithmVersion: ANALYTICS_ALGORITHM,
@@ -243,20 +206,20 @@ export async function postAnalyticsWithin(client: pg.PoolClient, input: Omit<Pos
     postId: input.postId,
     asOf: input.asOf.toISOString(),
     knowledgeCutoffAt: input.knowledgeCutoffAt.toISOString(),
-    // Legacy likes-based fields (analytics-v2); the per-metric facts are under `metrics`.
-    metric: loaded.platform === "x" ? "x.likes.cumulative" : "manual.likes.cumulative",
-    coreEngagement: coreExact === null ? null : Number.isSafeInteger(Number(coreExact)) ? Number(coreExact) : coreExact.toString(),
-    coreEngagementStatus: core.status,
-    value: exactLatest?.exactValue ?? null,
-    velocityPerHour: facts.velocity.value,
-    velocityStatus: facts.velocity.status,
-    intervalHours: facts.velocity.elapsedHours,
-    accelerationPerHourSquared: facts.acceleration.value,
-    accelerationStatus: facts.acceleration.status,
-    engagementRate: facts.engagementRate.value,
-    engagementRateStatus: facts.engagementRate.status,
-    denominator: facts.engagementRate.denominator,
-    evidenceIds: [facts.velocity.startId, facts.velocity.endId].filter((id): id is string => Boolean(id)),
+    // Likes-based summary kept for saved reports and older clients; the same facts are under `metrics`.
+    metric: likes.definition,
+    coreEngagement: core.value === null ? null : Number.isSafeInteger(Number(core.value)) ? Number(core.value) : core.value,
+    coreEngagementStatus: core.value === null ? "MISSING_COMPONENT" : "AVAILABLE",
+    value: likes.value,
+    velocityPerHour: likes.velocity.perHour,
+    velocityStatus: likes.velocity.status,
+    intervalHours: likes.velocity.intervalHours,
+    accelerationPerHourSquared: likes.acceleration.perHourSquared,
+    accelerationStatus: likes.acceleration.status,
+    engagementRate: rate.rate,
+    engagementRateStatus: rate.status,
+    denominator: rate.denominator,
+    evidenceIds: [likes.velocity.startSnapshotId, likes.velocity.endSnapshotId].filter((id): id is string => Boolean(id)),
     post: { accountId: evidence.post.accountId, platform: evidence.post.platform, postKind: evidence.post.postKind, publishedAt: evidence.post.publishedAt?.toISOString() ?? null },
     metrics,
     engagement: rate,

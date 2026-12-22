@@ -1,5 +1,5 @@
 export const ANALYTICS_SCHEMA = "analytics-facts-v1";
-export const ANALYTICS_ALGORITHM = "analytics-v2";
+export const ANALYTICS_ALGORITHM = "analytics-v3";
 export const MIN_COHORT = 10;
 export const COHORT_LOOKBACK = 100;
 export const COHORT_LIMIT = 30;
@@ -45,12 +45,20 @@ export function engagementRate(numerator: number | null, denominator: number | n
   return { status: "AVAILABLE", value: roundFact(numerator / denominator), denominator: denominatorName };
 }
 
+/**
+ * The one order of stored readings: observation time, then the time it was learned, then id. At one instant the last
+ * one in this order is the reading. SQL uses the same order: observed_at, collected_at, id.
+ */
+export function compareReadings(left: { id: string; observedAt: Date; collectedAt: Date }, right: { id: string; observedAt: Date; collectedAt: Date }): number {
+  return left.observedAt.getTime() - right.observedAt.getTime() || left.collectedAt.getTime() - right.collectedAt.getTime() || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+}
+
 export function visiblePoints(points: CountPoint[], asOf: Date, knowledgeCutoffAt: Date): CountPoint[] {
   const visible = points.filter((point) => point.observedAt.getTime() <= asOf.getTime() && point.collectedAt.getTime() <= knowledgeCutoffAt.getTime());
   const superseded = new Set(visible.map((point) => point.supersedesId).filter((id): id is string => Boolean(id)));
   return visible
     .filter((point) => point.exact && point.value !== null && !superseded.has(point.id))
-    .sort((left, right) => left.observedAt.getTime() - right.observedAt.getTime() || left.id.localeCompare(right.id));
+    .sort(compareReadings);
 }
 
 export function netVelocity(points: CountPoint[]): RateFact {
@@ -95,7 +103,7 @@ export function ageToleranceMs(ageMs: number): number {
 }
 
 /** Versioned cohort defaults (METRICS.md section 7). Changing any value requires a new version. */
-export const COHORT_VERSION = "cohort-v1";
+export const COHORT_VERSION = "cohort-v2";
 export const COHORT_DEFAULTS = {
   version: COHORT_VERSION,
   lookbackPosts: COHORT_LOOKBACK,
@@ -168,8 +176,7 @@ function nearestAtAge(points: CountPoint[], publishedAt: Date, ageMs: number): C
     .filter((point) => point.observedAt.getTime() >= publishedAt.getTime() && Math.abs(point.observedAt.getTime() - target) <= tolerance)
     .sort((left, right) => Math.abs(left.observedAt.getTime() - target) - Math.abs(right.observedAt.getTime() - target)
       || left.observedAt.getTime() - right.observedAt.getTime()
-      || right.collectedAt.getTime() - left.collectedAt.getTime()
-      || left.id.localeCompare(right.id))[0];
+      || compareReadings(right, left))[0];
 }
 
 /** True when the chosen observation is below any earlier compatible observation (a flagged counter decrease or correction). */
@@ -185,9 +192,9 @@ function intervalHasDecrease(points: CountPoint[], start: CountPoint, end: Count
   return window.some((later) => window.some((earlier) => earlier.observedAt.getTime() < later.observedAt.getTime() && exactBig(earlier) > exactBig(later)));
 }
 
-/** The latest point; at an equal observation time the later-learned one, then the id, so the choice never depends on trust order. */
+/** The latest point in the one reading order. */
 function latestPoint(points: CountPoint[]): CountPoint | undefined {
-  return [...points].sort((left, right) => right.observedAt.getTime() - left.observedAt.getTime() || right.collectedAt.getTime() - left.collectedAt.getTime() || right.id.localeCompare(left.id))[0];
+  return [...points].sort(compareReadings).at(-1);
 }
 
 function emptyExclusions(): Record<CohortExclusion, number> {
@@ -405,14 +412,35 @@ export const ANALYTICS_FORMULAS = {
     velocityPerHour: "(value(t2) - value(t1)) / elapsed hours between the latest exact observation and the latest earlier observation from the same trust and source version. One observation has no velocity.",
     accelerationPerHourSquared: "(velocity2 - velocity1) / (midpoint2 - midpoint1) over three compatible exact observations; unavailable across a counter decrease. An interval estimate, not an instantaneous derivative.",
     coreEngagements: "X: likes + replies + reposts, every component exact at the same observation. A missing component makes the total unavailable.",
-    engagementRate: "core engagements / impressions at the same observation. Unavailable when impressions is missing or 0. Not a unique-user percentage and not clamped to 100%.",
+    readingOrder: "Readings are ordered by observation time, then the time they were learned, then id. At one instant the last one is the reading.",
+    engagementRate: "core engagements / impressions at the latest observation that has likes, replies, reposts and impressions exact. Both sides always come from that one observation. Unavailable when impressions is missing or 0. Not a unique-user percentage and not clamped to 100%.",
     cohort: "Up to 30 of the 100 most recent earlier posts from the same account and post kind (unclassified posts form one kind); each reference uses its exact observation nearest the current post age within max(5 min, min(2 h, 10% of age)), ties to the earlier one, no interpolation, never before publication, and never observed after the current observation or learned after the knowledge cutoff. Sources must match: official observations by adapter source version and metric schema; self-reported manual entries, imports and their corrections by metric schema. A chosen value below an earlier observation of that post is a counter decrease and is excluded. Fewer than 10 references returns BASELINE_INSUFFICIENT.",
     velocityCohort: "Both interval endpoint ages matched with the same tolerance; the historical interval may differ from the current one by at most 20%; intervals containing a counter decrease are excluded.",
     comparison: "baseline = median; relative multiplier = current / baseline; change = 100 * (current - baseline) / baseline; percentile = 100 * (less + 0.5 * equal) / n. A zero baseline returns BASELINE_ZERO.",
-    lifetimeTotals: "Sum over posts published in the window of each post's value at its latest observation at or before the window end, once per post. A post whose latest observation has no exact value is counted as missing with its reason, never as zero. These are lifetime totals, not activity received in the window.",
+    lifetimeTotals: "Sum over posts published in the window of each post's latest exact value at or before the window end, once per post and separately for each metric. When the newest reading of a metric is approximate or missing, an older exact one is used, and the posts this applies to are counted. A post without any exact value is counted as missing with its reason, never as zero. These are lifetime totals, not activity received in the window.",
     windowChange: "Per post: the value at its latest observation at or before the window end minus the value at its latest observation at or before the window start, both exact and from the same source segment (the cohort rule: official by source and schema version, self-reported by schema version). Posts without a start observation are excluded, not treated as zero.",
-    weightedEngagementRate: "Sum of core engagements / sum of impressions over posts whose latest observation has likes, replies, reposts and impressions exact and impressions above 0; other posts are excluded and counted.",
+    weightedEngagementRate: "Sum of core engagements / sum of impressions, each post at its latest observation at or before the window end that has likes, replies, reposts and impressions exact, with impressions above 0; other posts are excluded and counted.",
+    growthSinceFirst: "Per post and metric: the latest exact value at or before the window end minus the first exact value, both from the same source segment. The overview adds this up only for posts whose first exact reading is inside the window, so it never includes a post already covered by a reading at the window start, and it is never added to windowChange. Posts with one exact reading are excluded, not treated as zero.",
+    previousPeriod: "The window of equal length that ends where this one starts, measured as of its own end, so posts are compared at similar ages. A percentage is given only when both periods have exact values for at least 80% of their posts (or follower readings spanning at least 80% of the period) and the earlier figure is above 0.",
     followerChange: "followers(t2) - followers(t1): t2 is the last exact observation in the window, t1 the first exact observation in the window from the same source segment. Same-instant duplicates count once. Growth percent needs a positive start. Net change only; it does not attribute follows to any post.",
   },
   notCalculated: ["score", "projection", "followerConversion", "uniqueReach"],
 } as const;
+
+/** Share of posts, or of the period, that must be measured on both sides before two periods are compared. */
+export const PERIOD_MIN_COVERAGE = 0.8;
+
+export type PeriodStatus = "AVAILABLE" | "NO_CURRENT_VALUE" | "NO_PREVIOUS_VALUE" | "CURRENT_COVERAGE_TOO_LOW" | "PREVIOUS_COVERAGE_TOO_LOW" | "PREVIOUS_NOT_ABOVE_ZERO";
+export interface PeriodSide { value: string | null; /** 0 to 1. */ coverage: number }
+
+/** Relative change between two periods, or the reason there is none. Counts stay exact until the final ratio. */
+export function comparePeriods(current: PeriodSide, previous: PeriodSide): { status: PeriodStatus; changePercent: number | null } {
+  const none = (status: PeriodStatus) => ({ status, changePercent: null });
+  if (current.value === null) return none("NO_CURRENT_VALUE");
+  if (previous.value === null) return none("NO_PREVIOUS_VALUE");
+  if (current.coverage < PERIOD_MIN_COVERAGE) return none("CURRENT_COVERAGE_TOO_LOW");
+  if (previous.coverage < PERIOD_MIN_COVERAGE) return none("PREVIOUS_COVERAGE_TOO_LOW");
+  const before = BigInt(previous.value);
+  if (before <= 0n) return none("PREVIOUS_NOT_ABOVE_ZERO");
+  return { status: "AVAILABLE", changePercent: roundFact(100 * Number(BigInt(current.value) - before) / Number(before)) };
+}

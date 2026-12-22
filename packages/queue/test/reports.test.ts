@@ -439,6 +439,14 @@ test("cached text follows the evidence: new data, corrections, generation, polic
   const read = async (now = NOW) => readScopeReport(pool, { actorUserId: w.member, scopeId: w.scopeId, reportId: reportId!, now });
   const freshness = async () => { const view = await read(); return view.kind === "REPORT" ? view.freshness : view.kind; };
   assert.equal(await freshness(), "CURRENT");
+  // A report written under an earlier formula keeps its own facts and version, and is not called out of date for that.
+  const original = await read();
+  await pool.query("ALTER TABLE analysis_reports DISABLE TRIGGER USER");
+  await pool.query("UPDATE analysis_reports SET evidence = jsonb_set(evidence, '{analysis,algorithmVersion}', '\"analytics-v2\"'), evidence_hash = 'earlier-formula' WHERE id = $1", [reportId]);
+  await pool.query("ALTER TABLE analysis_reports ENABLE TRIGGER USER");
+  const earlier = await read();
+  assert.ok(original.kind === "REPORT" && earlier.kind === "REPORT");
+  assert.deepEqual([earlier.freshness, earlier.analysis.algorithmVersion, earlier.facts], ["CURRENT", "analytics-v2", original.facts]);
   // A failed collection adds no data: the text stays tied to the same observation and the failure is shown beside it.
   await pool.query("INSERT INTO collection_runs (id, scope_id, account_id, trigger, idempotency_key, generation, state, started_at, finished_at, purpose) VALUES ($1, $2, $3, 'SCHEDULED', $1::uuid::text, 1, 'FAILED', $4, $4, 'POST_METRICS')", [randomUUID(), w.scopeId, w.accountId, at(90)]);
   const stale = await read(at(900));

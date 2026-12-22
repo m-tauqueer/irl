@@ -64,6 +64,7 @@ function postFacts(analysis: PostAnalysis): { facts: FactDraft[]; limitations: s
   }
   const rate = analysis.engagement;
   if (rate.status !== "AVAILABLE") limits.add("ENGAGEMENT_RATE_UNAVAILABLE");
+  else if (rate.usesOlderReading) limits.add("LATEST_READING_NOT_EXACT");
   facts.push({ kind: "ENGAGEMENT_RATE", metric: "core_engagements_per_impression", status: rate.status === "AVAILABLE" ? "AVAILABLE" : rate.reason ?? rate.status, values: rate.status === "AVAILABLE" ? { engagements: rate.numerator, impressions: rate.denominatorValue, percent: rate.percent } : {}, direction: null, observedAt: rate.observedAt, snapshotIds: ids(rate.snapshotId) });
   return { facts, limitations: [...limits] };
 }
@@ -75,10 +76,12 @@ function periodFacts(overview: Overview, evidence: OverviewEvidence): { facts: F
   for (const { metrics, posts, weightedEngagementRate: rate } of overview.lifetime) {
     for (const total of metrics) {
       if (total.postsMissing > 0) limits.add("POSTS_LEFT_OUT");
+      if (total.postsUsingOlderReading > 0) limits.add("LATEST_READING_NOT_EXACT");
       facts.push(total.total === null
         ? { kind: "MISSING", metric: `period_total.${total.metric}`, status: total.reason ?? "NO_OBSERVATION", values: { posts }, direction: null, observedAt: null, snapshotIds: [] }
         : { kind: "PERIOD_TOTAL", metric: total.metric, status: "AVAILABLE", values: { total: total.total, posts: total.postsWithValue, postsLeftOut: total.postsMissing }, direction: null, observedAt: total.observedRange.max, snapshotIds: evidence.lifetime[total.metric] ?? [] });
     }
+    if (rate.postsUsingOlderReading > 0) limits.add("LATEST_READING_NOT_EXACT");
     if (rate.status !== "AVAILABLE") limits.add("ENGAGEMENT_RATE_UNAVAILABLE");
     else if (rate.postsExcluded > 0) limits.add("POSTS_LEFT_OUT");
     facts.push({ kind: "PERIOD_ENGAGEMENT_RATE", metric: "core_engagements_per_impression", status: rate.status === "AVAILABLE" ? "AVAILABLE" : rate.reason ?? rate.status, values: rate.status === "AVAILABLE" ? { engagements: rate.numerator, impressions: rate.denominatorValue, percent: rate.percent, posts: rate.postsIncluded, postsLeftOut: rate.postsExcluded } : {}, direction: null, observedAt: null, snapshotIds: evidence.rate });

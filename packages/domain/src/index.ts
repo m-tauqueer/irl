@@ -73,7 +73,10 @@ export {
   COHORT_LIMIT,
   COHORT_LOOKBACK,
   MIN_COHORT,
+  PERIOD_MIN_COVERAGE,
   COHORT_VERSION,
+  comparePeriods,
+  compareReadings,
   compareCountWithCohort,
   compareWithCohort,
   coreEngagement,
@@ -95,6 +98,8 @@ export {
   type CountPoint,
   type SameAgeCohort,
   type FactStatus,
+  type PeriodSide,
+  type PeriodStatus,
   type RateFact,
 } from "./analytics.js";
 

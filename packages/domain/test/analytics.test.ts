@@ -210,3 +210,23 @@ test("large exact counter subtraction preserves a one-count increase and source 
   assert.equal(netVelocity([start, end]).value, 1);
   assert.equal(netVelocity([start, { ...end, trust: "API_VERIFIED" }]).status, "UNAVAILABLE");
 });
+
+test("two readings at one instant have one order: observed, then collected, then id; the last one is used", () => {
+  const asOf = new Date("2026-10-07T12:00:00.000Z"), cutoff = new Date("2026-10-08T00:00:00.000Z");
+  // The later-learned reading has the lower id, so ordering by id alone would pick 90.
+  const ordered = visiblePoints([
+    point("f", "2026-10-07T12:00:00.000Z", 90, "2026-10-07T12:01:00.000Z"),
+    point("a", "2026-10-07T12:00:00.000Z", 110, "2026-10-07T12:05:00.000Z"),
+    point("e", "2026-10-07T10:00:00.000Z", 50, "2026-10-07T10:01:00.000Z"),
+    point("b", "2026-10-07T10:00:00.000Z", 70, "2026-10-07T10:05:00.000Z"),
+  ], asOf, cutoff);
+  assert.deepEqual(ordered.map((item) => item.id), ["e", "b", "f", "a"]);
+  assert.equal(netVelocity(ordered).value, 20, "(110 - 70) / 2 h");
+  // Same instant and same learning time: the higher id, in the comparison pool too.
+  const published = new Date("2026-10-07T00:00:00.000Z");
+  const current: CohortPost = { id: "current", publishedAt: published, points: [point("c1", at(published, 6), 10), point("c2", at(published, 6), 20)] };
+  const references: CohortPost[] = Array.from({ length: 10 }, (_, index) => { const from = new Date(published.getTime() - (index + 1) * 24 * HOUR); return { id: `r${index}`, publishedAt: from, points: [point(`r${index}-a`, at(from, 6), 1), point(`r${index}-b`, at(from, 6), 5)] }; });
+  const cohort = selectSameAgeCohort({ current, references, asOf, knowledgeCutoffAt: cutoff });
+  assert.equal(cohort.current?.value, "20");
+  assert.deepEqual([...new Set(cohort.references.map((item) => item.value))], ["5"]);
+});

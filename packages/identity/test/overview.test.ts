@@ -93,17 +93,22 @@ test("overview counts each post once, keeps missing distinct from zero, respects
   const byMetric = Object.fromEntries(lifetime.metrics.map((metric) => [metric.metric, metric]));
   // likes: 60 + 30 (corrected) + 5 + 9007199254740993 + 90 + 7 (end of the correction chain).
   assert.deepEqual([byMetric.likes!.total, byMetric.likes!.postsWithValue, byMetric.likes!.missingReasons, byMetric.likes!.reason], ["9007199254741185", 6, { APPROXIMATE: 1, NO_OBSERVATION: 1 }, null]);
-  assert.deepEqual([byMetric.replies!.total, byMetric.replies!.postsWithValue, byMetric.replies!.missingReasons], ["7", 5, { NOT_RETURNED: 2, NO_OBSERVATION: 1 }]);
-  assert.deepEqual([byMetric.reposts!.total, byMetric.reposts!.postsWithValue, byMetric.reposts!.missingReasons], ["9", 6, { NO_OBSERVATION: 1, NOT_RETURNED: 1 }]);
+  // P2's newest reading has no replies or impressions, so its 13:00 values (4 and 800) are used. P13 was typed in without them.
+  assert.deepEqual([byMetric.replies!.total, byMetric.replies!.postsWithValue, byMetric.replies!.missingReasons], ["11", 6, { NOT_ENTERED: 1, NO_OBSERVATION: 1 }]);
+  assert.deepEqual([byMetric.reposts!.total, byMetric.reposts!.postsWithValue, byMetric.reposts!.missingReasons], ["9", 6, { NO_OBSERVATION: 1, NOT_ENTERED: 1 }]);
   // Exact zeros (P4, P5) are values; missing impressions are not.
-  assert.deepEqual([byMetric.impressions!.total, byMetric.impressions!.postsWithValue, byMetric.impressions!.missingReasons], ["2300", 4, { PERMISSION_DENIED: 1, NO_OBSERVATION: 1, NOT_RETURNED: 2 }]);
-  assert.deepEqual([byMetric.core_engagements!.total, byMetric.core_engagements!.postsWithValue, byMetric.core_engagements!.missingReasons], ["9007199254741128", 4, { COMPONENT_REPLIES_NOT_RETURNED: 2, COMPONENT_LIKES_APPROXIMATE: 1, NO_OBSERVATION: 1 }]);
+  assert.deepEqual([byMetric.impressions!.total, byMetric.impressions!.postsWithValue, byMetric.impressions!.missingReasons], ["3100", 5, { NO_OBSERVATION: 1, NOT_RETURNED: 1, NOT_ENTERED: 1 }]);
+  // Core engagements add P2's last complete reading: 40 + 4 + 2 = 46.
+  assert.deepEqual([byMetric.core_engagements!.total, byMetric.core_engagements!.postsWithValue, byMetric.core_engagements!.missingReasons], ["9007199254741174", 5, { COMPONENT_REPLIES_NOT_ENTERED: 1, COMPONENT_LIKES_APPROXIMATE: 1, NO_OBSERVATION: 1 }]);
   assert.deepEqual(byMetric.likes!.bySegment, { "API_VERIFIED|official:observation-manual-stub-v1": 4, "SELF_REPORTED|self-reported:observation-manual-stub-v1": 2 });
+  assert.deepEqual([byMetric.likes!.postsUsingOlderReading, byMetric.replies!.postsUsingOlderReading, byMetric.impressions!.postsUsingOlderReading, byMetric.core_engagements!.postsUsingOlderReading], [0, 1, 1, 1]);
+  assert.equal(byMetric.impressions!.observedRange.min, "2026-11-09T13:00:00.000Z", "the older reading keeps its own time");
   assert.deepEqual(byMetric.likes!.observedRange, { min: "2026-11-09T10:00:00.000Z", max: "2026-11-14T09:00:00.000Z" });
-  // Weighted rate = (30 + 100) / (300 + 2000) = 0.0565; the mean of the two post rates would be 7.5%.
+  // Weighted rate = (46 + 30 + 100) / (800 + 300 + 2000) = 176 / 3100 = 0.0568; both sides of each post come from one reading.
   assert.deepEqual(lifetime.weightedEngagementRate, {
-    status: "AVAILABLE", reason: null, denominator: "impressions", numerator: "130", denominatorValue: "2300", rate: 0.0565, percent: 5.6522, postsIncluded: 2, postsExcluded: 6,
-    excluded: { COMPONENT_REPLIES_NOT_RETURNED: 2, COMPONENT_LIKES_APPROXIMATE: 1, ZERO_DENOMINATOR: 1, NO_OBSERVATION: 1, DENOMINATOR_NOT_RETURNED: 1 },
+    status: "AVAILABLE", reason: null, denominator: "impressions", numerator: "176", denominatorValue: "3100", rate: 0.0568, percent: 5.6774, postsIncluded: 3, postsExcluded: 5, postsUsingOlderReading: 1,
+    observedRange: { min: "2026-11-09T13:00:00.000Z", max: "2026-11-14T09:00:00.000Z" },
+    excluded: { COMPONENT_REPLIES_NOT_ENTERED: 1, COMPONENT_LIKES_APPROXIMATE: 1, ZERO_DENOMINATOR: 1, NO_OBSERVATION: 1, DENOMINATOR_NOT_RETURNED: 1 },
   });
 
   const change = overview.windowChange[0]!;
@@ -119,7 +124,7 @@ test("overview counts each post once, keeps missing distinct from zero, respects
   assert.deepEqual(changeBy.likes!.startObservedRange, { min: "2026-11-06T12:00:00.000Z", max: "2026-11-07T12:00:00.000Z" });
   assert.deepEqual(changeBy.likes!.endObservedRange, { min: "2026-11-13T00:00:00.000Z", max: "2026-11-14T06:00:00.000Z" });
   assert.equal(changeBy.impressions!.netChange, "2000");
-  assert.deepEqual(changeBy.impressions!.excluded, { END_PERMISSION_DENIED: 1, PUBLISHED_IN_WINDOW_NO_START: 4, END_NOT_RETURNED: 6 });
+  assert.deepEqual(changeBy.impressions!.excluded, { END_PERMISSION_DENIED: 1, PUBLISHED_IN_WINDOW_NO_START: 4, END_NOT_RETURNED: 3, END_NOT_ENTERED: 3 });
   assert.equal(changeBy.core_engagements!.netChange, "115");
   assert.equal(overview.score, null);
   assert.equal(overview.projection, null);

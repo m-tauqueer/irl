@@ -211,7 +211,7 @@ test("golden post A: irregular 1/3/6 h facts, engagement rate and same-age cohor
   assert.deepEqual([metrics.likes!.value, metrics.likes!.velocity!.perHour, metrics.likes!.acceleration!.perHourSquared], ["150", 23.3333, -0.6667]);
   // core = 150 + 12 + 6 = 168; rate = 168 / 7200 = 0.023333 -> 0.0233 (2.3333%).
   assert.equal(metrics.core_engagements!.value, "168");
-  assert.deepEqual(body.engagement, { denominator: "impressions", snapshotId: ids.A6, observedAt: "2026-11-20T06:00:00.000Z", status: "AVAILABLE", reason: null, numerator: "168", denominatorValue: "7200", rate: 0.0233, percent: 2.3333 });
+  assert.deepEqual(body.engagement, { denominator: "impressions", usesOlderReading: false, snapshotId: ids.A6, observedAt: "2026-11-20T06:00:00.000Z", status: "AVAILABLE", reason: null, numerator: "168", denominatorValue: "7200", rate: 0.0233, percent: 2.3333 });
   // Likes cohort at 6 h (tolerance 36 min): R1..R10 = 100..190, median (140 + 150) / 2 = 145;
   // 150 / 145 = 1.0345; +3.4483%; five lower and one equal: (5 + 0.5) / 10 = 55.
   const cohort = metrics.likes!.cohort!;
@@ -226,8 +226,8 @@ test("golden post A: irregular 1/3/6 h facts, engagement rate and same-age cohor
   assert.equal(metrics.likes!.dataState, "READY");
   assert.deepEqual([body.score, body.projection], [null, null]);
   assert.deepEqual(forbiddenFacts(body), []);
-  assert.equal((body.formula as { algorithmVersion: string }).algorithmVersion, "analytics-v2");
-  assert.equal((body.formula as { cohortVersion: string }).cohortVersion, "cohort-v1");
+  assert.equal((body.formula as { algorithmVersion: string }).algorithmVersion, "analytics-v3");
+  assert.equal((body.formula as { cohortVersion: string }).cohortVersion, "cohort-v2");
 
   const detail = await get(`/scopes/${ids.scope}/posts/${ids.A}/cohort?metric=likes&${A_QUERY}`);
   assert.equal(detail.status, 200);
@@ -243,7 +243,7 @@ test("golden posts B, C, D: corrections, missing, approximate, exact zero and la
   // The correction (250) replaces 205 at 13:00: (250 - 100) / 2.5 h = 60/h.
   assert.deepEqual([bm.likes!.value, bm.likes!.velocity.perHour, bm.likes!.velocity.intervalHours, bm.likes!.velocity.endSnapshotId], ["250", 60, 2.5, ids.B13]);
   // Missing and approximate stay null with their reason; approximate keeps its declared text.
-  assert.deepEqual([bm.replies!.value, bm.replies!.reason], [null, "NOT_RETURNED"]);
+  assert.deepEqual([bm.replies!.value, bm.replies!.reason], [null, "NOT_ENTERED"]);
   assert.deepEqual([bm.impressions!.value, bm.impressions!.reason, bm.impressions!.latestObservation.display], [null, "APPROXIMATE", "1.2K"]);
   assert.deepEqual([(b.body.engagement as Record<string, unknown>).status, (b.body.engagement as Record<string, unknown>).rate], ["MISSING_COMPONENT", null]);
   // Before the correction was learned, the replay uses 205: (205 - 100) / 2.5 = 42/h.
@@ -282,7 +282,7 @@ test("golden overview, post list and audience match hand calculations and pagina
   // replies: 12 + 0; reposts 6 + 0; core 168 + 0.
   assert.deepEqual([metric("replies").total, metric("reposts").total, metric("core_engagements").total], ["12", "6", "168"]);
   // Weighted rate: only A qualifies: 168 / 7200.
-  assert.deepEqual([lifetime.weightedEngagementRate.rate, lifetime.weightedEngagementRate.postsIncluded, lifetime.weightedEngagementRate.excluded], [0.0233, 1, { COMPONENT_REPLIES_NOT_RETURNED: 2, ZERO_DENOMINATOR: 1 }]);
+  assert.deepEqual([lifetime.weightedEngagementRate.rate, lifetime.weightedEngagementRate.postsIncluded, lifetime.weightedEngagementRate.excluded], [0.0233, 1, { COMPONENT_REPLIES_NOT_ENTERED: 1, COMPONENT_REPLIES_NOT_RETURNED: 1, ZERO_DENOMINATOR: 1 }]);
   // Every post observed in the window was published in it: no start, so no window change (not a zero).
   const change = (body.windowChange as Array<{ metrics: Array<Record<string, unknown>> }>)[0]!.metrics.find((item) => item.metric === "likes")!;
   assert.deepEqual([change.status, change.netChange, change.reason, change.excluded], ["UNAVAILABLE", null, "NO_POST_HAS_A_COMPARABLE_START_AND_END", { PUBLISHED_IN_WINDOW_NO_START: 4 }]);
@@ -291,7 +291,14 @@ test("golden overview, post list and audience match hand calculations and pagina
   assert.deepEqual([audience.net, audience.elapsedHours, audience.velocityPerHour, audience.growthPercent, audience.conversion], ["90", 132, 0.6818, 9, null]);
   assert.equal(JSON.stringify(body).includes("4242"), false);
   assert.deepEqual(forbiddenFacts(body), []);
-  assert.deepEqual([(body.formula as Record<string, string>).algorithmVersion, (body.formula as Record<string, string>).cohortVersion], ["analytics-v2", "cohort-v1"]);
+  assert.deepEqual([(body.formula as Record<string, string>).algorithmVersion, (body.formula as Record<string, string>).cohortVersion], ["analytics-v3", "cohort-v2"]);
+
+  // Growth since first reading: B 100 -> 250 = +150, A 30 -> 150 = +120, D +2 (above 2^53), C has one reading.
+  const list = (await get(`/scopes/${ids.scope}/analytics/posts?${window}&sort=growth.likes`)).body.items as Array<{ postId: string; growthSinceFirst: Record<string, { change: string | null; reason: string | null }> }>;
+  const since = (body.growthSinceFirst as Array<{ metrics: Array<Record<string, unknown>> }>)[0]!.metrics.find((item) => item.metric === "likes")!;
+  const line = body.growthSeries as { basis: string; metric: string; points: Array<{ change: string }> };
+  assert.deepEqual(list.map((item) => [item.postId, item.growthSinceFirst.likes!.change, item.growthSinceFirst.likes!.reason]), [[ids.B, "150", null], [ids.A, "120", null], [ids.D, "2", null], [ids.C, null, "ONE_READING"]]);
+  assert.deepEqual([since.netChange, since.postsWithChange, since.excluded, line.basis, line.metric, line.points.at(-1)!.change], ["272", 3, { ONE_READING: 1 }, "sinceFirst", "likes", "272"]);
 
   const page1 = await get(`/scopes/${ids.scope}/analytics/posts?${window}&limit=2`);
   const items1 = page1.body.items as Array<{ postId: string; metrics: Record<string, { value: string | null; reason: string | null }> }>;
@@ -306,7 +313,7 @@ test("golden overview, post list and audience match hand calculations and pagina
   // The list reads the corrected 250, not the superseded 205.
   assert.deepEqual(items2[1]!.metrics.likes, { value: "250", reason: null, display: null });
   assert.equal(page2.body.nextCursor, null);
-  assert.equal((page2.body.formula as Record<string, string>).algorithmVersion, "analytics-v2");
+  assert.equal((page2.body.formula as Record<string, string>).algorithmVersion, "analytics-v3");
   // Three posts share one publication instant: pages of two walk them once each, in id order (newest first, id descending).
   const tieWindow = `from=2026-11-09T00:00:00.000Z&to=2026-11-11T00:00:00.000Z&knowledgeCutoffAt=2026-11-21T00:00:00.000Z&accountId=${ids.ties}&limit=2`;
   const tie1 = await get(`/scopes/${ids.scope}/analytics/posts?${tieWindow}`);
@@ -358,6 +365,18 @@ test("API refuses forged scopes and subjects, excessive ranges, future boundarie
   await expect(`/scopes/${ids.scope}/analytics/posts?cursor=${Buffer.from(JSON.stringify({ version: 1, id: "x", sort: "posts|2026-11-15T00:00:00.000Z" })).toString("base64url")}`, 400, "VALIDATION_ERROR");
   await expect(`/scopes/${ids.scope}/analytics/posts?cursor=${Buffer.from(JSON.stringify({ version: 1, id: ids.A, sort: "posts|-010000-01-01T00:00:00Z" })).toString("base64url")}`, 400, "VALIDATION_ERROR");
   await expect(`/scopes/${ids.scope}/analytics/posts?from=2025-01-01T00:00:00Z&to=2026-11-20T00:00:00Z`, 400, "VALIDATION_ERROR");
+  // Sorting, filters, chart choice, CSV files and report choices.
+  for (const query of ["sort=score", "sort=growth.score", "sort=likes&sort=replies", "order=up", "platform=X;", `q=${"x".repeat(201)}`]) await expect(`/scopes/${ids.scope}/analytics/posts?${query}`, 400, "VALIDATION_ERROR");
+  for (const query of ["chartMetric=reach", "chartBasis=all", "chartPlatform=%27"]) await expect(`/scopes/${ids.scope}/overview?${query}`, 400, "VALIDATION_ERROR");
+  for (const path of ["export/posts.csv", "export/readings.csv", "report-choices"]) {
+    await expect(`/scopes/${ids.scope}/${path}`, 401, "UNAUTHENTICATED", "");
+    await expect(`/scopes/${ids.scope}/${path}`, 403, "FORBIDDEN_SCOPE", strangerCookie);
+    await expect(`/scopes/${ids.otherScope}/${path}`, 403, "FORBIDDEN_SCOPE");
+  }
+  for (const file of ["posts", "readings"]) {
+    await expect(`/scopes/${ids.scope}/export/${file}.csv?accountId=${ids.foreignAccount}`, 404, "NOT_FOUND");
+    await expect(`/scopes/${ids.scope}/export/${file}.csv?accountId=x`, 400, "VALIDATION_ERROR");
+  }
   // Instants must be ISO 8601 with a zone and not before 2000; pre-epoch values never reach PostgreSQL.
   for (const value of ["-010000-01-01T00:00:00Z", "1", "Mon, 01 Jan 2024 00:00:00 GMT", "2026-11-20T00:00:00", "1999-12-31T23:59:59Z"]) {
     await expect(`/scopes/${ids.scope}/posts/${ids.A}/analytics?asOf=${encodeURIComponent(value)}`, 400, "VALIDATION_ERROR");
@@ -404,7 +423,7 @@ test("manual entry stores blanks as missing, refuses outsiders alike, and report
   const observedAt = new Date(Date.now() - 2 * H).toISOString();
   assert.equal((await send(path, { observedAt, observationKey: "one", likes: "12", replies: "", impressions: "1.2k" })).status, 201);
   const [item] = (await get(path)).body.items as Array<{ metrics: Record<string, unknown> }>;
-  assert.deepEqual([item!.metrics.likes, item!.metrics.replies, item!.metrics.impressions], [{ value: "12", reason: null, display: null }, { value: null, reason: "NOT_RETURNED", display: null }, { value: null, reason: "APPROXIMATE", display: "1.2K" }]);
+  assert.deepEqual([item!.metrics.likes, item!.metrics.replies, item!.metrics.impressions], [{ value: "12", reason: null, display: null }, { value: null, reason: "NOT_ENTERED", display: null }, { value: null, reason: "APPROXIMATE", display: "1.2K" }]);
   assert.equal((await send(path, { observedAt, observationKey: "two" })).status, 400);
   assert.equal((await send(path, { observedAt, observationKey: "two", likes: "-1" })).status, 400);
   // An outsider cannot tell a real post id from an invented one.
@@ -432,4 +451,23 @@ test("an export names its scope in the body and file name, and is refused outsid
   // Another workspace's invitation id is not confirmed or denied to an outsider.
   const revoke = await send(`/workspaces/${ids.scope}/invites/${randomUUID()}/revoke`, {}, strangerCookie);
   assert.deepEqual([revoke.status, revoke.body.code], [403, "FORBIDDEN_SCOPE"]);
+});
+
+test("CSV downloads carry the scope in the file name and only its rows, with missing values empty", async () => {
+  for (const file of ["posts", "readings"] as const) {
+    const response = await fetch(`${base}/scopes/${ids.scope}/export/${file}.csv`, { headers: { cookie } });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "text/csv; charset=utf-8");
+    assert.match(response.headers.get("content-disposition") ?? "", new RegExp(`^attachment; filename="irl-${file}-${ids.scope}-\\d{4}-\\d{2}-\\d{2}\\.csv"$`));
+    const lines = (await response.text()).trim().split("\r\n");
+    const table = file === "posts" ? "posts" : "post_snapshots";
+    const stored = await pool.query<{ count: number }>(`SELECT count(*)::int AS count FROM ${table} WHERE scope_id = $1`, [ids.scope]);
+    assert.equal(lines.length - 1, stored.rows[0]!.count);
+    assert.equal(lines.join().includes("4242"), false);
+    // D has likes above 2^53 and nothing else: the other counts are empty, not 0.
+    if (file === "posts") {
+      const header = lines[0]!.split(","), row = lines.find((line) => line.startsWith(`"${ids.D}"`))!.split(",");
+      assert.deepEqual(["likes", "replies", "reposts", "impressions"].map((name) => row[header.indexOf(name)]), ["9007199254740995", "", "", ""]);
+    }
+  }
 });

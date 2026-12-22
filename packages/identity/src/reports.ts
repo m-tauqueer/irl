@@ -269,11 +269,16 @@ export async function readScopeReport(pool: pg.Pool, input: { actorUserId: strin
     if (!row.evidence) return { kind: "FACTS", reportId: input.reportId, facts: row.validated_output };
     const bundle = row.evidence;
     const { result } = await loadReportEvidence(client, { scopeId: input.scopeId, subject: bundle.subject, now });
+    // After a formula change the same data gives another fingerprint. The newest stored instants then say whether there is
+    // newer data; the report keeps its own facts either way.
+    const sameFormula = result.ok && result.bundle.analysis.algorithmVersion === bundle.analysis.algorithmVersion && result.bundle.analysis.cohortVersion === bundle.analysis.cohortVersion;
+    const unchanged = result.ok && (sameFormula ? result.fingerprint === row.evidence_hash
+      : result.bundle.asOf === bundle.asOf && result.bundle.knowledgeCutoffAt === bundle.knowledgeCutoffAt && result.bundle.accountGeneration === bundle.accountGeneration);
     const runs = await client.query<{ failed_at: Date | null }>("SELECT CASE WHEN state = 'FAILED' THEN COALESCE(finished_at, started_at, created_at) END AS failed_at FROM collection_runs WHERE account_id = $1 AND scope_id = $2 AND purpose IS NOT NULL ORDER BY created_at DESC, id LIMIT 1", [bundle.accountId, input.scopeId]);
     return {
       kind: "REPORT", reportId: input.reportId, subject, report: row.validated_output as ReportDocument, facts: bundle.facts, limitations: bundle.limitations, sources: bundle.sources, analysis: bundle.analysis, policyVersion: bundle.policyVersion, template: row.template_version,
       generatedAt, asOf: bundle.asOf, latestObservedAt: bundle.latestObservedAt, knowledgeCutoffAt: bundle.knowledgeCutoffAt,
-      freshness: !result.ok ? "SOURCES_CHANGED" : result.fingerprint === row.evidence_hash ? "CURRENT" : "NEWER_DATA",
+      freshness: !result.ok ? "SOURCES_CHANGED" : unchanged ? "CURRENT" : "NEWER_DATA",
       lastCollectionFailedAt: runs.rows[0]?.failed_at?.toISOString() ?? null, provider: row.provider, model: row.model, usage: row.usage,
     };
   });

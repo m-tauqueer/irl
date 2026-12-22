@@ -1,13 +1,14 @@
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
-import type { CountPoint } from "@ca/domain";
+import { compareReadings, type CountPoint } from "@ca/domain";
 
 /** Post metrics with an analytics definition. `core_engagements` is X likes + replies + reposts at one observation. */
 export const POST_METRICS = ["impressions", "likes", "replies", "reposts", "core_engagements"] as const;
 export type PostMetric = (typeof POST_METRICS)[number];
 export const COUNTER_COLUMNS = ["impressions", "likes", "replies", "reposts"] as const;
 export type CounterColumn = (typeof COUNTER_COLUMNS)[number];
-const CORE_COMPONENTS: CounterColumn[] = ["likes", "replies", "reposts"];
+/** Components of core engagement per platform; a platform that is not listed has no active definition. */
+export const CORE_COMPONENTS: Readonly<Record<string, readonly CounterColumn[]>> = { x: ["likes", "replies", "reposts"] };
 
 export function parsePostMetric(value: unknown): PostMetric {
   if (typeof value === "string" && (POST_METRICS as readonly string[]).includes(value)) return value as PostMetric;
@@ -52,8 +53,9 @@ export function exactCounter(row: SnapshotRow, column: CounterColumn): string | 
 /** Exact value of a metric at one snapshot, or null. Core engagement needs every component exact at the same snapshot. */
 export function exactMetric(row: SnapshotRow, metric: PostMetric, platform: string): string | null {
   if (metric !== "core_engagements") return exactCounter(row, metric);
-  if (platform !== "x") return null;
-  const parts = CORE_COMPONENTS.map((column) => exactCounter(row, column));
+  const components = CORE_COMPONENTS[platform];
+  if (!components) return null;
+  const parts = components.map((column) => exactCounter(row, column));
   if (parts.some((part) => part === null)) return null;
   return parts.reduce((sum, part) => sum + BigInt(part!), 0n).toString();
 }
@@ -61,8 +63,9 @@ export function exactMetric(row: SnapshotRow, metric: PostMetric, platform: stri
 /** Why a metric has no exact value at a snapshot (first non-exact component for core engagement). */
 export function metricReason(row: SnapshotRow, metric: PostMetric, platform: string): string {
   if (metric === "core_engagements") {
-    if (platform !== "x") return "DEFINITION_UNAVAILABLE";
-    const missing = CORE_COMPONENTS.find((column) => exactCounter(row, column) === null);
+    const components = CORE_COMPONENTS[platform];
+    if (!components) return "DEFINITION_UNAVAILABLE";
+    const missing = components.find((column) => exactCounter(row, column) === null);
     return missing ? `COMPONENT_${missing.toUpperCase()}_${columnReason(row, missing)}` : "PRESENT";
   }
   return columnReason(row, metric);
@@ -70,6 +73,8 @@ export function metricReason(row: SnapshotRow, metric: PostMetric, platform: str
 
 function columnReason(row: SnapshotRow, column: CounterColumn): string {
   const availability = metricAvailability(row, column);
+  // Nobody was asked for a value a person left blank, so it is not something a source failed to provide.
+  if (availability === "NOT_RETURNED" && row.trust === "SELF_REPORTED") return "NOT_ENTERED";
   if (availability !== "PRESENT") return availability;
   return metricQuality(row, column) === "EXACT" ? "PRESENT" : metricQuality(row, column);
 }
@@ -101,7 +106,7 @@ export function effectiveRows(rows: SnapshotRow[], asOf: Date, knowledgeCutoffAt
   const superseded = new Set(visible.map((row) => row.supersedes_snapshot_id).filter((id): id is string => Boolean(id)));
   return visible
     .filter((row) => !superseded.has(row.id))
-    .sort((left, right) => left.observed_at.getTime() - right.observed_at.getTime() || left.collected_at.getTime() - right.collected_at.getTime() || left.id.localeCompare(right.id));
+    .sort((left, right) => compareReadings({ id: left.id, observedAt: left.observed_at, collectedAt: left.collected_at }, { id: right.id, observedAt: right.observed_at, collectedAt: right.collected_at }));
 }
 
 export interface ScopedPost {

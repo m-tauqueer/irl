@@ -23,9 +23,13 @@ export {
 export { assertOutboundAllowed, checkCredentials, holdOutbound, outboundHold, resumeOutbound, type CredentialCheck, type OutboundHold } from "./outbound.js";
 export { beginErasure, eraseScope, type Erased, type ErasurePreview } from "./erasure.js";
 export { RETENTION_DAYS, startRetentionSweeper, sweepExpired, type SweepResult } from "./retention.js";
+export { csvCell, exportCsv, type CsvFile } from "./csv-export.js";
+export { reportChoices, type Ineligible, type ReportChoice } from "./report-eligibility.js";
 export { EXPORT_FORMAT, exportScope } from "./export.js";
 export { loadPostAnalytics, loadPostCohort, readAnalysisReport, saveAnalysisReport } from "./analytics.js";
-export { EARLIEST_ANALYTICS_INSTANT, MAX_ANALYTICS_RANGE_MS, MAX_OVERVIEW_POSTS, assertAnalyticsRange, parseAnalyticsInstant, audienceChange, listPostFacts, listPostObservations, scopeOverview, type LifetimeMetric, type Range, type WindowMetric } from "./overview.js";
+export { EARLIEST_ANALYTICS_INSTANT, MAX_ANALYTICS_RANGE_MS, MAX_OVERVIEW_POSTS, assertAnalyticsRange, parseAnalyticsInstant, audienceChange, listPostObservations, type LifetimeMetric, type Range, type WindowMetric } from "./overview.js";
+export { scopeOverview, type GrowthBasis, type GrowthChoice, type GrowthSeries, type SinceFirstMetric } from "./growth.js";
+export { POST_SORTS, listPostFacts, parsePostSort, type PostSort, type SortOrder } from "./post-list.js";
 export { POST_METRICS, parsePostMetric, type PostMetric } from "./analytics-points.js";
 export {
   abandonReportRequest, acceptReportRequest, beginReportAttempt, finishReportAttempt, listScopeReports, readScopeReport,

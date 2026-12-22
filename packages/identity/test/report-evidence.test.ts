@@ -56,8 +56,11 @@ test("a post bundle repeats the engine's numbers and cites the exact snapshots",
   assert.equal(fact("COUNT_COMPARISON", "likes").direction, "UP");
   assert.equal(fact("COUNT_COMPARISON", "likes").snapshotIds.length, 13);
   assert.equal(bundle.asOf, plus(base, 6).toISOString());
-  // The newest impressions reading is approximate, so there is no rate and the gap is disclosed by the engine.
-  assert.deepEqual(["ENGAGEMENT_RATE_UNAVAILABLE", "LATEST_READING_NOT_EXACT", "NO_CAUSE", "SELF_REPORTED"].filter((code) => !bundle.limitations.includes(code)), []);
+  // The newest impressions reading is approximate, so the rate uses the reading before it, (80 + 4 + 2) / 1500, and the
+  // engine says an older reading is used.
+  assert.equal(fact("ENGAGEMENT_RATE", "core_engagements_per_impression").values.percent, 5.7333);
+  assert.deepEqual(fact("ENGAGEMENT_RATE", "core_engagements_per_impression").snapshotIds, [snaps[1]]);
+  assert.deepEqual(["LATEST_READING_NOT_EXACT", "NO_CAUSE", "SELF_REPORTED"].filter((code) => !bundle.limitations.includes(code)), []);
   assert.deepEqual(bundle.sources, [{ sourceKind: "MANUAL", trust: "SELF_REPORTED" }]);
   const sent = JSON.stringify(modelInput(bundle));
   for (const identity of [scopeId, target, snaps[2]!, "sample_handle", "2.1K"]) assert.equal(sent.includes(identity), false, identity);
