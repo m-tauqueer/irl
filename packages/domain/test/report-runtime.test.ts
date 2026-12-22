@@ -65,7 +65,11 @@ test("only a failure before a connection counts as not sent", async () => {
     const raw = await dispatchReport(runtime, request);
     assert.equal(raw.delivery === "ANSWERED" && raw.retryAfterSeconds, seconds);
   }
-  stub((_, init) => new Promise((_resolve, reject) => { init.signal!.addEventListener("abort", () => reject(init.signal!.reason as Error)); }));
+  // A real request holds a socket open. The timer stands in for it: the deadline alone does not keep Node 22 running.
+  stub((_, init) => new Promise((_resolve, reject) => {
+    const socket = setInterval(() => undefined, 1000);
+    init.signal!.addEventListener("abort", () => { clearInterval(socket); reject(init.signal!.reason as Error); });
+  }));
   assert.deepEqual(await dispatchReport(runtime, { ...request, deadlineMs: 20 }), { delivery: "UNKNOWN" }, "a deadline after sending is uncertain");
 });
 

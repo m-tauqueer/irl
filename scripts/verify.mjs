@@ -1,18 +1,20 @@
 // Runs every check that `typecheck`, `lint`, `test`, `build`, `verify:gate` and `test:db:offline` run, overlapping
 // the independent ones. `--browser` adds the browser journeys. Build and test compilation finish first, so no check
-// reads files another is writing. Each test file owns its database; each browser file gets its own ports.
+// reads files another is writing. Each test file owns its database; each browser file gets its own ports. A test
+// command that exits with 0 but reports no passing test fails.
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { emptyRun, testSummary } from "./test-summary.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const logs = mkdtempSync(join(process.env.VERIFY_LOG_DIR ?? tmpdir(), "irl-verify-"));
 const failed = [];
 const counts = { pass: 0, fail: 0, cancelled: 0, skipped: 0 };
 
-function run(name, command, args, { cwd = root, env = {} } = {}) {
+function run(name, command, args, { cwd = root, env = {}, tests = false } = {}) {
   const started = Date.now();
   return new Promise((resolve) => {
     let output = "";
@@ -22,9 +24,11 @@ function run(name, command, args, { cwd = root, env = {} } = {}) {
     child.on("error", (error) => { output += String(error); });
     child.on("close", (code) => {
       writeFileSync(join(logs, `${name.replace(/\W+/g, "-")}.log`), output);
-      for (const [, key, value] of output.matchAll(/^ℹ (pass|fail|cancelled|skipped) (\d+)$/gm)) counts[key] += Number(value);
-      console.log(`${code === 0 ? "ok  " : "FAIL"} ${name} ${((Date.now() - started) / 1000).toFixed(1)}s`);
-      if (code !== 0) { failed.push(name); console.log(output.split("\n").slice(-40).join("\n")); }
+      const summary = tests ? testSummary(output) : null;
+      for (const key of Object.keys(counts)) counts[key] += summary?.[key] ?? 0;
+      const empty = tests && code === 0 ? emptyRun(summary) : null;
+      console.log(`${code === 0 && !empty ? "ok  " : "FAIL"} ${name} ${((Date.now() - started) / 1000).toFixed(1)}s${empty ? ` (${empty})` : ""}`);
+      if (code !== 0 || empty) { failed.push(name); console.log(output.split("\n").slice(-40).join("\n")); }
       resolve();
     });
   });
@@ -52,18 +56,22 @@ await pool(4, tested.filter((item) => existsSync(join(item.path, "tsconfig.test.
   run(`compile tests ${item.name}`, "pnpm", ["exec", "tsc", "-p", "tsconfig.test.json"], { cwd: item.path })));
 if (failed.length) { finish(); }
 
+// Node 22 and later versions choose different reporters without a terminal. This one repeats every failure at the end.
+const REPORTER = "--test-reporter=spec";
+
 // The slowest suites go first; at most four checks and three files per suite run at once.
 const order = ["@ca/identity", "@ca/queue", "@ca/database"];
 const rank = (item) => { const index = order.indexOf(item.name); return index < 0 ? order.length : index; };
 const suites = tested.sort((a, b) => rank(a) - rank(b)).map((item) => {
   // Reuse the package's own runner arguments, without its compile steps.
   const runner = item.scripts.test.split("&&").at(-1).trim();
-  if (!runner.startsWith("node ")) throw new Error(`${item.name}: unexpected test script`);
-  const command = runner.replace("--test-concurrency=1", "--test-concurrency=3");
-  return () => run(`test ${item.name}`, "sh", ["-c", command], { cwd: item.path });
+  if (!/^node .*--test /.test(runner)) throw new Error(`${item.name}: unexpected test script`);
+  const command = runner.replace("--test-concurrency=1", "--test-concurrency=3").replace("--test ", `--test ${REPORTER} `);
+  return () => run(`test ${item.name}`, "sh", ["-c", command], { cwd: item.path, tests: true });
 });
 const checks = [
   ...suites,
+  () => run("test scripts", process.execPath, ["--test", REPORTER, "scripts/test-summary.test.mjs"], { tests: true }),
   () => run("typecheck", "pnpm", ["typecheck"]),
   () => run("lint", "pnpm", ["lint"]),
   () => run("verify:gate", "pnpm", ["verify:gate"]),
@@ -75,7 +83,8 @@ const firstPort = Number(process.env.VERIFY_FIRST_PORT ?? 3110);
 const slowest = ["screens.e2e.mjs", "isolation.e2e.mjs"];
 const journeys = process.argv.includes("--browser") ? readdirSync(join(web, "e2e")).filter((file) => file.endsWith(".e2e.mjs"))
   .sort((a, b) => Number(slowest.includes(b)) - Number(slowest.includes(a)) || a.localeCompare(b)).map((file, index) => () =>
-    run(`browser ${file}`, process.execPath, ["--test", `e2e/${file}`],
-      { cwd: web, env: { IRL_FIXTURE_PREBUILT: "true", IRL_E2E_PORT: String(firstPort + index * 2), IRL_E2E_API_PORT: String(firstPort + 1 + index * 2) } })) : [];
+    run(`browser ${file}`, process.execPath, ["--test", REPORTER, `e2e/${file}`],
+      { cwd: web, tests: true, env: { IRL_FIXTURE_PREBUILT: "true", IRL_E2E_PORT: String(firstPort + index * 2), IRL_E2E_API_PORT: String(firstPort + 1 + index * 2) } })) : [];
+if (process.argv.includes("--browser") && !journeys.length) throw new Error("no browser journeys were found");
 await Promise.all([pool(4, checks), pool(3, journeys)]);
 finish();

@@ -66,25 +66,88 @@ test("page statistics for another page, an unrequested post or a bad shape are r
   }
 });
 
-test("page discovery follows next past a short page, resumes and stops at the cutoff", () => {
+const discover = (checkpoint: d.LinkedInDiscoveryCheckpoint, payload: unknown, maxPages?: number) => d.mapLinkedInPageDiscovery({ checkpoint, observedAt: at, payload, ...(maxPages ? { maxPages } : {}) });
+const ids = (result: { posts: Array<{ externalPostId: string }> }) => result.posts.map((post) => post.externalPostId);
+
+test("page discovery follows next past a short page, resumes and ends with the list", () => {
   const start = d.startLinkedInDiscovery(ORG, new Date("2026-11-01T00:00:00Z"));
-  const one = d.mapLinkedInPageDiscovery({ checkpoint: start, observedAt: at, payload: page([row(POST, "2026-11-20T00:00:00Z"), row("urn:li:share:7", "2026-11-19T00:00:00Z", { adContext: { isDsc: true } })], 100) });
-  assert.deepEqual([one.posts.length, one.sponsoredSkipped, one.checkpoint.nextStart, one.checkpoint.status], [1, 1, 100, "RUNNING"]);
+  const one = discover(start, page([row(POST, "2026-11-20T00:00:00Z"), row("urn:li:share:7", "2026-11-19T00:00:00Z", { adContext: { isDsc: true } })], 100));
+  assert.deepEqual([one.posts.length, one.sponsoredSkipped, one.checkpoint.nextStart, one.checkpoint.status], [1, 1, 50, "RUNNING"]);
   const resumed = d.resumeLinkedInDiscovery(JSON.parse(JSON.stringify(one.checkpoint)), ORG);
-  const two = d.mapLinkedInPageDiscovery({ checkpoint: resumed, observedAt: at, payload: page([row(UGC, "2026-11-05T00:00:00Z"), row("urn:li:share:8", "2026-10-01T00:00:00Z")], 200) });
-  assert.deepEqual(two.posts.map((post) => post.externalPostId), [UGC]);
+  assert.deepEqual(resumed, one.checkpoint);
+  const two = discover(resumed, page([row("urn:li:share:7", "2026-11-19T00:00:00Z", { adContext: { isDsc: true } }), row(UGC, "2026-11-05T00:00:00Z"), row("urn:li:share:8", "2026-10-01T00:00:00Z")]));
+  assert.deepEqual(ids(two), [UGC]);
   assert.equal(two.checkpoint.status, "COMPLETE");
   assert.throws(() => d.resumeLinkedInDiscovery(one.checkpoint, "urn:li:organization:7"), SchemaError);
+  assert.throws(() => d.resumeLinkedInDiscovery({ ...one.checkpoint, anchor: undefined }, ORG), SchemaError);
+});
+
+test("the cutoff is the publication time, and an old creation time does not end the pass", () => {
+  const start = d.startLinkedInDiscovery(ORG, new Date("2026-11-01T00:00:00Z"));
+  const published = (value: string | null) => ({ publishedAt: value && Date.parse(value) });
+  const one = discover(start, page([
+    row("urn:li:share:20", "2026-11-02T00:00:00Z", published(null)),
+    row("urn:li:share:21", "2026-10-31T23:59:59Z", published("2026-11-01T00:00:00Z")),
+    row("urn:li:share:22", "2026-10-31T00:00:00Z", published("2026-10-31T23:59:59Z")),
+    row("urn:li:share:23", "2026-10-30T00:00:00Z", published(null)),
+    row("urn:li:share:24", "2026-10-29T00:00:00Z", { ...published(null), lifecycleState: "DRAFT" }),
+  ], 100));
+  assert.deepEqual(ids(one), ["urn:li:share:20", "urn:li:share:21"]);
+  assert.deepEqual(one.posts.map((post) => post.publishedAt?.toISOString() ?? null), [null, "2026-11-01T00:00:00.000Z"]);
+  assert.deepEqual([one.publicationUnknown, one.checkpoint.status], [["urn:li:share:23"], "RUNNING"]);
+  // Drafted months before the cutoff, on a later page, and published after it.
+  const two = discover(one.checkpoint, page([row("urn:li:share:24", "2026-10-29T00:00:00Z", { lifecycleState: "DRAFT" }), row("urn:li:share:25", "2026-06-01T00:00:00Z", published("2026-11-10T00:00:00Z"))]));
+  assert.deepEqual([ids(two), two.checkpoint.status], [["urn:li:share:25"], "COMPLETE"]);
+});
+
+test("posts deleted between two page reads never skip another post silently", () => {
+  // 300 posts, newest first; LinkedIn's `start` is an index into whatever still exists.
+  const all = Array.from({ length: 300 }, (_, index) => row(`urn:li:share:${1000 + index}`, new Date(Date.parse("2026-11-30T00:00:00Z") - index * 60_000).toISOString()));
+  const run = (deleted: number) => {
+    let list = all;
+    let checkpoint = d.startLinkedInDiscovery(ORG, new Date("2026-01-01T00:00:00Z"));
+    const found = new Set<string>();
+    while (checkpoint.status === "RUNNING") {
+      const { nextStart } = checkpoint;
+      const result = discover(checkpoint, page(list.slice(nextStart, nextStart + 100), nextStart + 100 < list.length ? nextStart + 100 : undefined));
+      for (const id of ids(result)) found.add(id);
+      checkpoint = d.resumeLinkedInDiscovery(JSON.parse(JSON.stringify(result.checkpoint)), ORG);
+      if (nextStart === 0) list = all.slice(deleted);
+    }
+    return { missed: list.filter((item) => !found.has(item.id)).length, status: checkpoint.status };
+  };
+  assert.deepEqual(run(0), { missed: 0, status: "COMPLETE" });
+  assert.deepEqual(run(1), { missed: 0, status: "COMPLETE" });
+  assert.deepEqual(run(49), { missed: 0, status: "COMPLETE" });
+  // More deletions than the overlap: posts are missed, and the pass says so.
+  assert.deepEqual(run(60), { missed: 10, status: "INCOMPLETE" });
+  assert.equal(run(300).status, "INCOMPLETE");
+});
+
+test("pages that cannot be shown to join up end INCOMPLETE", () => {
+  const first = discover(d.startLinkedInDiscovery(ORG, new Date(0)), page([row(POST, "2026-11-20T00:00:00Z")], 100)).checkpoint;
+  const end = (rows: unknown[]) => discover(first, page(rows)).checkpoint.status;
+  assert.equal(end([row(POST, "2026-11-20T00:00:00Z"), row(UGC, "2026-11-19T00:00:00Z")]), "COMPLETE");
+  assert.equal(end([row("urn:li:share:7", "2026-11-21T00:00:00Z"), row(UGC, "2026-11-19T00:00:00Z")]), "COMPLETE", "the anchor itself was deleted");
+  assert.equal(end([row(UGC, "2026-11-19T00:00:00Z")]), "INCOMPLETE");
+  assert.equal(end([row(UGC, "2026-11-20T00:00:00Z")]), "INCOMPLETE", "same time, order unknown");
+  assert.equal(end([row(POST, "2026-11-20T00:00:00Z"), row(UGC, "2026-11-22T00:00:00Z")]), "INCOMPLETE", "not sorted by creation");
+  assert.equal(end([]), "INCOMPLETE");
+  const done = discover(first, page([])).checkpoint;
+  assert.equal(d.resumeLinkedInDiscovery(done, ORG).status, "INCOMPLETE");
+  assert.throws(() => discover(done, page([])), SchemaError);
 });
 
 test("a non-advancing cursor is refused and the page bound is resumable", () => {
   const start = d.startLinkedInDiscovery(ORG, new Date(0));
-  assert.throws(() => d.mapLinkedInPageDiscovery({ checkpoint: start, observedAt: at, payload: page([], 0) }), SchemaError);
-  const bound = d.mapLinkedInPageDiscovery({ checkpoint: start, observedAt: at, payload: page([], 100), maxPages: 1 }).checkpoint;
+  assert.throws(() => discover(start, page([], 0)), SchemaError);
+  const small = discover(start, page([row(POST, "2026-11-20T00:00:00Z")], 1)).checkpoint;
+  assert.equal(small.nextStart, 1, "a step of one leaves no room for an overlap");
+  const bound = discover(start, page([], 100), 1).checkpoint;
   assert.equal(bound.status, "PAGE_BOUND");
-  assert.throws(() => d.mapLinkedInPageDiscovery({ checkpoint: bound, observedAt: at, payload: page([]) }), SchemaError);
+  assert.throws(() => discover(bound, page([])), SchemaError);
   const resumed = d.resumeLinkedInDiscovery(bound, ORG);
-  assert.deepEqual([resumed.status, resumed.nextStart, resumed.pagesRead], ["RUNNING", 100, 0]);
+  assert.deepEqual([resumed.status, resumed.nextStart, resumed.pagesRead], ["RUNNING", 50, 0]);
 });
 
 test("only an approved administrator of this page passes the role check", () => {
@@ -93,7 +156,10 @@ test("only an approved administrator of this page passes the role check", () => 
   assert.equal(d.hasApprovedLinkedInPageRole(acl(), ask), true);
   assert.equal(d.hasApprovedLinkedInPageRole(acl({ organization: undefined, organizationTarget: ORG }), ask), true);
   for (const extra of [{ state: "REVOKED" }, { state: "REQUESTED" }, { role: "ANALYST" }, { organization: "urn:li:organization:7" }, { roleAssignee: "urn:li:person:7" }]) {
-    assert.throws(() => d.assertLinkedInPageRole(acl(extra), ask), (error) => d.mapLinkedInFailure(error, "account").availability === "PERMISSION_DENIED");
+    assert.throws(() => d.assertLinkedInPageRole(acl(extra), ask), (error) => {
+      const failure = d.mapLinkedInFailure(error, "account");
+      return failure.availability === "PERMISSION_DENIED" && failure.code === "CAPABILITY_UNAVAILABLE" && failure.classified.connectionStatus === null;
+    });
   }
 });
 
@@ -101,7 +167,12 @@ test("provider failures map to existing codes", () => {
   const fail = (status: number, target: "post" | "account" = "post", retry: number | null = null) => d.mapLinkedInFailure(new d.ProviderCallError(status, retry), target);
   assert.equal(fail(401).code, "REAUTH_REQUIRED");
   assert.equal(fail(401).classified.connectionStatus, "REAUTH_REQUIRED");
-  assert.equal(fail(403).classified.kind, "PERMISSION");
+  assert.deepEqual([fail(403).code, fail(403).classified.kind, fail(403).classified.connectionStatus], ["CAPABILITY_UNAVAILABLE", "PERMISSION", null]);
+  for (const status of [400, 426]) {
+    const failure = fail(status);
+    assert.deepEqual([failure.code, failure.availability, failure.classified.kind, failure.classified.retryAfterMs], ["CAPABILITY_UNAVAILABLE", "FETCH_ERROR", "UNSUPPORTED", null], String(status));
+  }
+  for (const status of [500, 503, 504]) assert.deepEqual([fail(status).code, fail(status).classified.kind], ["SERVICE_UNAVAILABLE", "TRANSIENT"]);
   assert.equal(fail(429, "post", 30).code, "PROVIDER_RATE_LIMITED");
   assert.equal(fail(429, "post", 30).classified.retryAfterMs, 30_000);
   assert.equal(fail(404).classified.deletionState, "DELETED");

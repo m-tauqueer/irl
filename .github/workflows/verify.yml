@@ -4,9 +4,14 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    # Playwright 1.60 has no Chromium for Ubuntu 26.04, which `ubuntu-latest` now is.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:18
@@ -26,6 +31,8 @@ jobs:
       DATABASE_URL: postgresql://irl:irl_ci@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 11.5.2
@@ -33,9 +40,21 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      # Backup and restore need the version 18 client, and the offline schema check needs its initdb and postgres.
+      - name: Install PostgreSQL 18 programs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common ca-certificates
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-18 postgresql-client-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm test
-      - run: pnpm build
-      - run: pnpm verify:gate
+      - name: Install Chromium
+        run: pnpm --filter @ca/web exec playwright-core install --with-deps chromium
+      # The one definition of the checks. Local runs use the same command.
+      - run: pnpm verify --browser
+        env:
+          VERIFY_LOG_DIR: ${{ runner.temp }}
+      - name: Print the full logs of a failed run
+        if: failure()
+        run: tail -n +1 "$RUNNER_TEMP"/irl-verify-*/*.log
