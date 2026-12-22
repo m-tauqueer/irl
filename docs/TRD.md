@@ -186,6 +186,9 @@ GET    /scopes/:scopeId/posts/:postId/snapshots
 GET    /scopes/:scopeId/posts/:postId/analytics
 POST   /scopes/:scopeId/imports/preview
 POST   /scopes/:scopeId/imports/:importId/commit
+POST   /scopes/:scopeId/accounts/:accountId/export-files/inspect
+POST   /scopes/:scopeId/accounts/:accountId/export-files/preview
+POST   /scopes/:scopeId/export-files/:importId/commit
 POST   /scopes/:scopeId/analyses
 GET    /scopes/:scopeId/analyses/:analysisId
 GET    /scopes/:scopeId/collection-runs/:runId
@@ -305,6 +308,8 @@ Duplicates use import identity plus row hash/observation key. Preview reports ad
 Current observations for posts older than `eligiblePostsSince` are excluded. v1 has no import override. A post published at the cutoff instant is eligible. Unknown `publishedAt` is excluded. Commit a series row only when `observedAt >= publishedAt` for post metrics and `collectedAt >= observedAt`.
 
 Treat post text/comments as untrusted content. Escape rendering; do not execute imported formulas or HTML.
+
+Files exported by a platform follow [decision 0027](decisions/0027-platform-export-files.md): the person confirms the download time, a different account is refused, and the post number in the file is kept in `posts.reported_post_id` as a claim.
 
 ## 12. Analytics, chart and AI integration
 
