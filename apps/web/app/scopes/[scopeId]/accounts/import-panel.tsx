@@ -1,7 +1,8 @@
 "use client";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { METRIC_LABEL, formatCount, formatUtc } from "../../../../lib/format";
+import { metricLabel } from "../../../../lib/instagram";
+import { formatCount, formatUtc } from "../../../../lib/format";
 
 const FORMAT = "irl-import-csv-v1";
 const HEADER = "post_id,observed_at,observation_key,likes,replies,reposts,impressions";
@@ -29,7 +30,7 @@ const MESSAGES: Record<string, string> = {
 };
 
 /** Preview → review → commit. Text is shown as text; nothing in the file is evaluated. */
-export function ImportPanel({ scopeId, accounts }: { scopeId: string; accounts: Array<{ accountId: string; label: string }> }) {
+export function ImportPanel({ scopeId, accounts }: { scopeId: string; accounts: Array<{ accountId: string; label: string; platform: string }> }) {
   const router = useRouter();
   const outcome = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -81,7 +82,7 @@ export function ImportPanel({ scopeId, accounts }: { scopeId: string; accounts: 
   return <section className="card" id="import" aria-labelledby="import-title">
     <h2 id="import-title">Import observations</h2>
     <p className="muted">Check a CSV first, then store it. Nothing is stored by the check. A blank count is missing, not 0; a value such as 1.2K stays approximate. Imported values are marked self-reported.</p>
-    <details className="more"><summary>File format</summary><p>First line: <code>{HEADER}</code></p><p>Times are ISO 8601 with a zone, such as 2026-10-07T10:00:00Z. Each post page shows its <code>post_id</code>. At most 1,000 rows and 256 KB.</p></details>
+    <details className="more"><summary>File format</summary><p>First line: <code>{HEADER}</code></p><p>Times are ISO 8601 with a zone, such as 2026-10-07T10:00:00Z. For Instagram, put comments under replies and leave impressions blank: views are a different count. Each post page shows its <code>post_id</code>. At most 1,000 rows and 256 KB.</p></details>
     <form className="form" onSubmit={submitPreview}>
       <div className="fields"><label className="field">Account<select className="input" disabled={pending} value={accountId} onChange={(event) => { setAccountId(event.target.value); setPreview(null); }}>{accounts.map((item) => <option key={item.accountId} value={item.accountId}>{item.label}</option>)}</select></label>
         <label className="field">CSV file<input className="input" type="file" disabled={pending} accept=".csv,text/csv" onChange={choose} /></label></div>
@@ -91,7 +92,7 @@ export function ImportPanel({ scopeId, accounts }: { scopeId: string; accounts: 
     <div ref={outcome} tabIndex={-1} role="status" aria-live="polite">{problem && <p className="form-bad">{problem}</p>}{message && <p className="form-good">{message}</p>}
       {preview && <p><strong>{preview.summary.additions} of {preview.summary.total} rows can be added to {account?.label}.</strong> {preview.summary.alreadyImported} already stored, {excluded.length} left out, {preview.summary.approximateRows} with approximate values, {preview.summary.rowsWithMissingValues} with missing values.</p>}</div>
     {preview && <div className="stack-tight">
-      {preview.additions.length > 0 && <div className="table-wrap" tabIndex={0} role="region" aria-label="Rows to add"><table className="table"><thead><tr><th scope="col">Row</th><th scope="col">Post</th><th scope="col">Observed</th>{COUNTS.map((name) => <th key={name} scope="col" className="right">{METRIC_LABEL[name]}</th>)}</tr></thead>
+      {preview.additions.length > 0 && <div className="table-wrap" tabIndex={0} role="region" aria-label="Rows to add"><table className="table"><thead><tr><th scope="col">Row</th><th scope="col">Post</th><th scope="col">Observed</th>{COUNTS.map((name) => <th key={name} scope="col" className="right">{metricLabel(account?.platform, name)}</th>)}</tr></thead>
         <tbody>{preview.additions.slice(0, SHOWN).map((row) => <tr key={row.row}><td>{row.row}</td><td><code>{row.postId.slice(0, 8)}</code></td><td>{formatUtc(row.observedAt)}</td>{COUNTS.map((name) => <td key={name} className="right">{row.values[name] ? formatCount(row.values[name]) : <span className="muted">missing</span>}</td>)}</tr>)}</tbody></table></div>}
       {preview.additions.length > SHOWN && <p className="muted">Showing {SHOWN} of {preview.additions.length}. All of them are added.</p>}
       {excluded.length > 0 && <><h3>Rows left out</h3><ul>{excluded.slice(0, SHOWN).map((item, index) => <li key={index}>Row {item.row}: {WHY[item.reason] ?? item.reason.toLowerCase().replaceAll("_", " ")}{item.column ? ` (${item.column})` : ""}</li>)}</ul>

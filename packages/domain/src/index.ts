@@ -2,6 +2,7 @@ import { parseScopeId, type ScopeKind, type WorkspaceRole } from "@ca/contracts"
 export {
   COLLECTION_PURPOSES,
   FIXTURE_COLLECTORS,
+  LIVE_INSTAGRAM_COLLECTOR,
   LIVE_X_COLLECTOR,
   PRIVATE_FIELD_MAX_AGE_MS,
   PRIVATE_POST_FIELDS,
@@ -91,3 +92,4 @@ export * from "./report-runtime.js";
 export function requiresExplicitScope(scopeId: string | undefined): string {
   return parseScopeId(scopeId);
 }
+export * from "./instagram.js";

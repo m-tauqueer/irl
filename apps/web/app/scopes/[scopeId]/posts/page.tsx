@@ -1,6 +1,7 @@
 import { load, type ScopeDetail } from "../../../../lib/api";
 import { loadAccounts } from "../../../../lib/accounts";
 import { METRICS, SOURCE_LABEL, postName, type Cohort, type PostPage } from "../../../../lib/analytics";
+import { metricLabel } from "../../../../lib/instagram";
 import { METRIC_LABEL, formatAgo } from "../../../../lib/format";
 import { mapLimited } from "../../../../lib/limit";
 import { apiQuery, pageQuery, selectionFrom } from "../../../../lib/range";
@@ -38,11 +39,12 @@ export default async function PostsPage({ params, searchParams }: { params: Prom
             const words = compared?.ok ? compareWords(compared.data.count) : { short: "Not loaded", why: "reload to try again" };
             return <tr key={post.postId} role="row">
               <td role="cell"><a className="post-link" href={`${base}/posts/${post.postId}`}>{postName(post)}</a><span className="reason">{names.get(post.accountId) ?? "Account"}, <Time at={post.publishedAt} /></span></td>
-              {METRICS.slice(0, 4).map((metric) => <td key={metric} role="cell" className="right" data-label={METRIC_LABEL[metric]}><Value reading={post.metrics[metric]} /></td>)}
+              {METRICS.slice(0, 4).map((metric) => <td key={metric} role="cell" className="right" data-label={metricLabel(post.platform, metric)}><Value reading={post.metrics[metric]} /></td>)}
               <td role="cell" data-label="Likes at the same age">{words.short}<span className="reason">{words.why}</span></td>
               <td role="cell" data-label="Observed">{post.latestObservation ? <>{formatAgo(post.latestObservation.observedAt, now)}<span className="reason">{SOURCE_LABEL[post.latestObservation.source.sourceKind]}</span></> : "Never"}</td>
             </tr>;
           })}</tbody></table>
+        {posts.data.items.some((post) => post.platform === "instagram") && <p className="muted small">For Instagram, Replies means comments. Instagram views are not impressions.</p>}
         <div className="row">{cursor && <a className="btn" href={`?${pageQuery(selection)}`}>Back to newest</a>}{posts.data.nextCursor && <a className="btn" href={`?${pageQuery(selection, { cursor: posts.data.nextCursor }, true)}`}>Older posts</a>}</div>
       </Card>}
     {posts.ok && !cursor && posts.data.undated.total > 0 && <Card title="Posts without a publication time"><p className="muted">These belong to no range and are left out of comparisons and totals by age.</p>

@@ -72,6 +72,9 @@ The table below preserves historical implementation evidence. Where it previousl
 | P08.S02.T01–T02 | DONE | 2026-12-22: encrypted backup and rehearsed restore with a hold on outside calls; whole-scope erasure with content-free tombstones that a restore reapplies; full export; retention sweep (decision 0020). Invented data only. Evidence: `docs/evidence/p08.md`. |
 | P08.S03.T01 | DONE | 2026-12-22: installation guide followed in a clean copy with invented secrets, including upgrade, key change and restore. Owner check: real Google sign-in and TLS. Evidence: `docs/evidence/p08.md`. |
 | P08.S03.T02 | BLOCKED | 2026-12-22: review refreshed, still a no-go. Waits on the owner's license choice and approval, and on real X. Evidence: `docs/DISTRIBUTION.md`. |
+| P10.S01.T01–T02 | BLOCKED | 2026-12-22: Meta's documentation reviewed; candidate route and metric meanings recorded (decision 0022). Waits on a real professional account and Meta app, authorized probes, the messages-permission check, the owner's AI decision and P09. Evidence: `docs/evidence/p10.md`. |
+| P10.S02.T01–T02, P10.S03.T01 | BLOCKED | 2026-12-22: local scope is contracts, fixtures and labels; no login is enabled. Waits on an accepted route and repeated real observations. Evidence: `docs/evidence/p10.md`. |
+| P10.S03.T02 | BLOCKED | Needs a full real-account lifecycle and owner acceptance. No local part. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
 | P01.S03.T04 | DONE | 2026-12-21. Next.js 16.4.6, NestJS 12.7.3, Prisma 7.10.1 and same-major overrides. `pnpm audit` clean; 102/102 tests. Evidence: `docs/evidence/p01-s03-t04.md`. |
 

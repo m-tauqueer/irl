@@ -138,7 +138,7 @@ export async function previewImportBatch(
 
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "import_metrics");
-    const account = await client.query("SELECT 1 FROM scope_accounts WHERE id = $1 AND scope_id = $2", [input.accountId, input.scopeId]);
+    const account = await client.query<{ platform: string }>("SELECT platform FROM scope_accounts WHERE id = $1 AND scope_id = $2", [input.accountId, input.scopeId]);
     if (account.rowCount !== 1) throw new ContractError("NOT_FOUND");
     // Expired, uncommitted previews are kept no longer than their review window.
     await client.query("DELETE FROM import_batches WHERE scope_id = $1 AND state = 'PREVIEWED' AND expires_at <= $2", [input.scopeId, now]);
@@ -181,6 +181,8 @@ export async function previewImportBatch(
         exclude("INVALID_METRIC", (error as SchemaError & { column?: string }).column);
         continue;
       }
+      // Instagram has views, not impressions; the two must not share a column.
+      if (account.rows[0]!.platform === "instagram" && metrics.some((metric) => metric.name === "impressions" && metric.availability === "PRESENT")) { exclude("INVALID_METRIC", "impressions"); continue; }
       if (metrics.every((metric) => metric.availability !== "PRESENT")) { exclude("NO_METRICS"); continue; }
       // One observation per key, and one per post and instant: a second reading at the same moment is a duplicate.
       const identity = `${postId}\u0000${observationKey}`;

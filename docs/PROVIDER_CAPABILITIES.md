@@ -87,6 +87,16 @@ Company post discovery uses `r_organization_social`; [share statistics](https://
 
 Direct current [Insights documentation](https://developers.facebook.com/docs/instagram-platform/insights/) remained inaccessible on the 2026-10-07 recheck. The Insights, Instagram Login insights, Facebook Login insights, platform overview, and account-insights URLs returned HTTP 400 or HTTP 404. Search snippets were not treated as evidence. **Exact current Insights scopes, Standard/Advanced Access, app review requirements, API version, metric replacements, retention, AI processing, and account/media coverage remain pending primary-source and authorized-app verification.** Legacy Postiz fields or third-party summaries are insufficient evidence. Do not promise Instagram impressions, shares, reach or follower breakdowns until confirmed for the selected media/account type. No implementation was started.
 
+**Documentation refresh, 2026-12-22.** Meta's current pages are now readable and replace the access failure above. These findings are documented, not authenticated; see the [P10 research](evidence/p10-instagram-research.md) and [decision 0022](decisions/0022-instagram-route-and-semantics.md).
+
+- Candidate route: Unified Login. Whether it forces the messages permission is UNVERIFIED and the owner has not accepted that, so no login is enabled.
+- Read permissions: `instagram_basic`, `instagram_manage_insights`. Never messaging or publishing.
+- Business and Creator accounts only. Own accounts are documented as readable without App Review; other people's accounts need App Review and Business Verification.
+- Feed and reel metrics include views, reach, viewers, likes, comments, shares and saves. `impressions` and `plays` are retired.
+- Post metrics are current totals, up to 48 hours late. Missing data comes back empty, not as 0.
+- No fixed retention limit was found in the pages read; delete on request or when no longer needed.
+- AI input: closed. Live collection: the collector refuses every call.
+
 ## Collector contract
 
 Implement the read-only interfaces in [technical design](TRD.md). Each adapter advertises versioned capabilities for account identification, post discovery, current metrics, historical buckets, follower totals, reply content, token refresh and imports. Each capability records required scopes/account types, endpoint, limits, pricing classification, freshness and retention/AI policy status.

@@ -1,6 +1,7 @@
 import { canManage, load, type ScopeDetail } from "../../../../lib/api";
 import { loadAccounts, type AccountView } from "../../../../lib/accounts";
 import { METRIC_LABEL, formatCount } from "../../../../lib/format";
+import { InstagramNotes } from "../../../instagram-notes";
 import { PLATFORM_LABEL, PURPOSE_LABEL, failureText } from "../../../../lib/health";
 import { ActionForm } from "../../../action-form";
 import { ObservationKey } from "../../../observation-key";
@@ -34,6 +35,7 @@ function AccountCard({ account, scopeId, manages, connectable }: { account: Acco
       {source?.state === "AVAILABLE" && <div><dt>Provides</dt><dd>{source.provides.map((name) => METRIC_LABEL[name] ?? name).join(", ")}</dd></div>}
       {source && source.missing.length > 0 && <div><dt>Does not provide</dt><dd>{source.missing.map((name) => MISSING[name] ?? name).join(", ")}</dd></div>}
     </dl>
+    {account.platform === "instagram" && <InstagramNotes />}
     {ran.length > 0 && <details className="more"><summary>Collection runs</summary><div className="table-wrap" tabIndex={0} role="region" aria-label={`Collection runs of ${account.label}`}><table className="table"><thead><tr><th scope="col">What</th><th scope="col">Last success</th><th scope="col">Last attempt</th><th scope="col">Next planned</th></tr></thead><tbody>
       {ran.map((item) => <tr key={item.purpose}><td>{PURPOSE_LABEL[item.purpose]}</td><td><Time at={item.lastSuccessAt} /></td><td><Time at={item.lastAttemptAt} />{item.lastOutcome === "FAILED" && <span className="reason">failed: {failureText(item.lastFailureReason)}</span>}{item.lastOutcome === "PARTIAL" && <span className="reason">partly stored</span>}</td><td>{account.connectionStatus === "ACTIVE" && source?.state === "AVAILABLE" ? <Time at={item.nextRunAt} fallback="not planned" /> : "stopped"}</td></tr>)}</tbody></table></div></details>}
     <div className="row sub">
@@ -69,7 +71,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
       <div><dt>Estimated units used</dt><dd className="num">{formatCount(collection.usage.confirmedEstimatedUnits)}</dd></div>
       <div><dt>Units the provider reported</dt><dd className="num">{collection.usage.confirmedWithoutProviderReport > 0 ? `${formatCount(collection.usage.providerReportedUnits)}; ${collection.usage.confirmedWithoutProviderReport} calls not reported` : formatCount(collection.usage.providerReportedUnits)}</dd></div>
       <div><dt>Reserved or uncertain</dt><dd className="num">{formatCount(collection.usage.pendingUnits)} reserved, {formatCount(collection.usage.uncertainUnits)} uncertain</dd></div></dl></Card>}
-    {manages && accounts.length > 0 && <ImportPanel scopeId={id} accounts={accounts.map(({ accountId, label }) => ({ accountId, label }))} />}
+    {manages && accounts.length > 0 && <ImportPanel scopeId={id} accounts={accounts.map(({ accountId, label, platform }) => ({ accountId, label, platform }))} />}
     {manages && <Card title="Add an account by hand" id="add-account"><p className="muted">This downloads nothing and does not claim the profile. Counts are then entered or imported.</p>
       <ActionForm endpoint={`/api/v1/scopes/${id}/accounts`} label="Add account" done="Account added." resetOnDone><div className="fields">
         <label className="field">Platform<select className="input" name="platform" defaultValue="x">{Object.entries(PLATFORM_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>

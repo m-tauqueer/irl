@@ -794,40 +794,46 @@ Status: UNIMPLEMENTED. Goal: support both requested LinkedIn entity types only a
 
 ## P10 — Instagram Creator/Business analytics
 
-Status: UNIMPLEMENTED. Goal: add official professional-account analytics with an explicitly chosen validated login route. Relevant requirements: FR-048 and shared collector/privacy/analytics requirements.
+Status: BLOCKED on real-account access and P09; local work under decision 0018. Goal: add official professional-account analytics with an explicitly chosen validated login route. Relevant requirements: FR-048 and shared collector/privacy/analytics requirements.
 
 ### P10.S01 — API route, account eligibility and access validation
 
-**P10.S01.T01 — Validate professional route and real Insights access [NOT_STARTED]**
+**P10.S01.T01 — Validate professional route and real Insights access [BLOCKED]**
+- State (2026-12-22): documentation comparison done; Unified Login is the candidate only. Gate: real professional account, Meta app, authorized probes, messages-permission check, owner acceptance and P09.S03.T02. Evidence: `docs/evidence/p10.md`.
 - Dependencies: P09.S03.T02, P00.S01.T02.
 - Accept: compare current Instagram-login/Facebook-login routes, select the suitable supported route, verify account eligibility, scopes/review/assets, metrics/version changes and quotas.
 - Validate: authorized Creator/Business account probes, actual discovery/Insights and required linked assets where applicable; personal accounts are not promised. Artifacts: Instagram access evidence and route decision.
 
-**P10.S01.T02 — Finalize semantic, retention and AI contracts [NOT_STARTED]**
+**P10.S01.T02 — Finalize semantic, retention and AI contracts [BLOCKED]**
+- State (2026-12-22): semantics, retention and a closed AI gate documented (decision 0022). Gate: real response mapping and the owner's AI decision. Evidence: `docs/evidence/p10.md`.
 - Dependencies: P10.S01.T01.
 - Accept: define views/impressions/reach/plays and entity/account metrics individually; document observation limits, storage/deletion and permitted AI input before implementation.
 - Validate: current primary policy/docs and real response mapping; unusable metrics or unresolved processing policy stay gated. Artifacts: Instagram capability/policy contract and METRICS compatibility notes.
 
 ### P10.S02 — Connection, discovery and snapshot collection
 
-**P10.S02.T01 — Implement approved Instagram authorization/discovery [NOT_STARTED]**
+**P10.S02.T01 — Implement approved Instagram authorization/discovery [BLOCKED]**
+- State (2026-12-22): local scope is the contract and invented fixtures; no login is enabled. Gate: accepted route and permissions, and a live flow. Evidence: `docs/evidence/p10.md`.
 - Dependencies: P10.S01.T02, P03.S03.T04.
 - Accept: verified professional account ownership, selected-route permissions and bounded eligible-media discovery/checkpoints; no unnecessary publishing scopes or business-role assumptions.
 - Validate: wrong account kind, lost asset permissions, reauthorization, duplicate claims and pagination fixtures plus gated live flow. Artifacts: Instagram binding/discovery adapter and contract tests.
 
-**P10.S02.T02 — Implement professional snapshots and degradation [NOT_STARTED]**
+**P10.S02.T02 — Implement professional snapshots and degradation [BLOCKED]**
+- State (2026-12-22): local scope is fixture mapping and missing or lost-access states. Gate: repeated real observations. Evidence: `docs/evidence/p10.md`.
 - Dependencies: P10.S02.T01, P04.S01.T03.
 - Accept: collect supported post/account metrics with source/version provenance, shared admission and truthful missing states; professional-status/permission loss stops unsupported collection safely.
 - Validate: metric deprecation, missing Insights, revoked grant/status change, retries and repeated real observations. Artifacts: snapshot mappers/jobs and lifecycle evidence.
 
 ### P10.S03 — UX and provider release gate
 
-**P10.S03.T01 — Deliver Instagram capability-aware analytics [NOT_STARTED]**
+**P10.S03.T01 — Deliver Instagram capability-aware analytics [BLOCKED]**
+- State (2026-12-22): local scope is labels, help and fixture screens. Gate: P10.S02.T02 and the AI policy decision. Evidence: `docs/evidence/p10.md`.
 - Dependencies: P10.S02.T02, P06.S03.T02.
 - Accept: views/reach/plays and account data use correct labels/help; unsupported history/demographics remain explicit; report input follows the approved source policy.
 - Validate: mixed media types, unavailable metrics, Personal/workspace and member refresh journeys. Artifacts: Instagram screen adaptations and browser checks.
 
-**P10.S03.T02 — Accept real professional-account lifecycle [NOT_STARTED]**
+**P10.S03.T02 — Accept real professional-account lifecycle [BLOCKED]**
+- State (2026-12-22): no local part. Gate: full real-account lifecycle and owner acceptance. Evidence: `docs/evidence/p10.md`.
 - Dependencies: P10.S03.T01.
 - Accept: real eligible account passes connect/discover/repeated observations/chart/comparison and deletion/retention checks; public docs describe selected route and app-review prerequisites accurately.
 - Validate: owner acceptance, scope isolation, reconnect/status degradation and explicit AI processing decision. Artifacts: Instagram release evidence and updated self-host capability guide.

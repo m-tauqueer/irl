@@ -273,8 +273,36 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 export const LIVE_X_COLLECTOR: CollectorRuntime = deepFreeze(LIVE_X_RUNTIME);
+/**
+ * The live Instagram professional-account runtime (decision 0022). It refuses every call until the real
+ * account, app and scope gates pass (P10.S01.T01), requests no permission, and has no messaging or publishing method.
+ */
+const LIVE_INSTAGRAM_RUNTIME: CollectorRuntime = {
+  adapterVersion: "instagram-professional-v1",
+  definition: {
+    id: "instagram-read-v1",
+    platform: "instagram",
+    adapterVersion: "instagram-professional-v1",
+    capabilityVersion: "instagram-login-pending-v1",
+    policyVersion: "observation-manual-stub-v1",
+    authorization: { grant: "oauth_pkce", permissions: [] },
+    discovery: null,
+    postMetrics: { supported: false, fields: [] },
+    accountMetrics: { supported: false, fields: [] },
+    replies: null,
+    limits: { batchSize: 1, maxPageSize: 1 },
+  },
+  available: false,
+  pricingVersion: "unverified",
+  estimateUnits: () => refuse(),
+  discoverPage: async () => refuse(),
+  fetchPostMetrics: async () => refuse(),
+  fetchAccountMetrics: async () => refuse(),
+};
+export const LIVE_INSTAGRAM_COLLECTOR: CollectorRuntime = deepFreeze(LIVE_INSTAGRAM_RUNTIME);
+
 /** The reviewed live runtimes. A registry without fixtures accepts only these objects. */
-const LIVE_RUNTIMES = new WeakSet<CollectorRuntime>([LIVE_X_COLLECTOR]);
+const LIVE_RUNTIMES = new WeakSet<CollectorRuntime>([LIVE_X_COLLECTOR, LIVE_INSTAGRAM_COLLECTOR]);
 
 const FIXTURE_RUNTIMES = new WeakSet<CollectorRuntime>();
 
@@ -323,7 +351,7 @@ export function createCollectorRegistry(runtimes: CollectorRuntime[], options: {
 
 /** The only registry production code builds. It cannot hold a fixture collector. */
 export function productionCollectorRegistry(): CollectorRegistry {
-  return createCollectorRegistry([LIVE_X_COLLECTOR], { allowFixtures: false, nodeEnv: "production" });
+  return createCollectorRegistry([LIVE_X_COLLECTOR, LIVE_INSTAGRAM_COLLECTOR], { allowFixtures: false, nodeEnv: "production" });
 }
 
 export function supportsPurpose(definition: CollectorDefinition, purpose: CollectionPurpose): boolean {

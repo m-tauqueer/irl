@@ -1,7 +1,8 @@
 import { canManage, load, type ScopeDetail } from "../../../../lib/api";
 import { loadAccounts } from "../../../../lib/accounts";
 import { postName, type LifetimeMetric, type Overview, type PostPage, type WindowMetric } from "../../../../lib/analytics";
-import { METRIC_LABEL, formatAgo, formatCount, formatRate, formatSigned, formatUtc, reasonCounts, reasonText } from "../../../../lib/format";
+import { formatAgo, formatCount, formatRate, formatSigned, formatUtc, reasonCounts, reasonText } from "../../../../lib/format";
+import { metricLabel } from "../../../../lib/instagram";
 import { PLATFORM_LABEL } from "../../../../lib/health";
 import { loadFollowers } from "../../../../lib/followers";
 import { apiQuery, pageQuery, selectionFrom } from "../../../../lib/range";
@@ -14,12 +15,12 @@ import { Unavailable } from "../../../unavailable";
 export const metadata = { title: "Overview" };
 const posts = (count: number): string => `${count} post${count === 1 ? "" : "s"}`;
 
-function WindowStats({ metrics }: { metrics: WindowMetric[] }) {
-  return <div className="stats">{metrics.map((item) => <Stat key={item.metric} label={METRIC_LABEL[item.metric]!} value={item.netChange === null ? null : formatSigned(item.netChange)} missing="Not measurable"
+function WindowStats({ metrics, platform }: { platform: string; metrics: WindowMetric[] }) {
+  return <div className="stats">{metrics.map((item) => <Stat key={item.metric} label={metricLabel(platform, item.metric)} value={item.netChange === null ? null : formatSigned(item.netChange)} missing="Not measurable"
     note={item.netChange === null ? reasonText(item.reason) : `${posts(item.postsWithChange)} measured${item.postsDecreased ? `, ${item.postsDecreased} went down` : ""}`} />)}</div>;
 }
-function LifetimeStats({ metrics }: { metrics: LifetimeMetric[] }) {
-  return <div className="stats">{metrics.map((item) => <Stat key={item.metric} label={METRIC_LABEL[item.metric]!} value={item.total === null ? null : formatCount(item.total)} missing="Unavailable"
+function LifetimeStats({ metrics, platform }: { platform: string; metrics: LifetimeMetric[] }) {
+  return <div className="stats">{metrics.map((item) => <Stat key={item.metric} label={metricLabel(platform, item.metric)} value={item.total === null ? null : formatCount(item.total)} missing="Unavailable"
     note={item.total === null ? reasonText(item.reason) : `${posts(item.postsWithValue)}${item.postsMissing ? `, ${item.postsMissing} without a value` : ""}`} />)}</div>;
 }
 
@@ -49,15 +50,15 @@ export default async function OverviewPage({ params, searchParams }: { params: P
       <p><a href={`${base}/accounts`}>See account health</a></p></Notice>}
     {!overview.ok ? <Notice tone="warn" title="Totals are unavailable">{overview.code === "NOT_FOUND" ? "The chosen account is not in this scope. Choose another account." : overview.code === "VALIDATION_ERROR" ? "This selection holds too many posts to add up at once. Choose a shorter range or one account." : "Reload to try again. Stored data is not affected."}</Notice> : <>
       {overview.data.windowChange.map((group) => <Card key={group.platform} title={`Change during the range${platformTitle(group.platform, overview.data.windowChange.length)}`} aside={<span className="muted small">{posts(group.posts)} observed</span>}>
-        <WindowStats metrics={group.metrics} />
+        <WindowStats metrics={group.metrics} platform={group.platform} />
         <p className="muted small">Each post&apos;s last value in the range minus its value at the start. A post with no observation before the start is left out, not counted from 0.</p>
-        {group.metrics.some((item) => reasonCounts(item.excluded)) && <details className="more"><summary>Posts left out and why</summary><dl className="facts">{group.metrics.filter((item) => reasonCounts(item.excluded)).map((item) => <div key={item.metric}><dt>{METRIC_LABEL[item.metric]}</dt><dd>{reasonCounts(item.excluded)}</dd></div>)}</dl></details>}
+        {group.metrics.some((item) => reasonCounts(item.excluded)) && <details className="more"><summary>Posts left out and why</summary><dl className="facts">{group.metrics.filter((item) => reasonCounts(item.excluded)).map((item) => <div key={item.metric}><dt>{metricLabel(group.platform, item.metric)}</dt><dd>{reasonCounts(item.excluded)}</dd></div>)}</dl></details>}
       </Card>)}
       {overview.data.lifetime.map((group) => { const rate = group.weightedEngagementRate; return <Card key={group.platform} title={`Posts published in the range${platformTitle(group.platform, overview.data.lifetime.length)}`} aside={<span className="muted small">{posts(group.posts)}</span>}>
-        <LifetimeStats metrics={group.metrics} />
+        <LifetimeStats metrics={group.metrics} platform={group.platform} />
         <p>Engagement rate: {rate.percent === null ? <span className="muted">unavailable, {reasonText(rate.reason)}</span> : <><strong className="num">{formatRate(rate.percent)}%</strong> <span className="muted">({formatCount(rate.numerator!)} core engagements ÷ {formatCount(rate.denominatorValue!)} impressions, {posts(rate.postsIncluded)}{rate.postsExcluded ? `, ${rate.postsExcluded} left out` : ""})</span></>}</p>
         <p className="muted small">Lifetime totals as stored at the end of the range, each post once. They are not activity received during the range.</p>
-        {(rate.postsExcluded > 0 || group.metrics.some((item) => item.postsMissing > 0)) && <details className="more"><summary>Missing values and why</summary><dl className="facts">{group.metrics.filter((item) => item.postsMissing > 0).map((item) => <div key={item.metric}><dt>{METRIC_LABEL[item.metric]}</dt><dd>{reasonCounts(item.missingReasons)}</dd></div>)}{rate.postsExcluded > 0 && <div><dt>Engagement rate</dt><dd>{reasonCounts(rate.excluded)}</dd></div>}</dl></details>}
+        {(rate.postsExcluded > 0 || group.metrics.some((item) => item.postsMissing > 0)) && <details className="more"><summary>Missing values and why</summary><dl className="facts">{group.metrics.filter((item) => item.postsMissing > 0).map((item) => <div key={item.metric}><dt>{metricLabel(group.platform, item.metric)}</dt><dd>{reasonCounts(item.missingReasons)}</dd></div>)}{rate.postsExcluded > 0 && <div><dt>Engagement rate</dt><dd>{reasonCounts(rate.excluded)}</dd></div>}</dl></details>}
       </Card>; })}
     </>}
     <div className="grid-2">
@@ -72,7 +73,8 @@ export default async function OverviewPage({ params, searchParams }: { params: P
       {!recent.ok ? <p className="muted">Unavailable. Reload to try again.</p> : recent.data.items.length === 0 ? <p className="muted">No posts were published in this range.</p> : <table className="table table-stack" role="table"><caption className="sr-only">Newest posts in the range</caption>
         <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Post</th><th scope="col" role="columnheader" className="right">Impressions</th><th scope="col" role="columnheader" className="right">Likes</th><th scope="col" role="columnheader">Observed</th></tr></thead>
         <tbody role="rowgroup">{recent.data.items.map((post) => <tr key={post.postId} role="row"><td role="cell"><a className="post-link" href={`${base}/posts/${post.postId}`}>{postName(post)}</a><span className="reason">{names.get(post.accountId) ?? "Account"}, <Time at={post.publishedAt} /></span></td>
-          <td role="cell" className="right" data-label="Impressions"><Value reading={post.metrics.impressions} /></td><td role="cell" className="right" data-label="Likes"><Value reading={post.metrics.likes} /></td><td role="cell" data-label="Observed" className="wide">{post.latestObservation ? formatAgo(post.latestObservation.observedAt, now) : "Never"}</td></tr>)}</tbody></table>}
+          <td role="cell" className="right" data-label={metricLabel(post.platform, "impressions")}><Value reading={post.metrics.impressions} /></td><td role="cell" className="right" data-label="Likes"><Value reading={post.metrics.likes} /></td><td role="cell" data-label="Observed" className="wide">{post.latestObservation ? formatAgo(post.latestObservation.observedAt, now) : "Never"}</td></tr>)}</tbody></table>}
+      {recent.ok && recent.data.items.some((post) => post.platform === "instagram") && <p className="muted small">Instagram views are not impressions.</p>}
     </Card>
   </div>;
 }

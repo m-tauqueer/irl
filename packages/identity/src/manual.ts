@@ -43,8 +43,10 @@ export async function addManualObservation(
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "import_metrics");
     await client.query("SELECT id FROM scope_accounts WHERE id = $1 AND scope_id = $2 FOR UPDATE", [input.accountId, input.scopeId]);
-    const post = await client.query<{ published_at: Date | null }>("SELECT published_at FROM posts WHERE id = $1 AND account_id = $2 AND scope_id = $3 AND deletion_state = 'ACTIVE'", [input.postId, input.accountId, input.scopeId]);
+    const post = await client.query<{ published_at: Date | null; platform: string }>("SELECT published_at, (SELECT platform FROM scope_accounts WHERE scope_accounts.id = posts.account_id) AS platform FROM posts WHERE id = $1 AND account_id = $2 AND scope_id = $3 AND deletion_state = 'ACTIVE'", [input.postId, input.accountId, input.scopeId]);
     if (post.rowCount !== 1) throw new ContractError("NOT_FOUND");
+    // Instagram has views, not impressions. Storing one as the other would make them comparable with X.
+    if (post.rows[0]!.platform === "instagram" && input.metrics.some((metric) => metric.name === "impressions" && metric.availability === "PRESENT")) throw new ContractError("VALIDATION_ERROR");
     assertObservationTime({ publishedAt: post.rows[0]!.published_at, observedAt: new Date(input.observedAt), collectedAt: new Date(input.collectedAt) });
     const observationKey = createHash("sha256").update(JSON.stringify([input.scopeId, input.accountId, input.postId, input.observationKey])).digest("hex");
     const existing = await client.query<{ id: string; observed_at: Date; metric_metadata: unknown }>("SELECT id, observed_at, metric_metadata FROM post_snapshots WHERE observation_key IN ($1, $4) AND scope_id = $2 AND post_id = $3 AND trust = 'SELF_REPORTED'", [observationKey, input.scopeId, input.postId, input.observationKey]);

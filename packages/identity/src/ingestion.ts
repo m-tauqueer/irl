@@ -254,6 +254,9 @@ export async function appendSnapshotCorrection(
       [input.supersedesSnapshotId, input.accountId, input.scopeId, input.postId],
     );
     if (!original.rows[0]) throw new ContractError("NOT_FOUND");
+    // Instagram has views, not impressions, in corrections as in first entries.
+    const owner = await client.query<{ platform: string }>("SELECT platform FROM scope_accounts WHERE id = $1 AND scope_id = $2", [input.accountId, input.scopeId]);
+    if (owner.rows[0]?.platform === "instagram" && input.metrics.some((metric) => metric.name === "impressions" && metric.availability === "PRESENT")) throw new ContractError("VALIDATION_ERROR");
     if (original.rows[0].source_kind === "OFFICIAL_API" || original.rows[0].trust !== "SELF_REPORTED" || original.rows[0].observed_at.getTime() !== input.observedAt.getTime()) throw new ContractError("VALIDATION_ERROR");
     const revision = await client.query("SELECT 1 FROM post_snapshots WHERE supersedes_snapshot_id = $1", [input.supersedesSnapshotId]);
     if (revision.rowCount) throw new ContractError("CONFLICT");

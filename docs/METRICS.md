@@ -65,6 +65,15 @@ Instagram core engagements = likes + comments + shares
 
 LinkedIn/Instagram definitions activate only after their field semantics and media-type coverage are verified. If a required component is unavailable, the complete core result is unavailable. Do not substitute zero.
 
+Instagram notes ([decision 0022](decisions/0022-instagram-route-and-semantics.md); documented, not authenticated):
+
+- The core formula is documented for feed posts and reels, not stories. It stays inactive for live data until real responses confirm it.
+- `views` is not X impressions. No impressions denominator exists, so engagement_rate_impressions is unavailable; engagement_rate_views is a separate result.
+- Reach and viewers count unique people or accounts. Never sum them across posts or days.
+- Meta's estimated metrics are marked estimated. This is separate from `APPROXIMATE`, which describes rounded displays.
+- An empty response is missing, never 0. Values can be up to 48 hours late.
+- Manually entered Instagram comments are stored in the `replies` counter and labelled Comments. Views, reach, viewers, shares and saves cannot be entered yet, so Instagram core engagement is unavailable.
+
 X quotes and bookmarks are additional useful metrics, displayed separately. A future expanded engagement definition can include them, but cannot silently change historical core engagement.
 
 Engagement rate by impressions:

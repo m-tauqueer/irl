@@ -1,6 +1,8 @@
 import { canManage, load, type ScopeDetail } from "../../../../../lib/api";
 import { METRICS, SOURCE_LABEL, postName, replacedText, type Cohort, type Metric, type PostAnalytics, type PostObservations } from "../../../../../lib/analytics";
-import { METRIC_LABEL, formatCount, formatHours, formatRate, formatUtc, reasonCounts, reasonText } from "../../../../../lib/format";
+import { ENTRY, INSTAGRAM_ENTRY, metricLabel } from "../../../../../lib/instagram";
+import { InstagramNotes } from "../../../../instagram-notes";
+import { formatCount, formatHours, formatRate, formatUtc, reasonCounts, reasonText } from "../../../../../lib/format";
 import { handleOf, type AccountHealth } from "../../../../../lib/health";
 import type { ChartPoint } from "../../../../../lib/series";
 import { ActionForm } from "../../../../action-form";
@@ -53,7 +55,7 @@ export default async function PostPage({ params, searchParams }: { params: Promi
   const { post, items } = observed.data;
   const account = accounts.ok ? accounts.data.find((item) => item.accountId === post.accountId) : undefined;
   const metric: Metric = METRICS.find((name) => name === asked) ?? "likes";
-  const label = METRIC_LABEL[metric]!;
+  const label = metricLabel(post.platform, metric);
   const facts = analytics.ok ? analytics.data.metrics[metric] : null;
   const engagement = analytics.ok ? analytics.data.engagement : null;
   const published = post.publishedAt ? Date.parse(post.publishedAt) : null;
@@ -71,7 +73,7 @@ export default async function PostPage({ params, searchParams }: { params: Promi
     <p><a href={`${base}/posts`}>All posts</a></p>
     <PageHead title={postName({ ...post, postId })} actions={<a className="btn" href={`${base}/analyst?postId=${encodeURIComponent(postId)}`}>Ask AI Analyst</a>}>
       {account ? handleOf(account) : "Account"}, {post.publishedAt ? <>published <Time at={post.publishedAt} /></> : "publication time missing"}</PageHead>
-    <nav className="segments" aria-label="Metric">{METRICS.map((name) => <a key={name} href={`?metric=${name}`} aria-current={name === metric ? "true" : undefined}>{METRIC_LABEL[name]}</a>)}</nav>
+    <nav className="segments" aria-label="Metric">{METRICS.map((name) => <a key={name} href={`?metric=${name}`} aria-current={name === metric ? "true" : undefined}>{metricLabel(post.platform, name)}</a>)}</nav>
     {items.length === 0 ? <Empty title="Nothing observed yet">A chart starts with the first stored observation. Until then no value is assumed, not even 0.</Empty> : <>
       {!facts ? <Notice tone="warn" title="Calculated values are unavailable">The stored observations below are complete. Reload to try again.</Notice> : <div className="stats">
         <Stat label={label} value={facts.value === null ? null : formatCount(facts.value)} missing="No exact value" note={facts.value === null ? facts.latestObservation?.display ? `Latest is about ${facts.latestObservation.display}` : reasonText(facts.reason) : <>Observed <Time at={facts.observedAt} /></>} />
@@ -82,7 +84,7 @@ export default async function PostPage({ params, searchParams }: { params: Promi
       <Card title={`${label} over time`} aside={facts && <Badge tone={STATE[facts.dataState]?.tone ?? "neutral"}>{STATE[facts.dataState]?.label ?? facts.dataState}</Badge>}>
         <TimeChart points={points} name={label} zeroBase />
         {items.length === 1 && <p className="muted">One observation gives a count, not a rate. The second one will.</p>}
-        <details className="more"><summary>All observations as a table</summary><div className="table-wrap" tabIndex={0} role="region" aria-label="Stored observations"><table className="table"><thead><tr><th scope="col">Observed</th>{METRICS.map((name) => <th key={name} scope="col" className="right">{METRIC_LABEL[name]}</th>)}<th scope="col">Source</th></tr></thead>
+        <details className="more"><summary>All observations as a table</summary><div className="table-wrap" tabIndex={0} role="region" aria-label="Stored observations"><table className="table"><thead><tr><th scope="col">Observed</th>{METRICS.map((name) => <th key={name} scope="col" className="right">{metricLabel(post.platform, name)}</th>)}<th scope="col">Source</th></tr></thead>
           <tbody>{items.toReversed().map((item) => <tr key={item.snapshotId}><td><Time at={item.observedAt} /></td>{METRICS.map((name) => <td key={name} className="right"><Value reading={item.metrics[name]} />{replacedText(item.metrics[name], item.correction?.replaced[name], formatCount) && <span className="reason">was {replacedText(item.metrics[name], item.correction?.replaced[name], formatCount)}</span>}</td>)}<td>{SOURCE_LABEL[item.source.sourceKind]}{item.correction && <span className="reason">corrected <Time at={item.correction.correctedAt} /></span>}</td></tr>)}</tbody></table></div></details>
         {observed.data.omittedOlder > 0 && <p className="muted">Showing the newest {items.length} of {observed.data.total} observations.</p>}
       </Card>
@@ -90,11 +92,12 @@ export default async function PostPage({ params, searchParams }: { params: Promi
         <Card title={`${label} at the same age`}><Comparison cohort={facts.cohort} metric="count" base={base} /></Card>
         <Card title="Speed at the same age"><Comparison cohort={facts.velocityCohort} metric="speed" base={base} rate /></Card>
       </div>}
-      {latest && <p className="muted small">Core engagements are likes + replies + reposts from one observation. Scores and projected reach are not calculated.</p>}
+      {latest && post.platform !== "instagram" && <p className="muted small">Core engagements are likes + replies + reposts from one observation. Scores and projected reach are not calculated.</p>}
     </>}
+    {post.platform === "instagram" && <InstagramNotes />}
     {canManage(scope.data.role) ? <Card title="Add an observation"><p className="muted">Enter what the post showed at a real time. Leave a count blank if you did not see it; blank is stored as missing, not 0. A value such as 1.2K stays approximate. Entries are marked self-reported.</p>
       <ActionForm endpoint={`/api/v1${path}/observations`} label="Add observation" done="Observation stored." messages={{ VALIDATION_ERROR: "Not stored. Use whole numbers or a form such as 1.2K, give at least one count, and a time after publishing that is not in the future.", CONFLICT: "An observation with other values already uses this entry. Reload and try again." }}>
-        <div className="fields"><UtcInput name="observedAt" label="Observed at" required />{(["likes", "replies", "reposts", "impressions"] as const).map((name) => <label key={name} className="field">{METRIC_LABEL[name]}<input className="input" name={name} inputMode="text" autoComplete="off" maxLength={24} pattern="\s*(0|[1-9]\d{0,17}|\d{1,6}(\.\d{1,3})?[KMBkmb])\s*" title="A whole number, or a form such as 1.2K" /></label>)}</div>
+        <div className="fields"><UtcInput name="observedAt" label="Observed at" required />{(post.platform === "instagram" ? INSTAGRAM_ENTRY : ENTRY).map((name) => <label key={name} className="field">{metricLabel(post.platform, name)}<input className="input" name={name} inputMode="text" autoComplete="off" maxLength={24} pattern="\s*(0|[1-9]\d{0,17}|\d{1,6}(\.\d{1,3})?[KMBkmb])\s*" title="A whole number, or a form such as 1.2K" /></label>)}</div>
         <ObservationKey />
       </ActionForm><p className="muted small">For CSV imports this post&apos;s <code>post_id</code> is <code>{postId}</code></p></Card> : <p className="muted">Owners and admins can add observations.</p>}
   </div>;
