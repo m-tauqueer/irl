@@ -1,10 +1,10 @@
 # Implementation progress
 
-Updated: 2026-12-22. Decision 0017 run in progress: P00–P02 verified, P03–P08 completed one subphase at a time.
+Updated: 2026-12-23. The completion run covers P03–P08 (decision 0017) and P09–P10 (decision 0018). The local work of P03 through P10 exists. Tasks that need a real account, an app approval, a provider permission or the owner stay open or blocked, as the rows below say. P11 is not opened.
 
 Previously updated: 2026-10-09. Lead implementation is in progress. The project name is irl. Planning documents remain the source of task contracts.
 
-Current review: P00–P08 logic corrections are recorded in `docs/evidence/p00-p08-logic-review.md`. Implementation exists through P08, but several earlier task acceptance requirements remain open. No new phase is authorized; live X, live AI and public distribution stay blocked.
+The 2026-10-09 review of P00–P08 is in `docs/evidence/p00-p08-logic-review.md`. Its rule that no new phase is authorized was replaced by decisions 0017 and 0018. Live X reads and live AI calls are off by default, each behind its own operator opt-in (decisions 0023 and 0019). Nothing has been read from X. 48 live OpenAI calls were made on invented data (`docs/evidence/p07.md`). Public distribution stays blocked.
 
 ## Workspace check
 
@@ -31,7 +31,7 @@ The table below preserves historical implementation evidence. Where it previousl
 | P01.S02.T01 | DONE | pg-boss workers keep one result per operation across restart. Evidence: `docs/evidence/p01-s02-t01.md`. |
 | P01.S02.T02 | DONE | Compose migrates before readiness. Restart kept the fixture row. Evidence: `docs/evidence/p01-s02-t02.md`. |
 | P01.S02.T03 | DONE | Transaction rollback, exclusive claim, and bounded pagination passed. Evidence: `docs/evidence/p01-s02-t03.md`. |
-| P01.S03.T01 | DONE | Local verify suite passed, including the red fixture gate. GitHub Actions has not run. Evidence: `docs/evidence/p01-s03-t01.md`. |
+| P01.S03.T01 | DONE | Local verify suite passed, including the red fixture gate. GitHub Actions ran once, on 2026-12-21, and failed; the workflow was corrected on 2026-12-23 and has not run since. Evidence: `docs/evidence/p01-s03-t01.md`. |
 | P01.S03.T02 | DONE | Operation logs drop database URLs and bearer tokens. Evidence: `docs/evidence/p01-s03-t02.md`. |
 | P01.S03.T03 | DONE | 20,000-row page measured at 17 ms. Not a million-row or p95 claim. Evidence: `docs/evidence/p01-s03-t03.md`. |
 | P02.S01.T01–T04 | DONE | Fixture token checks and the clicked personal/login/logout journey passed. Live Google sign-in was not run. Evidence: `docs/evidence/p02-logic-review.md`. |
@@ -66,7 +66,7 @@ The table below preserves historical implementation evidence. Where it previousl
 | P06.S02 follow-up | DONE | 2026-12-23: the overview leads with growth; sorting, search and CSV for posts; the previous period; one order of readings (analytics-v3, cohort-v2, decision 0026). Fixtures only. Evidence: `docs/evidence/reading-it-back.md`. |
 | P06 | ACCEPTED (decision 0017, local fixtures) | 2026-12-22. Owner checks: the look, the copy, a phone and a screen reader (`pnpm build && pnpm fixture:app`). Live X states wait on P00.S02.T02. |
 | P07.S01.T01–T03 | DONE | 2026-12-22: source policy, immutable evidence bundles for posts and account periods, both adapters rechecked against current documentation. Fixtures only. Evidence: `docs/evidence/p07.md`. |
-| P07.S02.T01–T03 | DONE | 2026-12-22: versioned prompt and strict output, one admission for requests, tokens, calls in flight and money, durable jobs, safe reuse. Live calls need a separate opt-in (decision 0019); none was made. Evidence: `docs/evidence/p07.md`. |
+| P07.S02.T01–T03 | DONE | 2026-12-22: versioned prompt and strict output, one admission for requests, tokens, calls in flight and money, durable jobs, safe reuse. Live calls need a separate opt-in (decision 0019); none was made in this subphase. Evidence: `docs/evidence/p07.md`. |
 | P07.S03.T01 | DONE | 2026-12-22: AI Analyst and report pages; journeys agent-run on fixtures. Owner check: the look and the copy. Evidence: `docs/evidence/p07.md`. |
 | P07.S03.T02 | READY_FOR_OWNER_QA | 2026-12-22: 48 live OpenAI generations on invented data; prompt and checker faults fixed; the committed code published 8 of 11. Waits on the owner's marks. Evidence: `docs/evidence/p07.md`, `docs/evidence/p07-live-reports.md`. |
 | P07.S03.T03 | BLOCKED | 2026-12-22: no-key start, provider switch, limits, runbook and live operation on invented data are done. Waits on one report from the owner's own hand-entered numbers. Evidence: `docs/evidence/p07.md`. |
@@ -93,4 +93,4 @@ Historical runtime selection, checked against npm on 2026-10-07. Packages are no
 
 ## Next
 
-P09 local work (decision 0018). Open from P08: the real X milestone, a license choice, a real Google sign-in and TLS check. Public distribution is a no-go.
+The local work of P09 and P10 is written (decision 0018); their gates are in the rows above. Open from P08: the real X milestone, a license choice, a real Google sign-in and TLS check. Public distribution is a no-go.

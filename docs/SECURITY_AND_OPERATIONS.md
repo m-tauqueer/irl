@@ -316,7 +316,7 @@ UPDATE provider_allowances SET disabled_at = now() WHERE provider = 'x' AND disa
 
 ### Operator AI runbook
 
-Implemented 2026-12-22. The SQL below runs in `packages/queue/test/ai-runbook.test.ts`. No live call has been made with it.
+Implemented 2026-12-22. The SQL below runs in `packages/queue/test/ai-runbook.test.ts`. The 48 live OpenAI calls of 2026-12-22 used invented data in a separate checkout on a throwaway database ([evidence](evidence/p07.md)); no run of these steps on a real installation is recorded.
 
 **What is off by default.** No call is made without `AI_ENABLED=true`, a provider, model and key, `AI_LIVE_DISPATCH=true`, a current price list for that model, and an installation limit above 0 for requests, tokens, calls at once and money. The AI Analyst page says which part is missing.
 
