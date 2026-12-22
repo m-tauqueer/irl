@@ -51,6 +51,17 @@ All objects reject unexpected keys; string lengths and array counts are bounded.
 
 Validation is all or nothing. The deterministic claim rules refuse causes stated as fact, ranking claims, feelings, audience claims, forecasts, judgments without an available comparison, and a named metric or direction that no cited fact supports. Limitations cite nothing and are held to the whole bundle. These word rules are a floor. They do not prove that prose is right, and a human rubric is still required before AI beta.
 
+### Implemented claim rules (`report-claims-v3`, 2026-12-23)
+
+- One refused statement refuses the whole report. Nothing is dropped, repaired or published in part.
+- **Zero** may be written only when the cited facts prove it for every measure named. If none is named, every count in the evidence must be zero. "Not zero" needs a recorded count above zero.
+- **A reason for a missing value** is accepted only when it matches the recorded status of that value: its own missing part, impressions of zero, too few earlier posts, no comparable start and end, or no observation. Any other reason is a cause and is refused, also in limitations.
+- Both rules use closed word lists. An unknown word means "not proven", so nothing can be added to a true sentence.
+- A suggestion may say that recording more makes a comparison possible. It may not say that a change brings more likes, views or growth.
+- "Flat", "matched the median", "recorded" and "not recorded" need a fact that says so. A joined clause with its own measure is checked alone.
+- On Instagram and LinkedIn the stored `replies` count is called comments, in the evidence a model reads, in its text and on the report page. "Replies" is refused there, and "comments" is refused on X.
+- These rules read English patterns. They are a floor, not proof of truth. Known misses are listed in `packages/domain/test/report-evaluation.ts`.
+
 ## Adapter contract and configuration
 
 Both adapters accept the same sanitized evidence bundle, immutable prompt/schema versions, configured model, token bounds, operation ID and deadline. Both normalize generated output, completion/refusal status, input/output usage, provider request ID, latency and retryable/nonretryable/uncertain errors. SDK and API versions are pinned during implementation and rechecked before upgrades.

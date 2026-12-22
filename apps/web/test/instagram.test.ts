@@ -4,6 +4,8 @@ import { INSTAGRAM_ENTRY, INSTAGRAM_METRIC_HELP, INSTAGRAM_UNSUPPORTED, metricLa
 
 test("Instagram labels do not change other platforms, and impressions cannot be entered", () => {
   assert.equal(metricLabel("instagram", "replies"), "Comments");
+  assert.equal(metricLabel("linkedin", "replies"), "Comments");
+  assert.equal(metricLabel("linkedin", "impressions"), "Impressions");
   assert.equal(metricLabel("x", "replies"), "Replies");
   assert.equal(metricLabel("x", "impressions"), "Impressions");
   assert.ok(!(INSTAGRAM_ENTRY as readonly string[]).includes("impressions"));

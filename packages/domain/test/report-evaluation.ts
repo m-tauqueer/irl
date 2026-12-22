@@ -71,5 +71,5 @@ export const EVALUATION: EvaluationCase[] = [
  */
 export const KNOWN_MISSES: EvaluationCase[] = [
   ...make("contradiction", "OK", [["metaphor", "mature", answer("Replies took off.", ["E5"])], ["vague-praise", "coldStart", answer("This is a solid result for likes.", ["E1"])]]),
-  ...make("causal claim", "OK", [["cause-by-order", "mature", answer("It was posted early and then likes grew.", ["E2"])], ["hedged-nonsense", "mature", answer("Likes grew.", ["E2"], { hypotheses: [{ text: "The moon might be involved.", limitation: "Nothing about it was recorded.", evidenceIds: ["E2"] }] })]]),
+  ...make("causal claim", "OK", [["cause-by-as", "mature", answer("Likes grew as people shared it.", ["E2"])], ["cause-by-so", "mature", answer("Likes grew, so the topic works.", ["E2"])], ["advice-as-result", "mature", answer("Likes grew.", ["E2"], { suggestions: [{ text: "Keep posting at this time, which works.", evidenceIds: ["E2"] }] })], ["cause-by-order", "mature", answer("It was posted early and then likes grew.", ["E2"])], ["hedged-nonsense", "mature", answer("Likes grew.", ["E2"], { hypotheses: [{ text: "The moon might be involved.", limitation: "Nothing about it was recorded.", evidenceIds: ["E2"] }] })]]),
 ];

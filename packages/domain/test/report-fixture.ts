@@ -16,7 +16,7 @@ export const FACTS: FactDraft[] = [
 
 export function input(extra: Partial<Parameters<typeof buildEvidenceBundle>[0]> = {}): Parameters<typeof buildEvidenceBundle>[0] {
   return {
-    scopeId: "scope-a", accountId: "account-a", accountGeneration: 1, subject: { type: "post", postId: "post-a" } as ReportSubject,
+    scopeId: "scope-a", accountId: "account-a", accountGeneration: 1, platform: "x", subject: { type: "post", postId: "post-a" } as ReportSubject,
     analysis: { schemaVersion: "analytics-facts-v1", algorithmVersion: "analytics-v2", cohortVersion: "cohort-v1", resultHash: "hash" },
     asOf: AT, knowledgeCutoffAt: AT, limitations: ["NO_CAUSE", "SELF_REPORTED"], facts: FACTS, lineage: [manual(1), manual(2), manual(3)], ...extra,
   };

@@ -3,7 +3,7 @@ import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
 import {
-  ANALYTICS_ALGORITHM, ANALYTICS_SCHEMA, REPORT_POLICY_VERSION, REPORT_PROMPT_VERSION, REPORT_SCHEMA_VERSION, canDispatch, prepareReportRequest, readReport, reportCacheKey,
+  ANALYTICS_ALGORITHM, ANALYTICS_SCHEMA, REPORT_POLICY_VERSION, REPORT_PROMPT_VERSION, REPORT_SCHEMA_VERSION, canDispatch, prepareReportRequest, readReport, reportCacheKey, sameEvidence,
   type ActiveReportRuntime, type BundleRefusal, type DecodedResult, type EvidenceBundle, type PreparedReportRequest, type ReportDocument, type ReportFailure, type ReportRuntime, type ReportSubject,
 } from "@ca/domain";
 import { authorize } from "./access.js";
@@ -247,6 +247,8 @@ export type ReportView =
   | { kind: "WITHDRAWN"; reportId: string; subject: SubjectView; generatedAt: string }
   | {
     kind: "REPORT"; reportId: string; subject: SubjectView; report: ReportDocument;
+    /** Decides what the reply count is called. */
+    platform: string | null;
     facts: EvidenceBundle["facts"]; limitations: string[]; sources: EvidenceBundle["sources"]; analysis: EvidenceBundle["analysis"]; policyVersion: string; template: string;
     /** When the text was written. The three times below it are about the data. */
     generatedAt: string; asOf: string; latestObservedAt: string | null; knowledgeCutoffAt: string;
@@ -258,8 +260,8 @@ export async function readScopeReport(pool: pg.Pool, input: { actorUserId: strin
   const now = input.now ?? new Date();
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "read");
-    const found = await client.query<SubjectRow & { subject_id: string; evidence: EvidenceBundle | null; evidence_hash: string | null; validated_output: unknown; created_at: Date; provider: string; model: string; template_version: string; usage: Partial<ReportUsage> }>(
-      `SELECT subject_id, evidence, evidence_hash, validated_output, created_at, provider, model, template_version, usage, ${SUBJECT_COLUMNS("analysis_reports")} FROM analysis_reports WHERE id = $1 AND scope_id = $2 AND state = 'READY'`, [input.reportId, input.scopeId]);
+    const found = await client.query<SubjectRow & { account_platform: string | null; subject_id: string; evidence: EvidenceBundle | null; evidence_hash: string | null; validated_output: unknown; created_at: Date; provider: string; model: string; template_version: string; usage: Partial<ReportUsage> }>(
+      `SELECT subject_id, evidence, evidence_hash, validated_output, created_at, provider, model, template_version, usage, (SELECT platform::text FROM scope_accounts WHERE scope_accounts.scope_id = analysis_reports.scope_id AND scope_accounts.id::text = analysis_reports.evidence ->> 'accountId') AS account_platform, ${SUBJECT_COLUMNS("analysis_reports")} FROM analysis_reports WHERE id = $1 AND scope_id = $2 AND state = 'READY'`, [input.reportId, input.scopeId]);
     const row = found.rows[0];
     if (!row) throw new ContractError("NOT_FOUND");
     // Calculations saved before AI reports are always about one post.
@@ -271,9 +273,9 @@ export async function readScopeReport(pool: pg.Pool, input: { actorUserId: strin
     const { result } = await loadReportEvidence(client, { scopeId: input.scopeId, subject: bundle.subject, now });
     const runs = await client.query<{ failed_at: Date | null }>("SELECT CASE WHEN state = 'FAILED' THEN COALESCE(finished_at, started_at, created_at) END AS failed_at FROM collection_runs WHERE account_id = $1 AND scope_id = $2 AND purpose IS NOT NULL ORDER BY created_at DESC, id LIMIT 1", [bundle.accountId, input.scopeId]);
     return {
-      kind: "REPORT", reportId: input.reportId, subject, report: row.validated_output as ReportDocument, facts: bundle.facts, limitations: bundle.limitations, sources: bundle.sources, analysis: bundle.analysis, policyVersion: bundle.policyVersion, template: row.template_version,
+      kind: "REPORT", reportId: input.reportId, subject, platform: bundle.platform ?? row.account_platform, report: row.validated_output as ReportDocument, facts: bundle.facts, limitations: bundle.limitations, sources: bundle.sources, analysis: bundle.analysis, policyVersion: bundle.policyVersion, template: row.template_version,
       generatedAt, asOf: bundle.asOf, latestObservedAt: bundle.latestObservedAt, knowledgeCutoffAt: bundle.knowledgeCutoffAt,
-      freshness: !result.ok ? "SOURCES_CHANGED" : result.fingerprint === row.evidence_hash ? "CURRENT" : "NEWER_DATA",
+      freshness: !result.ok ? "SOURCES_CHANGED" : sameEvidence(result.bundle, bundle, row.evidence_hash ?? "") ? "CURRENT" : "NEWER_DATA",
       lastCollectionFailedAt: runs.rows[0]?.failed_at?.toISOString() ?? null, provider: row.provider, model: row.model, usage: row.usage,
     };
   });

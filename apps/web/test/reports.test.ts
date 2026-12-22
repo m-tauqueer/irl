@@ -25,6 +25,18 @@ test("every kind of fact reads as a number with its basis, or as unavailable wit
   for (const [input, label, value, note] of cases) assert.deepEqual(factText(input), { label, value, note });
 });
 
+test("the reply count and its reasons carry the platform's word", () => {
+  const replies = fact("SPEED", "replies", { perHour: 1, intervalHours: 4 }), gap = fact("ENGAGEMENT_RATE", "core_engagements_per_impression", {}, { status: "COMPONENT_REPLIES_NOT_RETURNED" });
+  for (const platform of ["instagram", "linkedin"]) {
+    assert.equal(factText(replies, platform).label, "Comments per hour");
+    assert.equal(factText(fact("MISSING", "period_change.replies", {}, { status: "NO_OBSERVATION" }), platform).label, "Comments, change during the period");
+    assert.equal(factText(gap, platform).note, "comments: not provided by the source");
+  }
+  assert.equal(factText(replies, "x").label, "Replies per hour");
+  assert.equal(factText(gap, "x").note, "replies: not provided by the source");
+  assert.equal(factText(replies).label, "Replies per hour");
+});
+
 test("every code the server can send has its own words", () => {
   const source = (path: string) => readFileSync(new URL(`../../../packages/${path}`, import.meta.url), "utf8");
   const quoted = (text: string) => [...text.matchAll(/"([A-Z][A-Z_]+)"/g)].map((match) => match[1]!);

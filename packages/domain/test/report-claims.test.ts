@@ -85,7 +85,7 @@ test("true sentences from live reports pass, and close false ones do not", () =>
     ["OK", "summary", "A comparison for replies is unavailable because there are not enough earlier posts.", ["E5"]],
     ["CONTRADICTS_FACTS", "summary", "It is unclear whether this counts, the post performed strongly.", ["E1"]],
     ["OK", "summary", "A comparison for replies is unavailable because the baseline was insufficient.", ["E5"]],
-    ["OK", "summary", "A comparison for replies is unavailable because impressions were not returned.", ["E5"]],
+    ["UNSUPPORTED_CLAIM", "summary", "A comparison for replies is unavailable because impressions were not returned.", ["E5"]],
     ["UNSUPPORTED_CLAIM", "summary", "A comparison for replies is unavailable because no other post was this strong.", ["E5"]],
     ["CONTRADICTS_FACTS", "summary", "The measured pace for likes was still increasing over the latest interval.", ["E2"]],
     ["CONTRADICTS_FACTS", "summary", "No change in impressions was observed.", ["E6"]],

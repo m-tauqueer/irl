@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { callsRepliesComments } from "./report-claims.js";
 
 /**
  * AI input policy. One entry per acquisition source; anything that is not listed exactly is denied. A source that is
@@ -47,11 +48,13 @@ export interface FactDraft {
 export interface EvidenceFact extends FactDraft { evidenceId: string }
 
 export interface EvidenceBundle {
-  bundleVersion: typeof REPORT_BUNDLE_VERSION;
+  bundleVersion: string;
   policyVersion: string;
   scopeId: string;
   accountId: string;
   accountGeneration: number;
+  /** Decides what the reply count is called. Absent in bundles stored before `report-evidence-v2`; never sent to a model. */
+  platform?: string;
   subject: ReportSubject;
   /** The deterministic analysis every fact was taken from. */
   analysis: { schemaVersion: string; algorithmVersion: string; cohortVersion: string; resultHash: string };
@@ -65,7 +68,7 @@ export interface EvidenceBundle {
   limitations: string[];
 }
 
-export const REPORT_BUNDLE_VERSION = "report-evidence-v1";
+export const REPORT_BUNDLE_VERSION = "report-evidence-v2";
 export const EVIDENCE_LIMITS = Object.freeze({ facts: 40, snapshotIds: 6000, citations: 20_000, inputBytes: 16_384 });
 const TOKEN = /^[A-Za-z0-9_.:+-]{1,80}$/;
 
@@ -73,7 +76,7 @@ export type BundleRefusal = "CROSS_SCOPE" | "UNKNOWN_LINEAGE" | "POLICY_BLOCKED"
 export type BundleResult = { ok: true; bundle: EvidenceBundle; fingerprint: string } | { ok: false; reason: BundleRefusal };
 
 /** Builds the immutable input of one report, or says why there is none. Refuses the whole bundle; it never drops a fact to pass. */
-export function buildEvidenceBundle(input: Omit<EvidenceBundle, "bundleVersion" | "policyVersion" | "sources" | "facts" | "latestObservedAt"> & { facts: FactDraft[]; lineage: LineageRecord[] }): BundleResult {
+export function buildEvidenceBundle(input: Omit<EvidenceBundle, "bundleVersion" | "policyVersion" | "sources" | "facts" | "latestObservedAt" | "platform"> & { platform: string; facts: FactDraft[]; lineage: LineageRecord[] }): BundleResult {
   const { facts: drafts, lineage, ...rest } = input;
   if (lineage.some((record) => record.scopeId !== input.scopeId)) return { ok: false, reason: "CROSS_SCOPE" };
   const known = new Set(lineage.map((record) => record.id));
@@ -103,12 +106,14 @@ export function buildEvidenceBundle(input: Omit<EvidenceBundle, "bundleVersion" 
 
 /** What a model may see: evidence ids, engine codes and numbers. No scope, account, post, snapshot or person is named. */
 export function modelInput(bundle: EvidenceBundle): Record<string, unknown> {
+  // The model sees the platform's own word, not the shared storage name.
+  const word = (code: string) => callsRepliesComments(bundle.platform) ? code.replace("replies", "comments").replace("REPLIES", "COMMENTS") : code;
   return {
     subject: bundle.subject.type === "post" ? "one post" : "one account over a period",
     period: bundle.subject.type === "post" ? null : { from: bundle.subject.from, to: bundle.subject.to },
     dataObservedUntil: bundle.latestObservedAt,
     dataOrigin: "self-reported",
-    facts: bundle.facts.map(({ evidenceId, kind, metric, status, values, direction, observedAt }) => ({ evidenceId, kind, metric, status, direction, observedAt, values })),
+    facts: bundle.facts.map(({ evidenceId, kind, metric, status, values, direction, observedAt }) => ({ evidenceId, kind, metric: word(metric), status: word(status), direction, observedAt, values })),
     knownLimitations: bundle.limitations,
   };
 }
@@ -121,6 +126,10 @@ export function canonicalJson(value: unknown): string {
 }
 export const contentHash = (value: unknown): string => createHash("sha256").update(canonicalJson(value)).digest("hex");
 export const evidenceFingerprint = (bundle: EvidenceBundle): string => contentHash(bundle);
+/** Whether rebuilt evidence equals stored evidence. A bundle stored before platforms were recorded is compared in its own shape. */
+export function sameEvidence(rebuilt: EvidenceBundle, stored: EvidenceBundle, storedHash: string): boolean {
+  return evidenceFingerprint(stored.platform === undefined ? { ...rebuilt, platform: undefined, bundleVersion: stored.bundleVersion } : rebuilt) === storedHash;
+}
 
 function freeze<T>(value: T): T {
   if (value && typeof value === "object") { Object.values(value).forEach(freeze); Object.freeze(value); }

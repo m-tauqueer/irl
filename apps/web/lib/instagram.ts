@@ -3,10 +3,10 @@ import { METRIC_LABEL } from "./format.ts";
 /** Counts this app can store for an Instagram post. Entry, import and analytics do not carry views, reach and the rest yet. */
 export const INSTAGRAM_ENTRY = ["likes", "replies", "reposts"] as const;
 export const ENTRY = ["likes", "replies", "reposts", "impressions"] as const;
-const LABEL: Record<string, string> = { replies: "Comments", impressions: "Impressions (not used)" };
+const LABEL: Record<string, Record<string, string>> = { instagram: { replies: "Comments", impressions: "Impressions (not used)" }, linkedin: { replies: "Comments" } };
 
 export function metricLabel(platform: string | undefined, metric: string): string {
-  return (platform === "instagram" ? LABEL[metric] : undefined) ?? METRIC_LABEL[metric] ?? metric;
+  return LABEL[platform ?? ""]?.[metric] ?? METRIC_LABEL[metric] ?? metric;
 }
 
 /** Instagram's own numbers, and how each one may be read. */

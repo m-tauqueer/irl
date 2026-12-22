@@ -46,7 +46,7 @@ export default async function PostsPage({ params, searchParams }: { params: Prom
             </tr>;
           })}</tbody></table>
         {posts.data.items.some((post) => post.platform === "instagram") && <p className="muted small">For Instagram, Replies means comments. Instagram views are not impressions.</p>}
-        {posts.data.items.some((post) => post.platform === "linkedin") && <LinkedInMetricHelp />}
+        {posts.data.items.some((post) => post.platform === "linkedin") && <><p className="muted small">For LinkedIn, Replies means comments.</p><LinkedInMetricHelp /></>}
         <div className="row">{cursor && <a className="btn" href={`?${pageQuery(selection)}`}>Back to newest</a>}{posts.data.nextCursor && <a className="btn" href={`?${pageQuery(selection, { cursor: posts.data.nextCursor }, true)}`}>Older posts</a>}</div>
       </Card>}
     {posts.ok && !cursor && posts.data.undated.total > 0 && <Card title="Posts without a publication time"><p className="muted">These belong to no range and are left out of comparisons and totals by age.</p>

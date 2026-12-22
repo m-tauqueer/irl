@@ -1,4 +1,5 @@
-import { METRIC_LABEL, formatCount, formatHours, formatRate, formatSigned, formatUtcDay, reasonText } from "./format.ts";
+import { formatCount, formatHours, formatRate, formatSigned, formatUtcDay, reasonText } from "./format.ts";
+import { metricLabel } from "./instagram.ts";
 
 export type Subject = ({ type: "post"; postId: string } | { type: "account_period"; accountId: string; from: string; to: string }) & { label: string; accountLabel: string | null; removed: boolean };
 export type Availability = { status: "ON" } | { status: "BUSY" } | { status: "OFF"; reason: string };
@@ -11,7 +12,7 @@ export type ReportView =
   | { kind: "FACTS"; reportId: string }
   | { kind: "WITHDRAWN"; reportId: string; subject: Subject; generatedAt: string }
   | {
-    kind: "REPORT"; reportId: string; subject: Subject; facts: Fact[]; limitations: string[]; sources: Array<{ sourceKind: string }>; analysis: { algorithmVersion: string; cohortVersion: string }; policyVersion: string; template: string;
+    kind: "REPORT"; reportId: string; subject: Subject; platform?: string | null; facts: Fact[]; limitations: string[]; sources: Array<{ sourceKind: string }>; analysis: { algorithmVersion: string; cohortVersion: string }; policyVersion: string; template: string;
     report: { summary: Claim; observations: Claim[]; hypotheses: Array<Claim & { limitation: string }>; suggestions: Claim[]; limitations: string[] };
     generatedAt: string; asOf: string; latestObservedAt: string | null; knowledgeCutoffAt: string; freshness: "CURRENT" | "NEWER_DATA" | "SOURCES_CHANGED"; lastCollectionFailedAt: string | null;
     provider: string; model: string; usage: { inputTokens?: number | null; outputTokens?: number | null; costMicros?: string };
@@ -84,12 +85,14 @@ const percent = (value: string | number): string => `${Number(value) > 0 ? "+" :
 const plural = (value: string | number | null | undefined, word: string): string => `${show(value)} ${word}${Number(value) === 1 ? "" : "s"}`;
 
 /** One measured fact in words. Every number a report shows comes from here, never from the model's text. */
-export function factText(fact: Fact): { label: string; value: string; note: string | null } {
+export function factText(fact: Fact, platform?: string | null): { label: string; value: string; note: string | null } {
   const { values: v } = fact;
   const base = fact.metric.split(".").at(-1)!;
-  const metric = base === "core_engagements_per_impression" ? "Engagement rate" : METRIC_LABEL[base] ?? base;
+  const metric = base === "core_engagements_per_impression" ? "Engagement rate" : metricLabel(platform ?? undefined, base);
+  // Reason codes use the shared storage name of the count.
+  const reason = (code: string) => { const text = reasonText(code); return metricLabel(platform ?? undefined, "replies") === "Comments" ? text.replace(/^replies\b/, "comments") : text; };
   const left = Number(v.postsLeftOut) > 0 ? `; ${plural(v.postsLeftOut, "post")} left out` : "";
-  const unavailable = (label: string) => ({ label, value: "Not available", note: reasonText(fact.status) });
+  const unavailable = (label: string) => ({ label, value: "Not available", note: reason(fact.status) });
   switch (fact.kind) {
     case "COUNT": return { label: metric, value: show(v.count), note: null };
     case "SPEED": return { label: `${metric} per hour`, value: rate(v.perHour), note: `over ${formatHours(Number(v.intervalHours))}${fact.status === "COUNTER_DECREASE" ? "; the count went down" : ""}` };

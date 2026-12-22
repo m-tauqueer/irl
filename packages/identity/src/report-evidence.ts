@@ -124,7 +124,7 @@ export async function loadReportEvidence(client: pg.PoolClient, input: { scopeId
     accountId = post.rows[0].account_id;
   }
   // Account before post, the order collection uses.
-  const account = await client.query<{ generation: number; connection_status: string }>("SELECT generation, connection_status FROM scope_accounts WHERE id = $1 AND scope_id = $2 FOR SHARE", [accountId, scopeId]);
+  const account = await client.query<{ generation: number; connection_status: string; platform: string }>("SELECT generation, connection_status, platform FROM scope_accounts WHERE id = $1 AND scope_id = $2 FOR SHARE", [accountId, scopeId]);
   const owner = account.rows[0];
   if (!owner || owner.connection_status === "DELETING") throw new ContractError("NOT_FOUND");
   if (subject.type === "post") {
@@ -187,7 +187,7 @@ export async function loadReportEvidence(client: pg.PoolClient, input: { scopeId
     [cited],
   );
   const result = buildEvidenceBundle({
-    scopeId, accountId, accountGeneration: owner.generation, subject,
+    scopeId, accountId, accountGeneration: owner.generation, platform: owner.platform, subject,
     analysis: { schemaVersion: analysis.schemaVersion, algorithmVersion: analysis.algorithmVersion, cohortVersion: COHORT_VERSION, resultHash: contentHash(analysis) },
     asOf: boundary.asOf.toISOString(), knowledgeCutoffAt: boundary.knowledgeCutoffAt.toISOString(),
     facts: drafted.facts, limitations: drafted.limitations, lineage: [...origins.rows.map(toRecord), ...lineage.rows.map(toRecord)],

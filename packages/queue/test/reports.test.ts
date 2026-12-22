@@ -4,7 +4,7 @@ import test, { after, before } from "node:test";
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
-import { REPORT_OUTPUT_TOKENS, fixtureReportRuntime, productionReportRuntime, type AiProvider, type PreparedReportRequest, type ProviderRaw, type ReportRuntime, type ReportSubject } from "@ca/domain";
+import { REPORT_OUTPUT_TOKENS, evidenceFingerprint, fixtureReportRuntime, productionReportRuntime, type AiProvider, type PreparedReportRequest, type ProviderRaw, type EvidenceBundle, type ReportRuntime, type ReportSubject } from "@ca/domain";
 import { beginReportAttempt, disconnectVerifiedAccount, finishReportAttempt, listScopeReports, readScopeReport, removeMember, saveAnalysisReport } from "@ca/identity";
 import { TransientJobError, reportFailures, reportHandlers, requestReport, settleLostReports, startCommandWorker, startQueueSender, startReportSweeper, type JobCommand, type QueueSender } from "../src/index.js";
 import { countRows, freshDatabase, insertUser, insertWorkspace, waitFor } from "./helpers.js";
@@ -464,6 +464,28 @@ test("cached text follows the evidence: new data, corrections, generation, polic
   const after = await listScopeReports(pool, { actorUserId: w.owner, scopeId: w.scopeId, runtime, now: NOW });
   assert.ok(after.reports.every((report) => report.subject?.removed && report.subject.label === "removed post"));
   assert.equal(JSON.stringify([gone, after]).includes("post-0"), false, "a removed post's name is not shown");
+});
+
+test("a report stored before the platform was recorded still opens, and is not called outdated for its older shape", async () => {
+  await open();
+  const w = await world();
+  await pool.query("UPDATE scope_accounts SET platform = 'instagram' WHERE id = $1", [w.accountId]);
+  const { runtime } = runtimeOf();
+  const { requestId } = await ask(w, runtime);
+  await deliver(requestId!, runtime);
+  const row = (await pool.query<{ id: string; evidence: EvidenceBundle }>("SELECT id, evidence FROM analysis_reports WHERE scope_id = $1", [w.scopeId])).rows[0]!;
+  assert.equal(row.evidence.platform, "instagram");
+  const { platform: _, ...rest } = row.evidence;
+  const older = { ...rest, bundleVersion: "report-evidence-v1" }, id = randomUUID();
+  await pool.query(
+    `INSERT INTO analysis_reports SELECT (jsonb_populate_record(stored, jsonb_build_object('id', $2::text, 'input_hash', 'older', 'template_version', 'report-prompt-v3/report-output-v3', 'evidence', $3::jsonb, 'evidence_hash', $4::text))).* FROM analysis_reports stored WHERE id = $1`,
+    [row.id, id, JSON.stringify(older), evidenceFingerprint(older)]);
+  const read = async (reportId: string) => { const view = await readScopeReport(pool, { actorUserId: w.member, scopeId: w.scopeId, reportId, now: NOW }); assert.ok(view.kind === "REPORT"); return view; };
+  const view = await read(id);
+  assert.deepEqual([view.freshness, view.platform, view.template, view.report.summary.text], ["CURRENT", "instagram", "report-prompt-v3/report-output-v3", DOCUMENT.summary.text]);
+  assert.equal((await read(row.id)).freshness, "CURRENT");
+  await observe(w, w.posts[0]!, 5, "41");
+  assert.equal((await read(id)).freshness, "NEWER_DATA");
 });
 
 test("stored evidence and text cannot be edited, and no key or identity is stored or sent", async () => {
