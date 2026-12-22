@@ -118,3 +118,4 @@ export function requiresExplicitScope(scopeId: string | undefined): string {
   return parseScopeId(scopeId);
 }
 export * from "./instagram.js";
+export * from "./exports/index.js";
