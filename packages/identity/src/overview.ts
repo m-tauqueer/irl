@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { ContractError, decodeCursor, encodeCursor, parsePageRequest, SchemaError } from "@ca/contracts";
+import { ContractError, POST_COUNTERS, decodeCursor, encodeCursor, isOptionalMetric, parsePageRequest, SchemaError, summableMetrics } from "@ca/contracts";
 import { ANALYTICS_ALGORITHM, ANALYTICS_FORMULAS, ANALYTICS_SCHEMA, DEFAULT_POLLING_POLICY, postCadenceMs, roundFact } from "@ca/domain";
 import { withTransaction } from "@ca/database";
 import { authorize } from "./access.js";
@@ -51,7 +51,7 @@ function encodeKeyset(kind: "posts" | "followers", at: string, id: string): stri
 /** The effective (not superseded at this boundary) snapshot of a post, latest first. */
 const EFFECTIVE = (alias: string, observedBound: string, cutoff: string) => `
   ${alias}.observed_at <= ${observedBound} AND ${alias}.collected_at <= ${cutoff}
-  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = ${alias}.id AND correction.observed_at <= ${observedBound} AND correction.collected_at <= ${cutoff})`;
+  AND NOT ${alias}.withdrawn AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = ${alias}.id AND correction.observed_at <= ${observedBound} AND correction.collected_at <= ${cutoff})`;
 
 function prefixed(alias: string): string {
   return SNAPSHOT_COLUMNS.split(",").map((column) => column.trim()).filter(Boolean).map((column) => {
@@ -68,10 +68,7 @@ function rowFrom(record: Record<string, unknown>, alias: string): SnapshotRow | 
     post_id: pick("post_id") as string,
     observed_at: pick("observed_at") as Date,
     collected_at: pick("collected_at") as Date,
-    impressions: pick("impressions") as string | null,
-    likes: pick("likes") as string | null,
-    replies: pick("replies") as string | null,
-    reposts: pick("reposts") as string | null,
+    ...(Object.fromEntries(POST_COUNTERS.map((name) => [name, pick(name)])) as Record<(typeof POST_COUNTERS)[number], string | null>),
     quality: pick("quality") as string,
     metric_metadata: pick("metric_metadata") as SnapshotRow["metric_metadata"],
     source_kind: pick("source_kind") as string,
@@ -79,6 +76,7 @@ function rowFrom(record: Record<string, unknown>, alias: string): SnapshotRow | 
     metric_schema_version: pick("metric_schema_version") as string,
     supersedes_snapshot_id: pick("supersedes_snapshot_id") as string | null,
     trust: pick("trust") as SnapshotRow["trust"],
+    withdrawn: pick("withdrawn") as boolean,
   };
 }
 
@@ -210,7 +208,7 @@ export async function overviewWithin(client: pg.PoolClient, input: Omit<Overview
   const platforms = [...new Set(accounts.map((item) => item.platform))].sort();
   const lifetime = platforms.map((platform) => {
     const rows = lifetimeRows.rows.filter((row) => row.platform === platform);
-    const metrics = POST_METRICS.map((metric): LifetimeMetric => {
+    const metrics = summableMetrics(platform).map((metric): LifetimeMetric => {
       const result: LifetimeMetric = { metric, status: "UNAVAILABLE", reason: rows.length === 0 ? "NO_POSTS_IN_SELECTION" : "NO_POST_HAS_AN_EXACT_VALUE", total: null, postsWithValue: 0, postsMissing: 0, missingReasons: {}, bySegment: {}, observedRange: { min: null, max: null } };
       let total = 0n;
       for (const record of rows) {
@@ -233,7 +231,7 @@ export async function overviewWithin(client: pg.PoolClient, input: Omit<Overview
         result.total = total.toString();
       }
       return result;
-    });
+    }).filter((item) => item.total !== null || !isOptionalMetric(item.metric));
     // Weighted engagement rate: ratio of sums over posts whose latest observation has every component exact.
     let numerator = 0n;
     let denominator = 0n;
@@ -274,7 +272,7 @@ export async function overviewWithin(client: pg.PoolClient, input: Omit<Overview
 
   const windowChange = platforms.map((platform) => {
     const rows = windowRows.rows.filter((row) => row.platform === platform);
-    const metrics = POST_METRICS.map((metric): WindowMetric => {
+    const metrics = summableMetrics(platform).map((metric): WindowMetric => {
       const result: WindowMetric = { metric, status: "UNAVAILABLE", reason: rows.length === 0 ? "NO_POSTS_OBSERVED_IN_WINDOW" : "NO_POST_HAS_A_COMPARABLE_START_AND_END", netChange: null, postsWithChange: 0, postsDecreased: 0, excluded: {}, startObservedRange: { min: null, max: null }, endObservedRange: { min: null, max: null } };
       let total = 0n;
       for (const record of rows) {
@@ -301,7 +299,7 @@ export async function overviewWithin(client: pg.PoolClient, input: Omit<Overview
         result.netChange = total.toString();
       }
       return result;
-    });
+    }).filter((item) => item.netChange !== null || !isOptionalMetric(item.metric));
     return { platform, posts: rows.length, metrics };
   });
 
@@ -332,6 +330,9 @@ export async function overviewWithin(client: pg.PoolClient, input: Omit<Overview
 
 interface FollowerRow { id: string; observed_at: Date; collected_at: Date; followers: string | null; quality: string; availability: string | null; display: string | null; trust: string; source_kind: string; source_version: string; metric_schema_version: string }
 
+/** Follower counts that still count at the knowledge cutoff ($5): not corrected and not withdrawn. */
+const FOLLOWERS_IN_EFFECT = "NOT withdrawn AND NOT EXISTS (SELECT 1 FROM account_snapshots later WHERE later.supersedes_snapshot_id = account_snapshots.id AND later.collected_at <= $5)";
+
 const FOLLOWER_COLUMNS = `id, observed_at, collected_at, followers::text, COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) AS quality,
   COALESCE(metric_metadata -> 'followers' ->> 'availability', CASE WHEN followers IS NULL THEN 'NOT_RETURNED' ELSE 'PRESENT' END) AS availability,
   metric_metadata -> 'followers' ->> 'display' AS display, trust::text, source_kind::text, source_version, metric_schema_version`;
@@ -344,7 +345,7 @@ const FOLLOWER_COLUMNS = `id, observed_at, collected_at, followers::text, COALES
 async function followerWindow(client: pg.PoolClient, scopeId: string, accountId: string, from: Date, to: Date, knowledgeCutoffAt: Date) {
   const last = await client.query<FollowerRow>(
     `SELECT ${FOLLOWER_COLUMNS} FROM account_snapshots
-     WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5
+     WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5 AND ${FOLLOWERS_IN_EFFECT}
        AND followers IS NOT NULL AND COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) = 'EXACT'
      ORDER BY observed_at DESC, collected_at DESC, id DESC LIMIT 1`,
     [accountId, scopeId, from, to, knowledgeCutoffAt],
@@ -352,7 +353,7 @@ async function followerWindow(client: pg.PoolClient, scopeId: string, accountId:
   const counts = await client.query<{ exact_instants: number; observations: number }>(
     `SELECT count(DISTINCT observed_at) FILTER (WHERE followers IS NOT NULL AND COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) = 'EXACT')::int AS exact_instants,
             count(*)::int AS observations
-     FROM account_snapshots WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5`,
+     FROM account_snapshots WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5 AND ${FOLLOWERS_IN_EFFECT}`,
     [accountId, scopeId, from, to, knowledgeCutoffAt],
   );
   const coverage = { observations: counts.rows[0]?.observations ?? 0, exactInstants: counts.rows[0]?.exact_instants ?? 0 };
@@ -362,7 +363,7 @@ async function followerWindow(client: pg.PoolClient, scopeId: string, accountId:
   if (!end) return { ...base, ...empty, status: "UNAVAILABLE", reason: coverage.observations > 0 ? "NO_EXACT_OBSERVATION" : "NO_OBSERVATION" };
   const first = await client.query<FollowerRow>(
     `SELECT ${FOLLOWER_COLUMNS} FROM account_snapshots
-     WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at < $4 AND collected_at <= $5
+     WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at < $4 AND collected_at <= $5 AND ${FOLLOWERS_IN_EFFECT}
        AND followers IS NOT NULL AND COALESCE(metric_metadata -> 'followers' ->> 'quality', quality::text) = 'EXACT'
        AND trust::text = $6 AND metric_schema_version = $8 AND ($6 = 'SELF_REPORTED' OR source_version = $7)
      ORDER BY observed_at, collected_at DESC, id LIMIT 1`,
@@ -412,7 +413,7 @@ export async function audienceChange(
     const change = await followerWindow(client, input.scopeId, input.accountId, input.from, input.to, input.knowledgeCutoffAt);
     const rows = await client.query<FollowerRow>(
       `SELECT ${FOLLOWER_COLUMNS} FROM account_snapshots
-       WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5
+       WHERE account_id = $1 AND scope_id = $2 AND observed_at >= $3 AND observed_at <= $4 AND collected_at <= $5 AND ${FOLLOWERS_IN_EFFECT}
          AND ($6::timestamptz IS NULL OR (observed_at, id) > ($6::timestamptz, $7::uuid))
        ORDER BY observed_at, id LIMIT $8`,
       [input.accountId, input.scopeId, input.from, input.to, input.knowledgeCutoffAt, after?.observedAt ?? null, after?.id ?? null, page.limit + 1],
