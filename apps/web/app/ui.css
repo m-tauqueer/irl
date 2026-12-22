@@ -84,6 +84,8 @@ time { white-space: nowrap; }
 
 /* Buttons: a <button> or a link with the same class. 44px minimum target. */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 18px; border-radius: 999px; border: 1px solid var(--control-line); background: var(--card); color: var(--ink); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+/* A button or badge keeps its words whole; only a single word longer than the space breaks. */
+.btn, .badge { overflow-wrap: break-word; }
 .btn:hover { background: var(--chip); }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn-primary:hover { background: #ff7e56; border-color: #ff7e56; }
@@ -204,8 +206,7 @@ details.more[open] > summary { margin-bottom: 8px; }
 .people { list-style: none; padding: 0; display: grid; }
 .people > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .people > li:last-child { border-bottom: 0; }
-.people > li > div { min-width: 0; }
-.people > li > div:first-child { display: grid; }
+.people > li > div:first-child { display: grid; min-width: 0; }
 .swatches { list-style: none; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); font-size: 13px; }
 .swatches span { display: block; height: 44px; border-radius: 10px; border: 1px solid var(--control-line); margin-bottom: 4px; }
 .row:empty { display: none; }

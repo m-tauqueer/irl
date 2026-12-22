@@ -32,7 +32,7 @@ test("a new person reaches a first chart in one form, then corrects and withdraw
   await form.getByRole("button", { name: "Add post" }).click();
   await page.waitForURL(/\/posts\/[0-9a-f-]{36}$/);
   await ready(page);
-  await page.getByRole("slider", { name: /^Likes: 1 observation from/ }).waitFor();
+  await page.getByRole("slider", { name: /^Likes: 1 reading from/ }).waitFor();
   const postUrl = page.url();
   const first = (await stored(context, postUrl)).items[0];
   assert.equal(first.metrics.likes.value, "18900");
@@ -71,7 +71,7 @@ test("a new person reaches a first chart in one form, then corrects and withdraw
   await page.getByRole("button", { name: "Withdraw reading" }).click();
   await page.getByRole("button", { name: "Yes, withdraw reading" }).click();
   await page.waitForURL(/\?metric=likes$/);
-  await page.getByRole("slider", { name: /^Likes: 1 observation from/ }).waitFor();
+  await page.getByRole("slider", { name: /^Likes: 1 reading from/ }).waitFor();
   assert.deepEqual((await stored(context, postUrl)).items.map((item) => item.metrics.likes.value), ["1300"]);
   await context.close();
 });
@@ -181,7 +181,7 @@ test("an Instagram post takes its own counts, and they stay apart from impressio
   const tabs = await page.getByRole("navigation", { name: "Metric" }).innerText();
   assert.deepEqual(tabs.split("\n").map((line) => line.trim()).filter(Boolean), ["Likes", "Comments", "Reposts", "Views", "Reach (estimated)", "Shares", "Saves"]);
   await page.getByRole("link", { name: "Views", exact: true }).click();
-  await page.getByRole("slider", { name: /^Views: 1 observation/ }).waitFor();
+  await page.getByRole("slider", { name: /^Views: 1 reading/ }).waitFor();
   await look(page, "entry-instagram-desktop");
   await open(page, app.scope("alicePersonal"));
   const overview = await content(page);

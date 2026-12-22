@@ -133,6 +133,28 @@ test("posts sort, search and filter, pages keep the order, and missing values co
   assert.deepEqual([...first, ...second].slice(0, 40), stored.slice(0, 40));
 });
 
+test("an Instagram post shows its views in the list and the overview, and no impressions", async () => {
+  const scope = `/api/v1/scopes/${app.ids.scopes.blank}`;
+  const send = async (path, data) => { const response = await context.request.post(scope + path, { headers: { origin: app.base }, data }); assert.ok(response.ok(), `${path} ${response.status()}`); return response.json(); };
+  const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const { accountId } = await send("/accounts", { platform: "instagram", displayHandle: "blank.room" });
+  const { postId } = await send(`/accounts/${accountId}/posts`, { dedupKey: "studio reel", publishedAt: ago(5) });
+  for (const [days, views, reach] of [[4, "300", "250"], [1, "900", "600"]]) await send(`/posts/${postId}/observations`, { observedAt: ago(days), observationKey: `ig-${days}`, likes: "20", views, reach });
+  await open(page, app.scope("blank", "posts"));
+  const row = await page.getByRole("table", { name: /Posts by/ }).innerText();
+  assert.match(row, /Views/);
+  assert.match(row, /900/);
+  assert.doesNotMatch(row, /Impressions/);
+  assert.deepEqual((await page.getByLabel("Sort by").locator("option").allInnerTexts()).filter((name) => /impressions|views|reach/i.test(name)), ["Views", "Reach (estimated)", "Views gained", "Reach (estimated) gained"]);
+  await open(page, `${app.scope("blank")}?range=30`);
+  const overview = await content(page);
+  assert.match(overview, /Views\s+\+600\s+1 post/);
+  assert.match(overview, /Posts published in the range[\s\S]*Views\s+900/);
+  // Reach counts people, so it has no total and no summed growth.
+  assert.doesNotMatch(overview, /Impressions|Reach/);
+  assert.equal(await page.getByRole("link", { name: "Update counts" }).getAttribute("href"), `${app.scope("blank", "update")}?accountId=${accountId}`);
+});
+
 test("an account without posts shows one next step", async () => {
   const dana = await app.as("dana");
   await open(dana.page, `${app.scope("danaPersonal")}?accountId=${app.ids.accounts.danaLong}`);

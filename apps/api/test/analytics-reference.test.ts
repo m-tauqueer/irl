@@ -367,7 +367,7 @@ test("API refuses forged scopes and subjects, excessive ranges, future boundarie
   await expect(`/scopes/${ids.scope}/analytics/posts?from=2025-01-01T00:00:00Z&to=2026-11-20T00:00:00Z`, 400, "VALIDATION_ERROR");
   // Sorting, filters, chart choice, CSV files and report choices.
   for (const query of ["sort=score", "sort=growth.score", "sort=likes&sort=replies", "order=up", "platform=X;", `q=${"x".repeat(201)}`]) await expect(`/scopes/${ids.scope}/analytics/posts?${query}`, 400, "VALIDATION_ERROR");
-  for (const query of ["chartMetric=reach", "chartBasis=all", "chartPlatform=%27"]) await expect(`/scopes/${ids.scope}/overview?${query}`, 400, "VALIDATION_ERROR");
+  for (const query of ["chartMetric=plays", "chartBasis=all", "chartPlatform=%27"]) await expect(`/scopes/${ids.scope}/overview?${query}`, 400, "VALIDATION_ERROR");
   for (const path of ["export/posts.csv", "export/readings.csv", "report-choices"]) {
     await expect(`/scopes/${ids.scope}/${path}`, 401, "UNAUTHENTICATED", "");
     await expect(`/scopes/${ids.scope}/${path}`, 403, "FORBIDDEN_SCOPE", strangerCookie);

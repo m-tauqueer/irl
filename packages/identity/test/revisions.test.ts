@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type pg from "pg";
+import { withTransaction } from "@ca/database";
 import { readCounts } from "@ca/domain";
 import {
-  addFollowerReading, addPostReading, correctFollowerReading, correctPostReading, createManualPost, editManualPost, exportCsv, listPostFacts, loadPostAnalytics, parseImportCsv,
+  addFollowerReading, addPostReading, correctFollowerReading, correctPostReading, createManualPost, editManualPost, exportCsv, listPostFacts, loadPostAnalytics, loadReportEvidence, parseImportCsv,
   removeManualPost, reportChoices, scopeOverview, withdrawFollowerReading, withdrawPostReading,
 } from "../src/index.js";
 import { account, freshDatabase, user, workspace } from "./analytics-fixture.js";
@@ -92,6 +93,30 @@ test("a withdrawn start leaves the strict change to the reading before it, or to
   assert.equal((await strict()).netChange, "30");
   await s.withdraw(id, start);
   assert.equal((await strict()).netChange, "75", "80 - 5");
+});
+
+test("a post whose only reading in the range was withdrawn was not read in the range: no change, not a change of 0", async () => {
+  const s = await setup("not-read");
+  const id = await s.make("read once before", s.own, 1);
+  await s.read(id, day(5), { likes: "100", replies: "4", reposts: "1", impressions: "900" });
+  const later = await s.read(id, day(9), { likes: "100", replies: "4", reposts: "1", impressions: "900" });
+  // Two equal readings are a measured change of 0.
+  let overview = await scopeOverview(pool, s.window());
+  assert.deepEqual([likes(overview.windowChange[0]!.metrics).netChange, overview.windowChange[0]!.posts], ["0", 1]);
+  await s.withdraw(id, later);
+  overview = await scopeOverview(pool, s.window());
+  const change = likes(overview.windowChange[0]!.metrics), since = likes(overview.growthSinceFirst[0]!.metrics);
+  assert.deepEqual([overview.windowChange[0]!.posts, change.status, change.netChange, change.postsWithChange, change.reason], [0, "UNAVAILABLE", null, 0, "NO_POSTS_OBSERVED_IN_WINDOW"]);
+  assert.deepEqual([overview.growthSinceFirst[0]!.posts, since.netChange, since.postsReadBeforeRange, overview.growthSeries], [0, null, 0, null]);
+  // The same holds for an AI report about the period: no change of 0 is offered as evidence.
+  const { result } = await withTransaction(pool, (client) => loadReportEvidence(client, { scopeId: s.scopeId, subject: { type: "account_period", accountId: s.own.id, from: "2026-11-07", to: "2026-11-20" }, now: new Date() }));
+  if (result.ok) assert.equal(result.bundle.facts.some((fact) => fact.kind === "PERIOD_CHANGE"), false);
+  else assert.equal(result.reason, "NO_EVIDENCE");
+  // The period before: the withdrawn value is not in its total either.
+  const old = await s.make("published in the period before", s.own, 2);
+  await s.withdraw(old, await s.read(old, day(4), { likes: "77" }));
+  const before = likes((await scopeOverview(pool, { ...s.window(), from: day(8), to: day(15) })).previousPeriod.totals[0]!.metrics);
+  assert.deepEqual([before.previous.value, before.changePercent], ["100", null], "only the first post has a value there");
 });
 
 test("a removed post is in no list, total, ranking or CSV file; an edited one is found by its new name, link and text", async () => {
