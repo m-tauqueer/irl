@@ -5,6 +5,7 @@ import { InstagramNotes } from "../../../../instagram-notes";
 import { formatCount, formatHours, formatRate, formatUtc, reasonCounts, reasonText } from "../../../../../lib/format";
 import { handleOf, type AccountHealth } from "../../../../../lib/health";
 import type { ChartPoint } from "../../../../../lib/series";
+import { LinkedInMetricHelp } from "../../../../linkedin-help";
 import { ActionForm } from "../../../../action-form";
 import { ObservationKey } from "../../../../observation-key";
 import { Value } from "../../../../reading";
@@ -74,6 +75,7 @@ export default async function PostPage({ params, searchParams }: { params: Promi
     <PageHead title={postName({ ...post, postId })} actions={<a className="btn" href={`${base}/analyst?postId=${encodeURIComponent(postId)}`}>Ask AI Analyst</a>}>
       {account ? handleOf(account) : "Account"}, {post.publishedAt ? <>published <Time at={post.publishedAt} /></> : "publication time missing"}</PageHead>
     <nav className="segments" aria-label="Metric">{METRICS.map((name) => <a key={name} href={`?metric=${name}`} aria-current={name === metric ? "true" : undefined}>{metricLabel(post.platform, name)}</a>)}</nav>
+    {post.platform === "linkedin" && <LinkedInMetricHelp />}
     {items.length === 0 ? <Empty title="Nothing observed yet">A chart starts with the first stored observation. Until then no value is assumed, not even 0.</Empty> : <>
       {!facts ? <Notice tone="warn" title="Calculated values are unavailable">The stored observations below are complete. Reload to try again.</Notice> : <div className="stats">
         <Stat label={label} value={facts.value === null ? null : formatCount(facts.value)} missing="No exact value" note={facts.value === null ? facts.latestObservation?.display ? `Latest is about ${facts.latestObservation.display}` : reasonText(facts.reason) : <>Observed <Time at={facts.observedAt} /></>} />

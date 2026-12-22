@@ -32,6 +32,7 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 - [0019 — A separate opt-in for live AI calls](0019-live-ai-dispatch-gate.md): technical decision. `AI_ENABLED` alone never calls a model; live calls also need `AI_LIVE_DISPATCH`, a current price list and every ceiling.
 
 - [0020 — Erasing a scope, and restoring without bringing it back](0020-erasure-and-restore.md): technical decision. An owner erases a whole scope; content-free tombstones and usage totals stay; a restore reapplies erasures and holds outside calls until the operator ends the hold.
+- [0021 — LinkedIn contract: manual now, automatic collection refused](0021-linkedin-contract.md): technical decision. No profile discovery, no stored personal API metrics, no write-capable page scope and no external AI on API data; whether omitted Page metrics mean zero stays open.
 
 - [0022 — Instagram route and metric semantics](0022-instagram-route-and-semantics.md): technical decision. Unified Login is only a candidate and no login is enabled; views are not impressions, reach is not additive, empty is missing, and the AI gate is closed.
 

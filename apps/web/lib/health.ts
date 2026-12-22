@@ -1,3 +1,5 @@
+import { linkedInAddress } from "./linkedin.ts";
+
 export interface AccountHealth {
   accountId: string; platform: string; displayHandle: string | null; displayName: string | null; identityStatus: string; connectionStatus: string;
   credentialHealth: string; capabilityVersion: string | null; lastCollectedAt: string | null; lastManualEntryAt: string | null;
@@ -55,5 +57,5 @@ export function healthOf(account: AccountHealth, status: AccountStatus | undefin
   return { ...calm("good", "Collecting", "The last run succeeded."), refreshable: true };
 }
 
-export const handleOf = (account: { displayHandle: string | null; displayName?: string | null; accountId: string }): string => account.displayHandle ? `@${account.displayHandle.replace(/^@/, "")}` : account.displayName ?? `Account ${account.accountId.slice(0, 8)}`;
+export const handleOf = (account: { displayHandle: string | null; displayName?: string | null; accountId: string; platform?: string }): string => account.platform === "linkedin" && linkedInAddress(account.displayHandle) ? linkedInAddress(account.displayHandle)! : account.displayHandle ? `@${account.displayHandle.replace(/^@/, "")}` : account.displayName ?? `Account ${account.accountId.slice(0, 8)}`;
 export const PLATFORM_LABEL: Record<string, string> = { x: "X", linkedin: "LinkedIn", instagram: "Instagram", reddit: "Reddit" };

@@ -3,6 +3,8 @@ import { loadAccounts, type AccountView } from "../../../../lib/accounts";
 import { METRIC_LABEL, formatCount } from "../../../../lib/format";
 import { InstagramNotes } from "../../../instagram-notes";
 import { PLATFORM_LABEL, PURPOSE_LABEL, failureText } from "../../../../lib/health";
+import { LINKEDIN_HANDLE_HINT, linkedInCollectionText, linkedInKindText } from "../../../../lib/linkedin";
+import { LinkedInMetricHelp } from "../../../linkedin-help";
 import { ActionForm } from "../../../action-form";
 import { ObservationKey } from "../../../observation-key";
 import { Badge, Card, Empty, Notice, PageHead, Time } from "../../../ui";
@@ -20,11 +22,12 @@ function AccountCard({ account, scopeId, manages, connectable }: { account: Acco
   const { health, status } = account;
   const endpoint = `/api/v1/scopes/${scopeId}/accounts/${account.accountId}`;
   const manual = account.connectionStatus === "MANUAL_ONLY";
+  const linkedIn = account.platform === "linkedin";
   const source = status?.source;
   const flying = status?.purposes.some((item) => item.purpose === "POST_METRICS" && item.inFlight);
   const ran = status?.purposes.filter((item) => item.lastAttemptAt || item.nextRunAt) ?? [];
   return <section className="card account-card" aria-labelledby={`account-${account.accountId}`}>
-    <div className="card-head"><div><h2 id={`account-${account.accountId}`}>{account.label}</h2><p className="muted small">{PLATFORM_LABEL[account.platform] ?? account.platform}, {account.identityStatus === "VERIFIED" ? "verified profile" : "not a verified profile"}</p></div>
+    <div className="card-head"><div><h2 id={`account-${account.accountId}`}>{account.label}</h2><p className="muted small">{PLATFORM_LABEL[account.platform] ?? account.platform}, {account.identityStatus === "VERIFIED" ? "verified profile" : "not a verified profile"}{linkedIn && `, ${linkedInKindText(account.displayHandle)}`}</p></div>
       <div className="row">{flying && <Badge icon="clock">Refresh queued</Badge>}<Badge tone={health.tone}>{health.label}</Badge></div></div>
     <p>{health.detail}{status?.heldUntil && health.label === "On hold" && <> Collection can resume after <Time at={status.heldUntil} />.</>}</p>
     <dl className="facts">
@@ -36,13 +39,15 @@ function AccountCard({ account, scopeId, manages, connectable }: { account: Acco
       {source && source.missing.length > 0 && <div><dt>Does not provide</dt><dd>{source.missing.map((name) => MISSING[name] ?? name).join(", ")}</dd></div>}
     </dl>
     {account.platform === "instagram" && <InstagramNotes />}
+    {linkedIn && manual && <p className="muted">{linkedInCollectionText(account.displayHandle)}</p>}
+    {linkedIn && <LinkedInMetricHelp />}
     {ran.length > 0 && <details className="more"><summary>Collection runs</summary><div className="table-wrap" tabIndex={0} role="region" aria-label={`Collection runs of ${account.label}`}><table className="table"><thead><tr><th scope="col">What</th><th scope="col">Last success</th><th scope="col">Last attempt</th><th scope="col">Next planned</th></tr></thead><tbody>
       {ran.map((item) => <tr key={item.purpose}><td>{PURPOSE_LABEL[item.purpose]}</td><td><Time at={item.lastSuccessAt} /></td><td><Time at={item.lastAttemptAt} />{item.lastOutcome === "FAILED" && <span className="reason">failed: {failureText(item.lastFailureReason)}</span>}{item.lastOutcome === "PARTIAL" && <span className="reason">partly stored</span>}</td><td>{account.connectionStatus === "ACTIVE" && source?.state === "AVAILABLE" ? <Time at={item.nextRunAt} fallback="not planned" /> : "stopped"}</td></tr>)}</tbody></table></div></details>}
     <div className="row sub">
       {health.refreshable && <ActionForm endpoint={`${endpoint}/refresh`} label="Refresh now" subject={account.label} variant="default" done={REFRESHED} resetOnDone messages={{ BUDGET_EXHAUSTED: "The refresh allowance for this scope or installation is used up. Nothing was requested." }}><ObservationKey name="requestIdentity" /></ActionForm>}
       {!health.refreshable && !manual && <p className="muted">Refresh is off: {health.label.toLowerCase()}.</p>}
-      {manages && manual && account.credentialHealth === "NONE" && !connectable && <p className="muted">Connecting {PLATFORM_LABEL[account.platform] ?? account.platform} is not set up on this installation. Manual entry works without it.</p>}
-      {manages && manual && connectable && account.credentialHealth === "NONE" && <a className="btn" href={`${endpoint.replace(`/accounts/${account.accountId}`, "")}/oauth/x/start?accountId=${account.accountId}`}>Connect X<span className="sr-only">: {account.label}</span></a>}
+      {manages && manual && account.credentialHealth === "NONE" && !connectable && !linkedIn && <p className="muted">Connecting {PLATFORM_LABEL[account.platform] ?? account.platform} is not set up on this installation. Manual entry works without it.</p>}
+      {manages && manual && connectable && account.platform === "x" && account.credentialHealth === "NONE" && <a className="btn" href={`${endpoint.replace(`/accounts/${account.accountId}`, "")}/oauth/x/start?accountId=${account.accountId}`}>Connect X<span className="sr-only">: {account.label}</span></a>}
       {manages && (account.credentialHealth === "USABLE" || (account.identityStatus === "VERIFIED" && account.connectionStatus !== "DISCONNECTED")) && <ActionForm endpoint={`${endpoint}/disconnect`} label="Disconnect" subject={account.label} variant="danger" done="Disconnected. History is kept." confirm="Collection stops and the saved login is revoked. Stored history stays in this scope." />}
     </div>
     {manages && account.identityStatus === "VERIFIED" && (account.connectionStatus === "REAUTH_REQUIRED" || account.connectionStatus === "DISCONNECTED") && <Notice title="Reconnecting is not available yet">Authorizing a verified profile again needs the live X check that this installation has not passed. History stays readable meanwhile.</Notice>}
@@ -75,6 +80,6 @@ export default async function AccountsPage({ params, searchParams }: { params: P
     {manages && <Card title="Add an account by hand" id="add-account"><p className="muted">This downloads nothing and does not claim the profile. Counts are then entered or imported.</p>
       <ActionForm endpoint={`/api/v1/scopes/${id}/accounts`} label="Add account" done="Account added." resetOnDone><div className="fields">
         <label className="field">Platform<select className="input" name="platform" defaultValue="x">{Object.entries(PLATFORM_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label className="field">Handle<input className="input" name="displayHandle" required maxLength={80} autoComplete="off" /></label></div></ActionForm></Card>}
+        <label className="field">Handle<input className="input" name="displayHandle" required maxLength={80} autoComplete="off" aria-describedby="handle-hint" /></label></div><p id="handle-hint" className="hint">{LINKEDIN_HANDLE_HINT}</p></ActionForm></Card>}
   </div>;
 }

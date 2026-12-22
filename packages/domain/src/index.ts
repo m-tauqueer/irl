@@ -85,6 +85,7 @@ export interface ActorContext {
   role: WorkspaceRole | "PERSONAL_OWNER";
 }
 
+export * from "./linkedin.js";
 export * from "./report-evidence.js";
 export * from "./reports.js";
 export * from "./report-runtime.js";
