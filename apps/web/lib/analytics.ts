@@ -51,7 +51,7 @@ export interface MetricFacts {
 }
 export interface PostAnalytics {
   post: { accountId: string; platform: string; postKind: string; publishedAt: string | null }; metrics: Record<Metric, MetricFacts>;
-  engagement: { reason: string | null; numerator: string | null; denominatorValue: string | null; percent: number | null; observedAt: string | null };
+  engagement: { reason: string | null; numerator: string | null; denominatorValue: string | null; percent: number | null; observedAt: string | null; usesOlderReading: boolean };
 }
 export interface Observation {
   snapshotId: string; observedAt: string; collectedAt: string; segment: string; gapBefore: boolean; source: { trust: string; sourceKind: string }; metrics: Record<Metric, Reading>;

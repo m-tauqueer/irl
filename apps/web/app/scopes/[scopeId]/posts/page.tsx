@@ -1,3 +1,4 @@
+import { supportsMetric } from "@ca/contracts/post-metrics";
 import { canManage, load, type ScopeDetail } from "../../../../lib/api";
 import { loadAccounts } from "../../../../lib/accounts";
 import { METRICS, SOURCE_LABEL, shownMetrics, postName, type Cohort, type Metric, type PostFact, type PostPage } from "../../../../lib/analytics";
@@ -16,7 +17,7 @@ import { Unavailable } from "../../../unavailable";
 export const metadata = { title: "Posts" };
 const PAGE = 20;
 /** Count columns beside the post, rate and growth. More counts than this stay on the post's own page. */
-const COLUMNS = 6;
+const COLUMNS = 5;
 
 /** Columns worth showing: the counts at least one post on the page has, and always the one the list is sorted by. */
 function columnsFor(items: PostFact[], sorted: Metric | null): Metric[] {
@@ -71,7 +72,7 @@ export default async function PostsPage({ params, searchParams }: { params: Prom
         : view.search ? <Empty title="No post matches" action={<a className="btn" href={`?${pageQuery(selection, { ...postQuery(view), q: null })}`}>Clear the search</a>}>{`Nothing published in this range has “${view.search}” in its name, text or link.`}</Empty>
           : <Empty title="No posts in this range" action={selection.range === "365" ? manages ? <a className="btn btn-primary" href={addPost}>Add a post</a> : undefined : <a className="btn" href={`?${pageQuery({ ...selection, range: "365" }, postQuery(view))}`}>Show 365 days</a>}>{selection.range === "365" ? "Posts appear here once they are added." : narrowed ? "Try a longer range or other filters." : "Try a longer range."}</Empty>
         : <Card>
-          <div className="table-wide"><table className="table table-stack table-dense" role="table"><caption className="sr-only">{`Posts by ${sortLabel.toLowerCase()}, ${view.order === "asc" ? "lowest or oldest" : "highest or newest"} first. Posts without that value come last.`}</caption>
+          <div className="table-wrap" tabIndex={0} role="region" aria-label="Posts"><table className="table table-stack table-dense" role="table"><caption className="sr-only">{`Posts by ${sortLabel.toLowerCase()}, ${view.order === "asc" ? "lowest or oldest" : "highest or newest"} first. Posts without that value come last.`}</caption>
             <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Post</th>{columns.map((metric) => <th key={metric} scope="col" role="columnheader" className="right">{metricLabel(onlyPlatform, metric)}</th>)}<th scope="col" role="columnheader" className="right">Engagement rate</th><th scope="col" role="columnheader" className="right">{metricLabel(onlyPlatform, growth)} gained</th><th scope="col" role="columnheader">Likes at the same age</th><th scope="col" role="columnheader">Read</th></tr></thead>
             <tbody role="rowgroup">{items.map((post, index) => {
               const compared = comparisons[index];
@@ -79,7 +80,7 @@ export default async function PostsPage({ params, searchParams }: { params: Prom
               const gained = post.growthSinceFirst[growth], rate = post.engagementRate, none = missing(post);
               return <tr key={post.postId} role="row">
                 <td role="cell"><a className="post-link" href={`${base}/posts/${post.postId}`}>{postName(post)}</a><span className="reason">{names.get(post.accountId) ?? "Account"}, <Time at={post.publishedAt} /></span></td>
-                {columns.map((metric) => <td key={metric} role="cell" className={`right${none.includes(metric) ? " no-value" : ""}`} data-label={metricLabel(post.platform, metric)}><Value reading={post.metrics[metric]} older={post.olderReadings[metric]} /></td>)}
+                {columns.map((metric) => <td key={metric} role="cell" className={`right${none.includes(metric) ? " no-value" : ""}`} data-label={metricLabel(post.platform, metric)}>{supportsMetric(post.platform, metric) ? <Value reading={post.metrics[metric]} older={post.olderReadings[metric]} /> : <span className="muted">Not on {PLATFORM_LABEL[post.platform] ?? post.platform}</span>}</td>)}
                 <td role="cell" className={`right${rate.percent === null ? " no-value" : ""}`} data-label="Engagement rate">{rate.percent === null ? <span className="muted">No rate<span className="reason">{reasonText(rate.reason)}</span></span> : <span className="num">{formatRate(rate.percent)}%</span>}</td>
                 <td role="cell" className={`right${gained.change === null ? " no-value" : ""}`} data-label={`${metricLabel(post.platform, growth)} gained`}>{gained.change === null ? <span className="muted">Not yet<span className="reason">{reasonText(gained.reason)}</span></span> : <span className="num">{formatSigned(gained.change)}<span className="reason">since {formatDay(gained.firstObservedAt!)}</span></span>}</td>
                 <td role="cell" className={compared?.ok && compared.data.count.relativeMultiplier !== null ? "" : "no-value"} data-label="Likes at the same age">{words.short}<span className="reason">{words.why}</span></td>

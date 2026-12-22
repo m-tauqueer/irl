@@ -29,7 +29,6 @@
 .filters .btn[hidden] { display: none; }
 
 .table-stack td:first-child { min-width: 170px; }
-.table-wide { min-width: 0; }
 @media (max-width: 760px) {
   .table-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .table-stack, .table-stack tbody { display: block; }

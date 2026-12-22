@@ -95,8 +95,8 @@ export default async function PostPage({ params, searchParams }: { params: Promi
       {!facts ? <Notice tone="warn" title="Calculated values are unavailable">The stored readings below are complete. Reload to try again.</Notice> : <div className="stats">
         <Stat label={label} value={facts.value === null ? null : formatCount(facts.value)} missing="No exact value" note={facts.value === null ? facts.latestObservation?.display ? `Latest is about ${facts.latestObservation.display}` : reasonText(facts.reason) : <>Read <Time at={facts.observedAt} /></>} />
         <Stat label="Change per hour" value={facts.velocity.perHour === null ? null : formatRate(facts.velocity.perHour)} missing="Not measurable" note={facts.velocity.perHour === null ? reasonText(facts.velocity.reason) : `Over the last ${formatHours(facts.velocity.intervalHours ?? 0)} interval${facts.velocity.status === "COUNTER_DECREASE" ? "; the count went down" : ""}`} />
-        <Stat label="Change in that rate" value={facts.acceleration.perHourSquared === null ? null : `${formatRate(facts.acceleration.perHourSquared)} /h²`} missing="Not measurable" note={facts.acceleration.perHourSquared === null ? reasonText(facts.acceleration.reason ?? facts.acceleration.status) : "Between the last two intervals"} />
-        <Stat label="Engagement rate" value={engagement?.percent == null ? null : `${formatRate(engagement.percent)}%`} missing="Unavailable" note={engagement?.percent == null ? reasonText(engagement?.reason) : `${formatCount(engagement.numerator!)} core engagements ÷ ${formatCount(engagement.denominatorValue!)} impressions`} />
+        <Stat label="Change in that rate" value={facts.acceleration.perHourSquared === null ? null : `${formatRate(facts.acceleration.perHourSquared)}/h each hour`} missing="Not measurable" note={facts.acceleration.perHourSquared === null ? reasonText(facts.acceleration.reason ?? facts.acceleration.status) : "Between the last two intervals"} />
+        <Stat label="Engagement rate" value={engagement?.percent == null ? null : `${formatRate(engagement.percent)}%`} missing="Unavailable" note={engagement?.percent == null ? reasonText(engagement?.reason) : <>{formatCount(engagement.numerator!)} engagements ÷ {formatCount(engagement.denominatorValue!)} impressions{engagement.usesOlderReading && <>, read <Time at={engagement.observedAt} /></>}</>} />
       </div>}
       <Card title={`${label} over time`} aside={facts && <Badge tone={STATE[facts.dataState]?.tone ?? "neutral"}>{STATE[facts.dataState]?.label ?? facts.dataState}</Badge>}>
         <TimeChart points={points} name={label} zeroBase />
@@ -110,7 +110,7 @@ export default async function PostPage({ params, searchParams }: { params: Promi
         <Card title={`${label} at the same age`}><Comparison cohort={facts.cohort} metric="count" base={base} /></Card>
         <Card title="Speed at the same age"><Comparison cohort={facts.velocityCohort} metric="speed" base={base} rate /></Card>
       </div>}
-      {latest && post.platform !== "instagram" && <p className="muted small">Core engagements are likes + replies + reposts from one reading. Scores and projected reach are not calculated.</p>}
+      {latest && post.platform !== "instagram" && <p className="muted small">Engagements are likes + replies + reposts from one reading. Scores and projected reach are not calculated.</p>}
     </>}
     {post.platform === "instagram" && <InstagramNotes />}
     {items.length === 0 && adding}

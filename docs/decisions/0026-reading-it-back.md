@@ -19,7 +19,9 @@ A creator opens irl to see what grew, what works and what to look at. A walkthro
 9. **CSV.** Two files, posts and readings, with the access rules of the JSON export. A missing count is an empty cell. A text cell that a spreadsheet could run gets a leading apostrophe.
 10. **AI Analyst** offers only posts and accounts a report can be made for, and names the reason for the others. The server still checks each request.
 11. **"Not entered"** is the reason for a blank in a hand-entered or imported reading. The stored availability stays `NOT_RETURNED`.
-12. **Words.** The screens say workspace, reading and engagements. The exact definition is in the help beside the figure. The API and the documents keep scope, observation and core engagement.
+12. **Corrections, withdrawals and removals** (decision 0025). A corrected or withdrawn reading is in no figure, first or latest; the readings left decide. A post whose only reading was withdrawn has not been counted yet. A removed post is in no list, total, ranking or CSV file. The readings CSV keeps corrected and withdrawn readings and marks them.
+13. **One list of counts** (decision 0025) feeds sorting, totals, growth and the CSV files. Reach is shown for one post and never added up.
+14. **Words.** The screens say workspace, reading and engagements. The exact definition is in the help beside the figure. The API and the documents keep scope, observation and core engagement.
 
 ## Versions
 
