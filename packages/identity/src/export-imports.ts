@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
-import { cleanText, metricColumns, parseExportFile, type ExportFormat, type ExportPost, type ParsedExport, type RowSkip } from "@ca/domain";
+import { cleanText, metricColumns, readExportFile, type ExportFormat, type ExportPost, type ParsedExport, type RowSkip } from "@ca/domain";
 import { authorize } from "./access.js";
 
 // Uploading the file a platform gives to a creator (decision 0027): recognise it, confirm when it was downloaded, review
@@ -92,7 +92,7 @@ export async function assertExportTarget(pool: pg.Pool, input: Target): Promise<
 /** Reads the file and says what it is. Nothing is stored. */
 export async function inspectExportFile(pool: pg.Pool, input: Target & { bytes: Uint8Array }): Promise<ExportInspection> {
   const account = await withTransaction(pool, (client) => loadAccount(client, input));
-  const file = parseExportFile(input.bytes);
+  const file = await readExportFile(input.bytes);
   assertAccount(file, account);
   const times = file.posts.map((post) => post.publishedAt).sort();
   return {
@@ -183,7 +183,7 @@ async function otherReadingTime(client: pg.PoolClient, input: { scopeId: string;
 export async function previewExportImport(pool: pg.Pool, input: Target & { bytes: Uint8Array; readAt: Date; now?: Date }): Promise<ExportPreview> {
   if (Number.isNaN(input.readAt.getTime())) throw new ContractError("VALIDATION_ERROR");
   await assertExportTarget(pool, input);
-  const file = parseExportFile(input.bytes);
+  const file = await readExportFile(input.bytes);
   const hash = createHash("sha256").update(input.bytes).digest("hex");
   const readAt = input.readAt.toISOString();
   return withTransaction(pool, async (client) => {

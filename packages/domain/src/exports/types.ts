@@ -6,7 +6,7 @@ export type ExportFormat = "x-content-csv-v1" | "instagram-content-csv-v1" | "li
 export type ExportRefusal =
   | "EMPTY" | "TOO_LARGE" | "TOO_MANY_ROWS" | "NOT_UTF8" | "BROKEN_CSV" | "FIELD_TOO_LONG" | "DUPLICATE_COLUMNS" | "UNKNOWN_FORMAT" | "NO_ROWS"
   | "OWN_CSV" | "X_DAILY_TOTALS" | "X_IDS_ROUNDED" | "DATES_CHANGED" | "INSTAGRAM_STORIES" | "INSTAGRAM_NO_ACCOUNT" | "LINKEDIN_PAGE_FILE" | "OLD_EXCEL"
-  | "BROKEN_XLSX" | "UNSAFE_XLSX" | "XLSX_FORMULAS" | "LINKEDIN_LANGUAGE" | "LINKEDIN_LAYOUT" | "LINKEDIN_POST_ID" | "AMBIGUOUS_DATE" | "INVALID_COUNT";
+  | "BROKEN_XLSX" | "UNSAFE_XLSX" | "XLSX_FORMULAS" | "LINKEDIN_LANGUAGE" | "LINKEDIN_LAYOUT" | "LINKEDIN_POST_ID" | "AMBIGUOUS_DATE" | "INVALID_COUNT" | "TOO_SLOW" | "READER_BUSY";
 
 /** The whole file is refused. `found` is short text from the file, or a limit, for the message; show it as text only. */
 export class ExportFileError extends Error {
@@ -73,21 +73,25 @@ export function exportCount(raw: string): string | null | undefined {
 
 /** One line of text without control, zero-width or direction-changing characters, cut at a character boundary. */
 export function cleanText(value: string, max: number): string {
-  const line = value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "").replace(/ {2,}/g, " ").trim();
+  // Cut first: a found text can be as long as the whole file.
+  const line = value.slice(0, max * 20).replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "").replace(/ {2,}/g, " ").trim();
   const characters = Array.from(line);
   return characters.length <= max ? line : `${characters.slice(0, max - 1).join("").trimEnd()}…`;
 }
 
 /** Drops repeated posts: equal repeats keep the first, different ones keep none, because neither can be trusted. */
 export function withoutRepeats(posts: ExportPost[], skipped: SkippedRow[]): ExportPost[] {
-  const byId = new Map<string, ExportPost[]>();
-  for (const post of posts) byId.set(post.platformPostId, [...(byId.get(post.platformPostId) ?? []), post]);
+  const seen = new Map<string, { first: ExportPost; values: string; agree: boolean }>();
+  for (const post of posts) {
+    const values = JSON.stringify([post.publishedAt, post.counts]);
+    const same = seen.get(post.platformPostId);
+    if (!same) seen.set(post.platformPostId, { first: post, values, agree: true });
+    else if (same.values !== values) same.agree = false;
+  }
   return posts.filter((post) => {
-    const same = byId.get(post.platformPostId)!;
-    if (same.length === 1) return true;
-    const equal = same.every((other) => other.publishedAt === post.publishedAt && JSON.stringify(other.counts) === JSON.stringify(post.counts));
-    if (equal && same[0] === post) return true;
-    skipped.push({ row: post.row, reason: equal ? "REPEATED_IN_FILE" : "CONFLICT_IN_FILE" });
+    const same = seen.get(post.platformPostId)!;
+    if (same.agree && same.first === post) return true;
+    skipped.push({ row: post.row, reason: same.agree ? "REPEATED_IN_FILE" : "CONFLICT_IN_FILE" });
     return false;
   });
 }

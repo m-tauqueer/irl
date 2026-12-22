@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { EXPORT_FILE_LIMITS, ExportFileError, cleanText, parseExportFile, type ExportRefusal } from "../src/index.js";
+import { EXPORT_FILE_LIMITS, ExportFileError, cleanText, parseExportFile, readExportFile, type ExportRefusal } from "../src/index.js";
 import { IG_HEADER, X_HEADER, X_OLD_HEADER, igCode, linkedInId, xDay, xId, xRow, xlsx, xlsxParts, zip } from "./export-fixture.js";
 
 const parse = (text: string) => parseExportFile(Buffer.from(text));
@@ -201,6 +201,60 @@ test("hostile Excel files are refused before they can cost memory, reach outside
   for (const target of ["../../../etc/passwd", "https://example.com/a.xml", "worksheets/../../x.xml"]) assert.throws(() => parseExportFile(changed(links, (part) => ({ data: String(part.data).replace("worksheets/sheet1.xml", target) }))), refused("BROKEN_XLSX"), target);
   const whole = zip(good());
   for (let length = 2; length < whole.length; length += 97) assert.throws(() => parseExportFile(whole.subarray(0, length)), ExportFileError);
+});
+
+/**
+ * Files built to make a reader slow. Each stays inside the upload limit, and each must end quickly whatever the answer.
+ * Quadratic work took these to tens of seconds, so the generous limit still tells the two apart on a busy machine.
+ */
+test("no file inside the limits keeps the reader busy", () => {
+  const good = () => xlsxParts({ FOLLOWERS: [["Total followers on 9/6/2026", "5"], ["9/6/2026", "1"]], ENGAGEMENT: [] });
+  const part = (name: string, data: string) => zip(good().map((item) => item.name === name ? { ...item, data } : item));
+  const links = "xl/_rels/workbook.xml.rels", sheet = "xl/worksheets/sheet1.xml", strings = "xl/sharedStrings.xml", long = 200_000, max = EXPORT_FILE_LIMITS.maxBytes;
+  const fill = (unit: string, size = max - 2000) => unit.repeat(Math.floor(size / unit.length));
+  const same = xRow("2026-10-20T10:00:00.000Z"), at = "2026-07-01T16:30:20.000Z";
+  const files: Record<string, Buffer> = {
+    "a tag of one long name": part(links, `<R ${"a".repeat(long)}>`),
+    "many unfinished attributes": part(links, `<R ${"a ".repeat(long)}>`),
+    "many spaces": part(links, `<R${" ".repeat(long)}=>`),
+    "many equals signs": part(links, `<R ${"a=".repeat(long)}>`),
+    "an unclosed quote": part(links, `<R a="${"a".repeat(long)}`),
+    "a long closing tag": part(links, `<R></R${" ".repeat(long)}x>`),
+    "many ampersands": part(strings, `<sst><si><t>${"&".repeat(long)}</t></si></sst>`),
+    "many tiny elements": part(sheet, `<worksheet>${"<a/>".repeat(400_000)}</worksheet>`),
+    "many attributes": part(sheet, `<worksheet>${"<a b='c' d='e'/>".repeat(100_000)}</worksheet>`),
+    "many comments": part(sheet, `<worksheet>${"<!---->".repeat(250_000)}</worksheet>`),
+    "many strings": part(strings, `<sst>${"<si><t>a</t></si>".repeat(110_000)}</sst>`),
+    "one row ten thousand times": Buffer.from([X_HEADER, ...Array.from({ length: 10_000 }, () => same)].join("\n")),
+    "one post with changing counts": Buffer.from([X_HEADER, ...Array.from({ length: 10_000 }, (_, index) => xRow("2026-10-20T10:00:00.000Z", { likes: String(index) }))].join("\n")),
+    "blank lines": Buffer.from(fill("\n")), "blank quoted lines": Buffer.from(fill("\"\"\n")), "commas": Buffer.from(`${X_HEADER}\n${fill(`${",".repeat(99)}\n`)}`), "quotes": Buffer.from(fill("\"")),
+    "a huge header": Buffer.from(Array.from({ length: 50 }, (_, index) => `${index}${"y".repeat(99_000)}`).join(",")), "spaces": Buffer.from(fill(" ")), "wide spaces": Buffer.from(fill("\u3000", 1_500_000)),
+    "long links": Buffer.from([X_HEADER, ...Array.from({ length: 48 }, () => xRow("2026-10-20T10:00:00.000Z", {}, { link: `https://x.com/${"a/status/".repeat(11_000)}` }))].join("\n")),
+    "many Instagram times": Buffer.from([IG_HEADER, ...Array.from({ length: 10_000 }, (_, index) => igRow("07/01/2026 09:30", at, {}, String(17_900_000_000_000_000 + index)))].join("\n")),
+  };
+  const slow: string[] = [];
+  for (const [name, bytes] of Object.entries(files)) {
+    assert.ok(bytes.length <= max, name);
+    const started = performance.now();
+    try { parseExportFile(bytes); } catch (error) { assert.ok(error instanceof ExportFileError, `${name}: ${String(error)}`); }
+    const took = performance.now() - started;
+    if (process.env.EXPORT_TIMES) console.log(`# ${name}: ${took.toFixed(0)} ms`);
+    if (took > 5_000) slow.push(`${name}: ${took.toFixed(0)} ms`);
+  }
+  assert.deepEqual(slow, []);
+});
+
+test("uploads are read on another thread, a few at a time, and cannot outstay their limit", async () => {
+  const start = Date.parse("2026-01-01T00:00:00.000Z");
+  const bytes = Buffer.from([X_HEADER, ...Array.from({ length: 9_000 }, (_, index) => xRow(new Date(start + index * 3_000_000).toISOString()))].join("\n"));
+  assert.deepEqual(await readExportFile(bytes), parseExportFile(bytes));
+  await assert.rejects(() => readExportFile(Buffer.from("a,b\n1,2")), refused("UNKNOWN_FORMAT", /a, b/));
+  await assert.rejects(() => readExportFile(bytes, { timeLimitMs: 1 }), refused("TOO_SLOW"));
+  const many = await Promise.allSettled(Array.from({ length: 30 }, () => readExportFile(Buffer.from([X_HEADER, xRow("2026-10-20T10:00:00.000Z")].join("\n")))));
+  assert.equal(many.filter((result) => result.status === "fulfilled").length, 22);
+  assert.ok(many.every((result) => result.status === "fulfilled" || refused("READER_BUSY")(result.reason)));
+  // Every place was given back.
+  assert.equal((await readExportFile(bytes)).posts.length, 9_000);
 });
 
 test("fixture days are written the way X writes them", () => { assert.equal(xDay("2026-10-05T00:00:00.000Z"), "Mon, Oct 5, 2026"); });

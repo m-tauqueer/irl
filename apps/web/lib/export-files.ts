@@ -36,6 +36,8 @@ export function refusalText({ reason, found, at, code }: Refusal): string {
     case "LINKEDIN_POST_ID": return `The post address in the file is not one irl can read (found ${quoted(found)}).`;
     case "AMBIGUOUS_DATE": return `The date ${quoted(found)} could mean two different days, or does not agree with the rest of the file. Nothing was read.`;
     case "INVALID_COUNT": return `A number in the file is not a plain count (found ${quoted(found)}).`;
+    case "TOO_SLOW": return "Reading this file took too long, so irl stopped. Upload the original download, or a shorter date range.";
+    case "READER_BUSY": return "irl is reading several other files. Wait a moment and try again.";
     case "BROKEN_XLSX": return "The Excel file is damaged or incomplete. Download it again.";
     case "UNSAFE_XLSX": return "The Excel file is protected, unusually large inside, or built in a way irl does not open. Upload the original download.";
     case "XLSX_FORMULAS": return "The Excel file contains formulas, which the original never does. Upload the original download.";

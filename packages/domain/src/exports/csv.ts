@@ -13,8 +13,10 @@ export function readCsv(text: string): string[][] {
   const { maxRows, maxColumns, maxFieldChars } = EXPORT_FILE_LIMITS;
   const rows: string[][] = [];
   let row: string[] = [];
-  let at = 0;
+  let at = 0, lines = 0;
   const endRow = () => {
+    // Blank lines are free in a file, but not to read.
+    if ((lines += 1) > 2 * maxRows + 2) throw new ExportFileError("TOO_MANY_ROWS", String(maxRows));
     // A blank line is not a record.
     if (!(row.length === 1 && row[0]!.trim() === "")) rows.push(row);
     row = [];

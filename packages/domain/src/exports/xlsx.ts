@@ -4,7 +4,8 @@ import { EXPORT_FILE_LIMITS, ExportFileError } from "./types.js";
 // A minimal .xlsx reader: names of sheets and the plain values of one sheet. It never evaluates a formula, never
 // follows a link, never resolves an XML entity, and unpacks only the parts it needs, under a fixed total size.
 
-const LIMITS = Object.freeze({ entries: 200, partBytes: 8 * 1024 * 1024, totalBytes: 16 * 1024 * 1024, cells: 200_000, sheets: 50, depth: 32, attributes: 40 });
+// The largest part in a real file is 12 KB. These sizes allow a year of daily rows many times over.
+const LIMITS = Object.freeze({ entries: 200, partBytes: 2 * 1024 * 1024, totalBytes: 4 * 1024 * 1024, cells: 100_000, sheets: 50, depth: 32, elements: 300_000, tagChars: 8192, nameChars: 100, attributes: 40 });
 const broken = (): never => { throw new ExportFileError("BROKEN_XLSX"); };
 const unsafe = (): never => { throw new ExportFileError("UNSAFE_XLSX"); };
 
@@ -49,41 +50,69 @@ function unescapeXml(value: string): string {
   });
 }
 
-interface Handler { open?(name: string, attributes: Map<string, string>, depth: number): void; text?(value: string): void; close?(name: string): void }
+interface Handler { open?(name: string, attributes: Map<string, string>): void; text?(value: string): void; close?(name: string): void }
 const local = (name: string) => name.slice(name.indexOf(":") + 1);
+const SPACE = new Set([" ", "\t", "\r", "\n"]);
+
+/** One tag, read once from left to right: every character is looked at a fixed number of times. */
+function readTag(xml: string, from: number): { name: string; attributes: Map<string, string>; closing: boolean; empty: boolean; end: number } {
+  const stop = Math.min(xml.length, from + LIMITS.tagChars);
+  let at = from;
+  const space = () => { while (at < stop && SPACE.has(xml[at]!)) at += 1; };
+  const word = (): string => {
+    const start = at;
+    while (at < stop && /[A-Za-z0-9_:.-]/.test(xml[at]!)) at += 1;
+    if (at === start) broken();
+    if (at - start > LIMITS.nameChars) unsafe();
+    return xml.slice(start, at);
+  };
+  const closing = xml[at] === "/";
+  if (closing) at += 1;
+  const name = word();
+  const attributes = new Map<string, string>();
+  for (;;) {
+    space();
+    if (at >= stop) return xml.length > stop ? unsafe() : broken();
+    if (xml[at] === ">") return { name, attributes, closing, empty: false, end: at + 1 };
+    if (xml[at] === "/" && xml[at + 1] === ">" && !closing) return { name, attributes, closing, empty: true, end: at + 2 };
+    if (closing) broken();
+    const key = word();
+    space();
+    if (xml[at] !== "=") broken();
+    at += 1;
+    space();
+    const quote = xml[at];
+    if (quote !== "\"" && quote !== "'") broken();
+    const start = at += 1;
+    while (at < stop && xml[at] !== quote) at += 1;
+    if (at >= stop) return xml.length > stop ? unsafe() : broken();
+    if (attributes.has(key)) broken();
+    if (attributes.size >= LIMITS.attributes) unsafe();
+    attributes.set(key, unescapeXml(xml.slice(start, at)));
+    at += 1;
+  }
+}
 
 function walkXml(xml: string, handler: Handler): void {
   const stack: string[] = [];
-  let at = 0;
+  let at = 0, elements = 0;
   while (at < xml.length) {
     const open = xml.indexOf("<", at);
     const text = xml.slice(at, open < 0 ? xml.length : open);
     if (text && stack.length > 0) handler.text?.(unescapeXml(text));
     if (open < 0) break;
-    if (xml.startsWith("<?", open)) { at = xml.indexOf("?>", open); if (at < 0) broken(); at += 2; continue; }
-    if (xml.startsWith("<!--", open)) { at = xml.indexOf("-->", open + 4); if (at < 0) broken(); at += 3; continue; }
-    if (xml.startsWith("<![CDATA[", open)) { const end = xml.indexOf("]]>", open); if (end < 0) broken(); handler.text?.(xml.slice(open + 9, end)); at = end + 3; continue; }
+    if ((elements += 1) > LIMITS.elements) unsafe();
+    const past = (mark: string, from: number): number => { const end = xml.indexOf(mark, from); return end < 0 ? broken() : end; };
+    if (xml.startsWith("<?", open)) { at = past("?>", open) + 2; continue; }
+    if (xml.startsWith("<!--", open)) { at = past("-->", open + 4) + 3; continue; }
+    if (xml.startsWith("<![CDATA[", open)) { const end = past("]]>", open); handler.text?.(xml.slice(open + 9, end)); at = end + 3; continue; }
     if (xml[open + 1] === "!") unsafe(); // DOCTYPE and ENTITY
-    // The tag ends at the first > outside quotes.
-    let end = open + 1;
-    for (let quote = ""; ; end += 1) {
-      const char = xml[end];
-      if (char === undefined) broken();
-      if (quote) { if (char === quote) quote = ""; } else if (char === "\"" || char === "'") quote = char!; else if (char === ">") break;
-    }
-    const tag = xml.slice(open + 1, end);
-    at = end + 1;
-    if (tag.startsWith("/")) { if (stack.pop() !== tag.slice(1).trim()) broken(); handler.close?.(local(tag.slice(1).trim())); continue; }
-    const name = /^[A-Za-z_][\w:.-]*/.exec(tag)?.[0];
-    if (!name) return broken();
-    const attributes = new Map<string, string>();
-    for (const match of tag.slice(name.length).matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
-      if (attributes.size >= LIMITS.attributes) unsafe();
-      attributes.set(match[1]!, unescapeXml(match[2] ?? match[3] ?? ""));
-    }
-    handler.open?.(local(name), attributes, stack.length);
-    if (tag.endsWith("/")) handler.close?.(local(name));
-    else { stack.push(name); if (stack.length > LIMITS.depth) unsafe(); }
+    const tag = readTag(xml, open + 1);
+    at = tag.end;
+    if (tag.closing) { if (stack.pop() !== tag.name) broken(); handler.close?.(local(tag.name)); continue; }
+    handler.open?.(local(tag.name), tag.attributes);
+    if (tag.empty) handler.close?.(local(tag.name));
+    else { stack.push(tag.name); if (stack.length > LIMITS.depth) unsafe(); }
   }
   if (stack.length > 0) broken();
 }
