@@ -6,7 +6,9 @@ This protocol does not authorize a live request. P00.S02.T02 stays blocked until
 
 Prices below are the amounts on the X pricing page re-read on 2026-10-07. They are documentation, not this account's console rate. Recheck the console before any call. Evidence: [p00-s01-t02-provider-refresh.md](p00-s01-t02-provider-refresh.md).
 
-## Current gate
+> 2026-12-22: the requests below are now built and off by default. The executable steps, the ceiling and the stop rules are the "Operator X runbook" in [SECURITY_AND_OPERATIONS](../SECURITY_AND_OPERATIONS.md); the gate is [decision 0023](../decisions/0023-live-x-read-gate.md). The owner stated that day that the console shows free credits with auto-recharge off. No call has been made.
+
+## Current gate (2026-10-07)
 
 This installation has no developer app, credential, card, free-credit balance, grant expiry, or authenticated response on record. No `.env` file in `irl` contains X credentials. Live proof cannot start.
 

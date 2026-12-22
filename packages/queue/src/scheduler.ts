@@ -10,6 +10,7 @@ import {
   runtimeFor,
   type CollectionPurpose,
   type CollectorRegistry,
+  type CollectorRuntime,
   type PollingPolicy,
 } from "@ca/domain";
 import { COMMAND_ADMISSION_LOCK, listPollCandidates, outboundHold, providerAllowanceState, providerLimitsOpen, recoverStaleReservations, resetDiscoveryCheckpointWith, type AllowanceState } from "@ca/identity";
@@ -120,15 +121,18 @@ export async function runSchedulerTick(options: SchedulerOptions): Promise<TickR
         result.skipped.push({ accountId: row.account_id, purpose: row.purpose, reason, nextRunAt: nextRunAt.toISOString() });
       };
       if (row.connection_status !== "ACTIVE" || !row.adapter_version || !row.binding_id) { await skip("DISABLED", new Date(now.getTime() + cadence)); continue; }
-      let platform: string;
+      const source = options.registry.resolve(row.adapter_version);
+      if (row.purpose === "POST_METRICS" && source?.available && source.definition.postMetrics.withDiscovery) { await skip("WITH_DISCOVERY", new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)); continue; }
+      let runtime: CollectorRuntime;
       try {
-        platform = runtimeFor(options.registry, row.adapter_version, row.purpose).definition.platform;
+        runtime = runtimeFor(options.registry, row.adapter_version, row.purpose);
       } catch {
         await skip("CAPABILITY_UNAVAILABLE", new Date(now.getTime() + cadence));
         continue;
       }
-      if (!allowances.has(platform)) allowances.set(platform, await providerAllowanceState(client, { provider: platform, paidCollectionEnabled: options.paidCollectionEnabled, now }));
-      const allowance = allowances.get(platform)!;
+      // Keyed by adapter: a source with its own spending rule can be refused where another is not.
+      if (!allowances.has(row.adapter_version)) allowances.set(row.adapter_version, await providerAllowanceState(client, { provider: runtime.definition.platform, paidCollectionEnabled: options.paidCollectionEnabled, now, ...(runtime.spending ? { spending: runtime.spending } : {}) }));
+      const allowance = allowances.get(row.adapter_version)!;
       // Exhausted or expired credit stops automation visibly; nothing is bought and no other collector runs.
       if (allowance !== "AVAILABLE") { await skip(`BUDGET_PAUSED_${allowance}`, new Date(now.getTime() + cadence)); continue; }
       if (!limitsOpen.has(row.scope_id)) limitsOpen.set(row.scope_id, await providerLimitsOpen(client, { scopeId: row.scope_id }));

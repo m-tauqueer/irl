@@ -20,7 +20,7 @@ export interface LoadedTarget {
   bindingId: string;
   adapterVersion: string;
   capabilityVersion: string;
-  checkpoint: { pass?: number; pageCursor?: string | null; nextCursor?: string | null; complete?: boolean } | null;
+  checkpoint: { pass?: number; pageCursor?: string | null; nextCursor?: string | null; complete?: boolean; pages?: number } | null;
 }
 
 async function fenceTarget(client: pg.PoolClient, target: CollectionTarget, lock: "FOR UPDATE" | "FOR SHARE"): Promise<LoadedTarget> {

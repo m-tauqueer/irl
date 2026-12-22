@@ -2,20 +2,24 @@ import type pg from "pg";
 import { ContractError, SchemaError } from "@ca/contracts";
 import {
   DEFAULT_POLLING_POLICY,
-  ProviderCallError,
-  classifyProviderFailure,
   duePosts,
   postCadenceMs,
   postFieldsForAge,
+  ProviderAnswerError,
+  ProviderCallError,
+  ProviderNotSentError,
   runtimeFor,
   type CollectionPurpose,
   type CollectorRegistry,
   type CollectorRuntime,
+  type CollectorSession,
   type MetricDraft,
   type PollingPolicy,
+  type ProviderResponseMeta,
 } from "@ca/domain";
 import {
   AccountBusyError,
+  UncertainUsageError,
   admitProviderAttempt,
   captureCollectionResponse,
   commitAccountMetrics,
@@ -27,8 +31,11 @@ import {
   listPollCandidates,
   loadCollectionTarget,
   markReservationDispatched,
+  noteProviderResponse,
   openCollectionRun,
   reconcileReservation,
+  resetDiscoveryCheckpoint,
+  settleProviderFailure,
   type CollectionTarget,
   type LoadedTarget,
 } from "@ca/identity";
@@ -43,6 +50,8 @@ export interface CollectionOptions {
   paidCollectionEnabled: boolean;
   /** The scoped system principal recorded for scheduled work. */
   workerId: string;
+  /** Opens an account's saved login for one admitted call. A runtime that needs one refuses without it. */
+  openSession?: (target: { scopeId: string; accountId: string; generation: number }) => Promise<CollectorSession>;
   policy?: PollingPolicy;
   clock?: () => Date;
   /** The outbound call deadline; the dispatch lease is longer, so a live call never outlives its lease. */
@@ -85,6 +94,8 @@ interface CapturedDiscovery extends CapturedBase {
   pageCursor: string | null;
   nextCursor: string | null;
   excluded: number;
+  /** The pass ended at its page limit although the provider had more. */
+  truncated?: boolean;
   posts: Array<{ externalPostId: string; publishedAt: string; observationKey: string; metrics: MetricDraft[] }>;
 }
 
@@ -195,7 +206,7 @@ async function callProvider(
   // Plan the one outbound call this attempt makes.
   let resources = 1;
   let postPlan: { externalPostIds: string[]; request: string[]; windowExpired: string[] } | null = null;
-  let discoveryPlan: { pass: number; cursor: string | null } | null = null;
+  let discoveryPlan: { pass: number; cursor: string | null; lastPage: boolean } | null = null;
   if (purpose === "POST_METRICS") {
     const candidates = await listPollCandidates(options.pool, { scopeId: target.scopeId, accountId: target.accountId, now, maxPostAgeMs: input.policy.maxPostAgeMs });
     const due = duePosts(input.policy, { now, posts: candidates, limit: candidates.length });
@@ -216,13 +227,18 @@ async function callProvider(
     postPlan = { externalPostIds: batch.map((post) => post.externalPostId), request: fields.request, windowExpired: fields.windowExpired };
     resources = batch.length;
   } else if (purpose === "DISCOVERY") {
-    const checkpoint = loaded.checkpoint;
+    let checkpoint = loaded.checkpoint;
+    if (checkpoint?.complete && target.actorUserId && runtime.definition.postMetrics.withDiscovery) {
+      // A person asked for new counts, and here they come with the list: read it again from the top.
+      const { pass } = await resetDiscoveryCheckpoint(options.pool, { workerId: options.workerId, scopeId: target.scopeId, accountId: target.accountId, bindingId: loaded.bindingId, generation: target.generation });
+      checkpoint = { pass };
+    }
     if (checkpoint?.complete) {
       // The scheduler starts the next pass; a job for a finished pass has nothing to do.
       await finishIdleRun(options.pool, { scopeId: target.scopeId, runId: input.runId, now, reason: "PASS_COMPLETE" });
       return null;
     }
-    discoveryPlan = { pass: checkpoint?.pass ?? 0, cursor: checkpoint?.nextCursor ?? null };
+    discoveryPlan = { pass: checkpoint?.pass ?? 0, cursor: checkpoint?.nextCursor ?? null, lastPage: (checkpoint?.pages ?? 0) + 1 >= (runtime.definition.discovery?.maxPagesPerPass ?? Number.POSITIVE_INFINITY) };
     resources = runtime.definition.discovery?.pageSize ?? 1;
   }
 
@@ -261,6 +277,7 @@ async function callProvider(
       attempt,
       estimate: { units: runtime.estimateUnits(purpose, resources), pricingVersion: runtime.pricingVersion, capabilityVersion: runtime.definition.capabilityVersion },
       paidCollectionEnabled: options.paidCollectionEnabled,
+      ...(runtime.spending ? { spending: runtime.spending } : {}),
       now,
       leaseMs,
     });
@@ -272,20 +289,28 @@ async function callProvider(
       throw new TransientJobError();
     }
     // Exhausted or expired allowance, rate-limit hold or cooldown: no call, no fallback.
-    await fail(error instanceof ContractError ? error.code : "ADMISSION_FAILED");
+    await fail(error instanceof UncertainUsageError ? "USAGE_UNCERTAIN" : error instanceof ContractError ? error.code : "ADMISSION_FAILED");
     throw error;
   }
 
+  let session: CollectorSession | undefined;
   try {
+    // Only an admitted call opens (and if needed refreshes) the login; it goes to the runtime and nowhere else.
+    if (runtime.needsSession) {
+      if (!options.openSession) throw new ContractError("CAPABILITY_UNAVAILABLE");
+      session = await options.openSession({ scopeId: target.scopeId, accountId: target.accountId, generation: target.generation });
+    }
     await markReservationDispatched(options.pool, {
       reservationId, runId: input.runId, endpointFamily: purpose.toLowerCase(), generation: target.generation,
-      paidCollectionEnabled: options.paidCollectionEnabled, leaseMs,
+      paidCollectionEnabled: options.paidCollectionEnabled, leaseMs, ...(runtime.spending ? { spending: runtime.spending } : {}),
       ...(target.actorUserId ? { actorUserId: target.actorUserId } : {}), now: clock(),
     });
   } catch (error) {
     // Nothing left: release the unsent reservation.
     await reconcileReservation(options.pool, { reservationId, outcome: "FAILED", evidenceSource: "ESTIMATE", detail: "NOT_DISPATCHED", now: clock() }).catch(ignoreConflict);
-    await fail(error instanceof ContractError ? error.code : "DISPATCH_REFUSED");
+    // A login that cannot be opened or renewed any more (a renewal whose result was lost, an unreadable secret) needs a
+    // person. Without this the account would look connected and offer no way to connect again.
+    await fail(error instanceof ContractError ? error.code : "DISPATCH_REFUSED", { reauthorize: runtime.needsSession === true && error instanceof ContractError && error.code === "REAUTH_REQUIRED" });
     throw error;
   }
 
@@ -297,12 +322,14 @@ async function callProvider(
     timer = setTimeout(() => { controller.abort(); reject(new Error("provider call timed out")); }, callTimeoutMs);
     timer.unref();
   });
-  const callContext = { scopeId: target.scopeId, accountId: target.accountId, bindingId: loaded.bindingId, signal: controller.signal };
+  const callContext = { scopeId: target.scopeId, accountId: target.accountId, bindingId: loaded.bindingId, signal: controller.signal, ...(session ? { session } : {}) };
+  let meta: ProviderResponseMeta | undefined;
   let captured: Captured;
   try {
     if (purpose === "POST_METRICS") {
       const plan = postPlan!;
       const response = await Promise.race([runtime.fetchPostMetrics(callContext, { externalPostIds: plan.externalPostIds, fields: plan.request }), deadline]);
+      meta = response.meta;
       captured = {
         purpose, reservationId, observedAt: response.observedAt.toISOString(), collectedAt: ingestedAt(clock(), response.observedAt), reportedUnits: response.reportedUnits?.toString() ?? null,
         requestedFields: plan.request, windowExpiredFields: plan.windowExpired,
@@ -311,6 +338,7 @@ async function callProvider(
       };
     } else if (purpose === "ACCOUNT_METRICS") {
       const response = await Promise.race([runtime.fetchAccountMetrics(callContext), deadline]);
+      meta = response.meta;
       captured = {
         purpose, reservationId, observedAt: response.observedAt.toISOString(), collectedAt: ingestedAt(clock(), response.observedAt), reportedUnits: response.reportedUnits?.toString() ?? null,
         requestedFields: runtime.definition.accountMetrics.fields, observationKey: response.observationKey, metrics: response.metrics,
@@ -318,40 +346,30 @@ async function callProvider(
     } else {
       const plan = discoveryPlan!;
       const response = await Promise.race([runtime.discoverPage(callContext, plan.cursor), deadline]);
+      meta = response.meta;
       const eligible = response.posts.filter((post) => post.kind === "post" && post.publishedAt !== null);
       captured = {
         purpose, reservationId, observedAt: response.observedAt.toISOString(), collectedAt: ingestedAt(clock(), response.observedAt), reportedUnits: response.reportedUnits?.toString() ?? null,
-        pass: plan.pass, pageCursor: plan.cursor, nextCursor: response.nextCursor, excluded: response.posts.length - eligible.length,
+        pass: plan.pass, pageCursor: plan.cursor, nextCursor: plan.lastPage ? null : response.nextCursor, excluded: response.posts.length - eligible.length, truncated: plan.lastPage && response.nextCursor !== null,
         posts: eligible.map((post) => ({ externalPostId: post.externalPostId, publishedAt: post.publishedAt!.toISOString(), observationKey: post.observationKey, metrics: post.metrics })),
       };
     }
   } catch (error) {
-    if (error instanceof ProviderCallError) {
-      const failure = classifyProviderFailure({ status: error.status, retryAfterSeconds: error.retryAfterSeconds });
-      // A provider error answer is a known outcome; a 5xx may have been processed, so it stays reserved.
-      await record(() => reconcileReservation(options.pool, {
-        reservationId,
-        outcome: failure.kind === "TRANSIENT" ? "UNCERTAIN" : "FAILED",
-        evidenceSource: failure.kind === "TRANSIENT" ? "ESTIMATE" : "PROVIDER",
-        detail: failure.kind,
-        now: clock(),
-      })).catch(ignoreConflict);
-      const holdMs = failure.kind === "THROTTLE" ? (failure.retryAfterMs ?? 15 * 60 * 1000) : 0;
-      await record(() => fail(failure.kind, { holdUntil: holdMs > 0 ? new Date(clock().getTime() + holdMs) : null, reauthorize: failure.connectionStatus === "REAUTH_REQUIRED" }));
-      if (failure.kind === "TRANSIENT") throw new TransientJobError();
-      throw new PermanentJobError();
-    }
+    const classified = error instanceof ProviderCallError || error instanceof ProviderNotSentError || error instanceof ProviderAnswerError;
     if (error instanceof ContractError && !controller.signal.aborted) {
       // The runtime refused the call itself. The attempt was already marked dispatched, so a refusal known only
-      // locally stays UNCERTAIN (conservative) unless it never left; live X refuses earlier, at runtimeFor.
+      // locally stays UNCERTAIN (conservative) unless it never left; a source that is off refuses earlier, at runtimeFor.
       await reconcileReservation(options.pool, { reservationId, outcome: "FAILED", evidenceSource: "ESTIMATE", detail: error.code, now: clock() }).catch(ignoreConflict);
       await fail(error.code);
       throw error;
     }
-    // Timeout, abort, a malformed response or a transport failure after dispatch: the outcome is unknown
-    // and stays reserved.
-    await record(() => reconcileReservation(options.pool, { reservationId, outcome: "FAILED", evidenceSource: "ESTIMATE", detail: "TIMEOUT", now: clock() })).catch(ignoreConflict);
-    await record(() => fail("TIMEOUT"));
+    // Anything unclassified after dispatch (timeout, abort, a broken connection) has an unknown outcome and stays reserved.
+    const settled = await record(() => settleProviderFailure(options.pool, { reservationId, error, now: clock() }));
+    if (settled.meta) await noteProviderResponse(options.pool, { reservationId, meta: settled.meta, now: clock() }).catch(() => undefined);
+    await record(() => fail(settled.reason, { holdUntil: settled.holdMs > 0 ? new Date(clock().getTime() + settled.holdMs) : null, reauthorize: settled.reauthorize }));
+    // Under a rule that stops on lost calls, an uncertain one is not repeated: the operator counts it first.
+    if (classified && !settled.transient) throw new PermanentJobError();
+    if (settled.outcome === "UNCERTAIN" && runtime.spending?.stopOnUncertain) throw new PermanentJobError();
     throw new TransientJobError();
   } finally {
     clearTimeout(timer);
@@ -375,6 +393,7 @@ async function callProvider(
   }
   // A replay after a lost acknowledgement finds it settled already.
   await record(settle).catch(ignoreConflict);
+  if (meta) await noteProviderResponse(options.pool, { reservationId, meta, now: clock() }).catch(() => undefined);
   return captured;
 }
 
@@ -414,11 +433,13 @@ async function persist(
       let page: { postIds: string[]; skippedBeforeCutoff: number; skippedInactive: number } | null = null;
       try {
         page = await commitDiscoveryPage(options.pool, {
-          ...(target.actorUserId ? { actorUserId: target.actorUserId } : { workerId: options.workerId }),
+          workerId: options.workerId,
+          ...(target.actorUserId ? { requesterUserId: target.actorUserId } : {}),
           scopeId: target.scopeId,
           accountId: target.accountId,
           bindingId: input.loaded.bindingId,
           generation: target.generation,
+          sourceVersion: input.runtime.adapterVersion,
           pageCursor: captured.pageCursor,
           nextCursor: captured.nextCursor,
           posts: captured.posts.map((post) => ({ externalPostId: post.externalPostId, publishedAt: new Date(post.publishedAt), observedAt, collectedAt, observationKey: post.observationKey, metrics: post.metrics })),
@@ -436,7 +457,7 @@ async function persist(
         runId: input.runId,
         now: finishedAt,
         nextRunAt: captured.nextCursor === null ? new Date(finishedAt.getTime() + input.policy.discoveryEveryMs) : finishedAt,
-        counts: { posts: page?.postIds.length ?? null, skippedBeforeCutoff: page?.skippedBeforeCutoff ?? null, skippedInactive: page?.skippedInactive ?? null, excluded: captured.excluded, complete: captured.nextCursor === null },
+        counts: { posts: page?.postIds.length ?? null, skippedBeforeCutoff: page?.skippedBeforeCutoff ?? null, skippedInactive: page?.skippedInactive ?? null, excluded: captured.excluded, truncated: captured.truncated ?? false, complete: captured.nextCursor === null },
       });
     }
   } catch (error) {

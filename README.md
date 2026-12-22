@@ -14,7 +14,7 @@ The initial company deployment uses Google Workspace login, private personal sco
 
 Works today: Google Workspace sign-in (tested with invented identities, not yet with a real company), private and shared scopes, hand-entered and imported counts, analytics, optional AI reports (off by default; never tried with a real provider), export, erasure, encrypted backup and restore.
 
-Does not work yet: automatic collection. X login can be saved, but nothing is read from X. LinkedIn and Instagram are not available. External APIs and AI providers may cost money; irl never buys anything.
+Does not work yet: automatic collection. A read path for your own X account is built, off by default and never tried against X. LinkedIn and Instagram are not available. External APIs and AI providers may cost money; irl never buys anything.
 
 **There is no license yet**, so the code may not be reused or passed on. See the [distribution review](docs/DISTRIBUTION.md).
 

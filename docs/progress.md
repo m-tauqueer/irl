@@ -76,7 +76,7 @@ The table below preserves historical implementation evidence. Where it previousl
 | P10.S01.T01–T02 | BLOCKED | 2026-12-22: Meta's documentation reviewed; candidate route and metric meanings recorded (decision 0022). Waits on a real professional account and Meta app, authorized probes, the messages-permission check, the owner's AI decision and P09. Evidence: `docs/evidence/p10.md`. |
 | P10.S02.T01–T02, P10.S03.T01 | BLOCKED | 2026-12-22: local scope is contracts, fixtures and labels; no login is enabled. Waits on an accepted route and repeated real observations. Evidence: `docs/evidence/p10.md`. |
 | P10.S03.T02 | BLOCKED | Needs a full real-account lifecycle and owner acceptance. No local part. |
-| P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
+| P00.S02.T02 | BLOCKED | 2026-12-22: the owner stated that the console shows free credits with auto-recharge off. The live read path, its gate, the preflight and the runbook are built and tested on fixtures; no X request was sent. Waits for the owner to run the operator X runbook. Evidence: `docs/evidence/x-timeseries.md`, decision 0023. |
 | P01.S03.T04 | DONE | 2026-12-21. Next.js 16.4.6, NestJS 12.7.3, Prisma 7.10.1 and same-major overrides. `pnpm audit` clean; 102/102 tests. Evidence: `docs/evidence/p01-s03-t04.md`. |
 
 ## Runtime pins prepared for P01

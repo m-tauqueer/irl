@@ -16,6 +16,7 @@ export const OPERATOR_ENV_KEYS = [
   "GOOGLE_ALLOWED_HOSTED_DOMAINS",
   "X_CLIENT_ID",
   "X_CLIENT_SECRET",
+  "X_LIVE_READS",
   "LINKEDIN_CLIENT_ID",
   "LINKEDIN_CLIENT_SECRET",
   "META_APP_ID",
@@ -47,6 +48,8 @@ export interface OperatorConfig {
   googleAllowedHostedDomains: string[];
   xClientId?: string;
   xClientSecret?: string;
+  /** The separate opt-in for reading X (decision 0023). A configured X login alone never reads anything. */
+  xLiveReads: boolean;
   linkedinClientId?: string;
   linkedinClientSecret?: string;
   metaAppId?: string;
@@ -177,6 +180,12 @@ export function loadOperatorConfig(env: Record<string, string | undefined> = pro
     invalid.push("PAID_COLLECTION_ENABLED");
   }
 
+  // Reading X needs its own switch and a configured login, and never runs next to paid collection.
+  const xLiveReads = env.X_LIVE_READS === "true";
+  if ((env.X_LIVE_READS !== undefined && env.X_LIVE_READS !== "true" && env.X_LIVE_READS !== "false") || (xLiveReads && (!present(env.X_CLIENT_ID) || !present(env.X_CLIENT_SECRET) || paidCollectionEnabled))) {
+    invalid.push("X_LIVE_READS");
+  }
+
   const unique = [...new Set(invalid)];
   if (unique.length > 0 || nodeEnv === undefined || deployedAt === undefined || domains === undefined) {
     throw new ConfigError(unique.length > 0 ? unique : ["OPERATOR_CONFIG"]);
@@ -196,6 +205,7 @@ export function loadOperatorConfig(env: Record<string, string | undefined> = pro
     googleClientSecret: env.GOOGLE_CLIENT_SECRET ?? "",
     googleAllowedHostedDomains: domains,
     ...(present(env.X_CLIENT_ID) ? { xClientId: env.X_CLIENT_ID, xClientSecret: env.X_CLIENT_SECRET } : {}),
+    xLiveReads,
     ...(present(env.LINKEDIN_CLIENT_ID)
       ? { linkedinClientId: env.LINKEDIN_CLIENT_ID, linkedinClientSecret: env.LINKEDIN_CLIENT_SECRET }
       : {}),

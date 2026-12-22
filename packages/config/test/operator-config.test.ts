@@ -187,3 +187,14 @@ test("live model calls need their own switch; AI_ENABLED alone leaves it off", (
     assert.throws(() => loadOperatorConfig(env), (error: unknown) => error instanceof ConfigError && error.keys.includes("AI_LIVE_DISPATCH"));
   }
 });
+
+test("reading X is a second switch: off by default, never without a configured login or next to paid collection", () => {
+  const x = { ...validEnv(), X_CLIENT_ID: "id", X_CLIENT_SECRET: "secret" };
+  assert.equal(loadOperatorConfig(validEnv()).xLiveReads, false);
+  assert.equal(loadOperatorConfig(x).xLiveReads, false);
+  assert.equal(loadOperatorConfig({ ...x, X_LIVE_READS: "false" }).xLiveReads, false);
+  assert.equal(loadOperatorConfig({ ...x, X_LIVE_READS: "true" }).xLiveReads, true);
+  for (const env of [{ ...x, X_LIVE_READS: "yes" }, { ...x, X_LIVE_READS: "" }, { ...validEnv(), X_LIVE_READS: "true" }, { ...x, X_LIVE_READS: "true", PAID_COLLECTION_ENABLED: "true" }]) {
+    assert.throws(() => loadOperatorConfig(env), (error: unknown) => error instanceof ConfigError && error.keys.includes("X_LIVE_READS"));
+  }
+});

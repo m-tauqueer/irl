@@ -52,7 +52,7 @@ On the Accounts page, use "Add an account by hand". Then add posts and counts by
 
 ## Optional parts
 
-**X login.** Create an app in the X developer console with read permission and the callback address `APP_BASE_URL/api/v1/oauth/callback`. Set `X_CLIENT_ID` and `X_CLIENT_SECRET`, then `docker compose up -d`. This only saves an encrypted login. Do not buy X credits for irl today.
+**X login.** Create an app in the X developer console with read permission and the callback address `APP_BASE_URL/api/v1/oauth/callback`. Set `X_CLIENT_ID` and `X_CLIENT_SECRET`, then `docker compose up -d`. This only saves an encrypted login. Reading your own profile and newest posts is a separate switch, has never been tried against X, and needs free credits: follow the [operator X runbook](SECURITY_AND_OPERATIONS.md#operator-x-runbook). Do not buy X credits for irl today.
 
 **AI reports.** One provider and one key serve the whole installation. A key alone sends nothing: a second switch, a price list and limits are needed too. Follow the [operator AI runbook](SECURITY_AND_OPERATIONS.md#operator-ai-runbook).
 

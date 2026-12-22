@@ -30,12 +30,14 @@ async function fence(client: pg.PoolClient, input: { scopeId: string; accountId:
   }
 }
 
-async function actor(client: pg.PoolClient, input: { actorUserId?: string; workerId?: string; scopeId: string }): Promise<void> {
+async function actor(client: pg.PoolClient, input: { actorUserId?: string; workerId?: string; requesterUserId?: string; scopeId: string }): Promise<void> {
   if (input.actorUserId) {
     await authorize(client, input.actorUserId, input.scopeId, "manage_connector");
     return;
   }
   if (!input.workerId) throw new ContractError("UNAUTHENTICATED");
+  // The worker commits what a member asked for; the member must still be allowed to ask.
+  if (input.requesterUserId) await authorize(client, input.requesterUserId, input.scopeId, "refresh");
 }
 
 interface DiscoveryCheckpoint {
@@ -44,6 +46,8 @@ interface DiscoveryCheckpoint {
   nextCursor?: string | null;
   /** True once a page with no next cursor committed: the pass reached the end of the provider list. */
   complete?: boolean;
+  /** Pages committed in this pass. */
+  pages?: number;
 }
 
 /**
@@ -83,10 +87,14 @@ export async function commitDiscoveryPage(
   input: {
     actorUserId?: string;
     workerId?: string;
+    /** The person whose refresh the worker is committing. */
+    requesterUserId?: string;
     scopeId: string;
     accountId: string;
     bindingId: string;
     generation: number;
+    /** The adapter that read this page. */
+    sourceVersion?: string;
     pageCursor: string | null;
     /** Null on the last page of a pass. */
     nextCursor: string | null;
@@ -156,6 +164,8 @@ export async function commitDiscoveryPage(
       // An observation can never precede the stored publication time.
       if (existing.published_at && post.observedAt.getTime() < existing.published_at.getTime()) throw new ContractError("VALIDATION_ERROR");
       postIds.push(existing.id);
+      // A post listed without a single count is known, but nothing was measured: no snapshot, no freshness.
+      if (!post.metrics.some((metric) => metric.availability === "PRESENT")) continue;
       const metrics = metricColumns(post.metrics, "official", "post");
       const quality = post.metrics.some((metric) => metric.quality === "APPROXIMATE") ? "APPROXIMATE" : "EXACT";
       // Provider observation keys are scoped to this account, so equal keys elsewhere never collide.
@@ -166,7 +176,7 @@ export async function commitDiscoveryPage(
          ON CONFLICT (observation_key) DO NOTHING`,
         [
           randomUUID(), input.scopeId, input.accountId, existing.id, input.bindingId, runId, observationKey,
-          post.observedAt, post.collectedAt, "official", JSON.stringify(metrics.metadata),
+          post.observedAt, post.collectedAt, input.sourceVersion ?? "official", JSON.stringify(metrics.metadata),
           metrics.columns.impressions ?? null, metrics.columns.likes ?? null, metrics.columns.replies ?? null, metrics.columns.reposts ?? null, quality,
         ],
       );
@@ -186,8 +196,9 @@ export async function commitDiscoveryPage(
     input.beforeCheckpoint?.();
     await client.query(
       "UPDATE scope_accounts SET discovery_checkpoint = $3::jsonb WHERE id = $1 AND scope_id = $2",
-      [input.accountId, input.scopeId, JSON.stringify({ pass, pageCursor: input.pageCursor, nextCursor: input.nextCursor, complete: input.nextCursor === null })],
+      [input.accountId, input.scopeId, JSON.stringify({ pass, pageCursor: input.pageCursor, nextCursor: input.nextCursor, complete: input.nextCursor === null, pages: (checkpoint.rows[0]?.discovery_checkpoint?.pages ?? 0) + 1 })],
     );
+    await client.query("UPDATE scope_accounts SET tracking_started_at = COALESCE(tracking_started_at, $3) WHERE id = $1 AND scope_id = $2 AND $4", [input.accountId, input.scopeId, input.posts[0]?.observedAt ?? null, postIds.length > 0]);
     return { runId, postIds, skippedBeforeCutoff, skippedInactive };
   });
 }

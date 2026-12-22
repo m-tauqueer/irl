@@ -8,6 +8,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/main.js",
     "credentials:reencrypt": "node dist/reencrypt-credentials.js",
+    "x:preflight": "node dist/x-live.js preflight",
+    "x:count-lost-calls": "node dist/x-live.js count-lost-calls",
     "outbound:status": "node dist/outbound.js status",
     "outbound:hold": "node dist/outbound.js hold",
     "outbound:resume": "node dist/outbound.js resume"

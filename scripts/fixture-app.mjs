@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
  * The built web app and the real API on a disposable database (dropped and recreated on every start) with fixture
  * sessions. Configuration comes from this process only; no .env file is read. Needs `pnpm build` first.
  */
-export async function startFixtureApp({ databaseName = "irl_fixture_app", webPort = 3100, apiPort = 3101, quiet = false, writeReports = false, ai = "fixture" } = {}) {
+export async function startFixtureApp({ databaseName = "irl_fixture_app", webPort = 3100, apiPort = 3101, quiet = false, writeReports = false, ai = "fixture", x = "unset" } = {}) {
   if (!/^irl_fixture\w*$/.test(databaseName)) throw new Error("the database name must start with irl_fixture");
   const pg = createRequire(join(root, "apps/api/package.json"))("pg");
   const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://irl:irl_local_test@127.0.0.1:5433/postgres";
@@ -31,7 +31,8 @@ export async function startFixtureApp({ databaseName = "irl_fixture_app", webPor
     INSTALLATION_DEPLOYED_AT: "2026-01-01T00:00:00.000Z", SESSION_SECRET: "fixture-only-".padEnd(32, "0"),
     CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"), CREDENTIAL_ENCRYPTION_KEY_ID: "fixture",
     GOOGLE_CLIENT_ID: "fixture-client", GOOGLE_CLIENT_SECRET: "fixture-secret", GOOGLE_ALLOWED_HOSTED_DOMAINS: "example.com",
-    IRL_FIXTURE_IDS: idsFile, IRL_FIXTURE_WRITE_REPORTS: String(writeReports), IRL_FIXTURE_AI: ai, IRL_UI_GALLERY: "true", NEXT_TELEMETRY_DISABLED: "1",
+    IRL_FIXTURE_IDS: idsFile, IRL_FIXTURE_WRITE_REPORTS: String(writeReports), IRL_FIXTURE_AI: ai, IRL_FIXTURE_X_CHECK: x === "off" ? "off" : "on",
+    ...(x === "unset" ? {} : { X_CLIENT_ID: "fixture-x", X_CLIENT_SECRET: "fixture-x-secret" }), IRL_UI_GALLERY: "true", NEXT_TELEMETRY_DISABLED: "1",
   };
   await admin(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`, `CREATE DATABASE "${databaseName}"`);
   execFileSync("pnpm", ["--dir", root, "--filter", "@ca/database", "exec", "prisma", "migrate", "deploy"], { env, stdio: "pipe" });

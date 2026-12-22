@@ -7,6 +7,7 @@ import { authorize } from "./access.js";
 import { assertOutboundAllowed } from "./outbound.js";
 import { encryptString, randomToken, sha256, type CredentialKeyring } from "./crypto.js";
 import { openStoredSecret } from "./credentials.js";
+import { meteredIdentityCall } from "./identity-call.js";
 
 const INSTALLATION_ID = "00000000-0000-4000-8000-000000000001";
 const OAUTH_TTL_MS = 10 * 60 * 1000;
@@ -368,6 +369,8 @@ interface StubLogin {
   credentialVersion: number;
   keyId: string;
   envelopeVersion: number;
+  bindingId: string;
+  expiresAt: Date | null;
 }
 
 // The stub must hold a live provider login saved by an authorized OAuth attempt for this account.
@@ -376,10 +379,22 @@ async function lockStub(client: pg.PoolClient, input: { actorUserId: string; sco
   const account = await lockAccount(client, input.scopeId, input.accountId);
   if (account.identity_status !== "UNVERIFIED") throw new ContractError("CONFLICT");
   await assertStubPosts(client, input.scopeId, account.id, posts);
+  return savedLogin(client, input.scopeId, account);
+}
+
+/** A verified account whose connection ended, holding a login that was saved since. */
+async function lockReturning(client: pg.PoolClient, input: { actorUserId: string; scopeId: string; accountId: string }): Promise<StubLogin> {
+  await authorize(client, input.actorUserId, input.scopeId, "manage_connector");
+  const account = await lockAccount(client, input.scopeId, input.accountId);
+  if (account.identity_status !== "VERIFIED" || (account.connection_status !== "DISCONNECTED" && account.connection_status !== "REAUTH_REQUIRED")) throw new ContractError("CONFLICT");
+  return savedLogin(client, input.scopeId, account);
+}
+
+async function savedLogin(client: pg.PoolClient, scopeId: string, account: AccountRow): Promise<StubLogin> {
   const login = await client.query<{
-    generation: number; credential_id: string; access_ciphertext: Buffer; credential_version: number; encryption_key_version: string; envelope_version: number;
+    generation: number; credential_id: string; access_ciphertext: Buffer; credential_version: number; encryption_key_version: string; envelope_version: number; binding_id: string; expires_at: Date | null;
   }>(
-    `SELECT scope_accounts.generation, credentials.id AS credential_id, credentials.access_ciphertext, credentials.credential_version,
+    `SELECT scope_accounts.generation, credentials.id AS credential_id, credentials.access_ciphertext, credentials.credential_version, collector_bindings.id AS binding_id, credentials.expires_at,
             credentials.encryption_key_version, credentials.envelope_version
      FROM scope_accounts
      JOIN collector_bindings ON collector_bindings.account_id = scope_accounts.id AND collector_bindings.scope_id = scope_accounts.scope_id
@@ -388,14 +403,58 @@ async function lockStub(client: pg.PoolClient, input: { actorUserId: string; sco
        AND credentials.scope_id = scope_accounts.scope_id AND credentials.revoked_at IS NULL
      WHERE scope_accounts.id = $1 AND scope_accounts.scope_id = $2
      ORDER BY collector_bindings.created_at DESC, credentials.id LIMIT 1`,
-    [account.id, input.scopeId],
+    [account.id, scopeId],
   );
   const row = login.rows[0];
   if (!row) throw new ContractError("REAUTH_REQUIRED");
   return {
     account, generation: row.generation, credentialId: row.credential_id, accessCiphertext: row.access_ciphertext,
     credentialVersion: row.credential_version, keyId: row.encryption_key_version, envelopeVersion: row.envelope_version,
+    bindingId: row.binding_id, expiresAt: row.expires_at,
   };
+}
+
+interface AskedPlatform {
+  collector: IdentityEvidenceCollector;
+  identity: VerifiedSocialIdentity;
+  authors: Awaited<ReturnType<IdentityEvidenceCollector["lookupPostAuthors"]>>;
+}
+
+/** Opens the saved login and asks the platform. A collector that reaches a provider is counted call by call. */
+async function askPlatform(pool: pg.Pool, input: { actorUserId: string; scopeId: string; keyring: CredentialKeyring; adapter: IdentityEvidenceAdapter }, login: StubLogin, externalPostIds: string[]): Promise<AskedPlatform> {
+  const accessToken = openStoredSecret(input.keyring, {
+    scopeId: input.scopeId, accountId: login.account.id, credentialId: login.credentialId, provider: login.account.platform,
+    credentialVersion: login.credentialVersion, field: "access",
+  }, login.accessCiphertext, { envelopeVersion: login.envelopeVersion, keyId: login.keyId });
+  try {
+    const collector = input.adapter({ accessToken });
+    const metering = collector.metering;
+    if (process.env.NODE_ENV === "production" && (isFixtureEvidence(collector) || !metering)) throw new ContractError("CAPABILITY_UNAVAILABLE");
+    let ask = <T>(_units: bigint, call: (signal?: AbortSignal) => Promise<T>): Promise<T> => call();
+    if (metering) {
+      // A login that has ended, or whose end is unknown, is refused here instead of paying for the refusal.
+      if (!login.expiresAt || login.expiresAt.getTime() - Date.now() < 60_000) throw new ContractError("REAUTH_REQUIRED");
+      const target = { actorUserId: input.actorUserId, scopeId: input.scopeId, accountId: login.account.id, generation: login.generation, provider: login.account.platform, metering, operationId: randomUUID() };
+      let attempt = 0;
+      ask = (units, call) => meteredIdentityCall(pool, target, attempt += 1, units, call);
+    }
+    const identity = identityOf(await ask(metering?.profileUnits ?? 0n, (signal) => collector.resolveAuthenticatedProfile(signal)));
+    const authors = externalPostIds.length > 0 ? await ask(metering?.postUnits ?? 0n, (signal) => collector.lookupPostAuthors(externalPostIds, signal)) : [];
+    if (identity.platform !== login.account.platform) throw new ContractError("CONFLICT");
+    return { collector, identity, authors };
+  } catch (error) {
+    if (error instanceof ContractError) throw error;
+    throw new ContractError("SERVICE_UNAVAILABLE");
+  }
+}
+
+function sameLogin(left: StubLogin, right: StubLogin): boolean {
+  return left.generation === right.generation && left.credentialId === right.credentialId && left.credentialVersion === right.credentialVersion;
+}
+
+/** From here on the binding may be used for collection. */
+async function grantReads(client: pg.PoolClient, bindingId: string, collector: IdentityEvidenceCollector): Promise<void> {
+  if (collector.metering) await client.query("UPDATE collector_bindings SET capability_version = $2 WHERE id = $1", [bindingId, collector.metering.grants]);
 }
 
 export type UpgradeOutcome =
@@ -433,23 +492,7 @@ export async function upgradeManualAccount(
     await assertOutboundAllowed(client);
     return locked;
   });
-  const accessToken = openStoredSecret(input.keyring, {
-    scopeId: input.scopeId, accountId: login.account.id, credentialId: login.credentialId, provider: login.account.platform,
-    credentialVersion: login.credentialVersion, field: "access",
-  }, login.accessCiphertext, { envelopeVersion: login.envelopeVersion, keyId: login.keyId });
-  let collector: IdentityEvidenceCollector;
-  let identity: VerifiedSocialIdentity;
-  let authors: Awaited<ReturnType<IdentityEvidenceCollector["lookupPostAuthors"]>>;
-  try {
-    collector = input.adapter({ accessToken });
-    if (process.env.NODE_ENV === "production" && isFixtureEvidence(collector)) throw new ContractError("CAPABILITY_UNAVAILABLE");
-    identity = identityOf(await collector.resolveAuthenticatedProfile());
-    authors = posts.length > 0 ? await collector.lookupPostAuthors(posts.map((post) => post.externalPostId)) : [];
-  } catch (error) {
-    if (error instanceof ContractError) throw error;
-    throw new ContractError("SERVICE_UNAVAILABLE");
-  }
-  if (identity.platform !== login.account.platform) throw new ContractError("CONFLICT");
+  const { collector, identity, authors } = await askPlatform(pool, input, login, posts.map((post) => post.externalPostId));
   const authorship = verifyDeclaredAuthorship(identity, posts.map((post) => post.externalPostId), authors);
   const verified = posts.filter((post) => authorship.verified.includes(post.externalPostId));
   const record = { scopeId: input.scopeId, accountId: input.accountId, actorUserId: input.actorUserId, collector };
@@ -465,7 +508,7 @@ export async function upgradeManualAccount(
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [profileKey(identity)]);
       const current = await lockStub(client, input, posts);
       // A disconnect, relink or replaced login while the provider answered invalidates the evidence.
-      if (current.generation !== login.generation || current.credentialId !== login.credentialId || current.credentialVersion !== login.credentialVersion) throw new ContractError("CONFLICT");
+      if (!sameLogin(current, login)) throw new ContractError("CONFLICT");
       const account = current.account;
       const owner = await client.query<{ id: string; account_id: string | null; scope_id: string | null }>(
         `SELECT social_profiles.id, scope_accounts.id AS account_id, scope_accounts.scope_id
@@ -498,6 +541,7 @@ export async function upgradeManualAccount(
         return { accountId: account.id, outcome: "review_required" as const, reviewId };
       }
       const bound = await bindVerifiedIdentity(client, { actorUserId: input.actorUserId, scopeId: input.scopeId, identity, intendedAccountId: account.id });
+      await grantReads(client, login.bindingId, collector);
       try {
         for (const post of verified) {
           const updated = await client.query(
@@ -521,6 +565,70 @@ export async function upgradeManualAccount(
     if (foreign) await recordRejection(pool, { ...record, outcome: "OWNERSHIP_CONFLICT", verified });
     throw error;
   }
+}
+
+/**
+ * Puts a verified account back to work after a disconnect or a refused login. The platform must name exactly the
+ * profile this account owns. Any other profile is refused and the login that was saved for it is removed.
+ */
+async function reconnectVerifiedAccount(pool: pg.Pool, input: { actorUserId: string; scopeId: string; accountId: string; keyring: CredentialKeyring; adapter: IdentityEvidenceAdapter }): Promise<{ accountId: string; outcome: "reconnected" }> {
+  const login = await withTransaction(pool, async (client) => {
+    const locked = await lockReturning(client, input);
+    await assertOutboundAllowed(client);
+    return locked;
+  });
+  const { collector, identity } = await askPlatform(pool, input, login, []);
+  const { account } = login;
+  const own = account.profile_platform === identity.platform && account.identity_namespace === identity.identityNamespace
+    && account.external_account_id === identity.externalAccountId && account.entity_type === identity.entityType;
+  await withTransaction(pool, async (client) => {
+    if (own) await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [profileKey(identity)]);
+    if (!sameLogin(await lockReturning(client, input), login)) throw new ContractError("CONFLICT");
+    if (!own) {
+      await retireStubLogin(client, input.scopeId, account.id);
+      await recordEvidence(client, { ...input, collector, outcome: "OWNERSHIP_CONFLICT" });
+      return;
+    }
+    await bindVerifiedIdentity(client, { actorUserId: input.actorUserId, scopeId: input.scopeId, identity, intendedAccountId: account.id });
+    await grantReads(client, login.bindingId, collector);
+    // Reading starts again from the top of the list.
+    await client.query("UPDATE scope_accounts SET discovery_checkpoint = NULL WHERE id = $1 AND scope_id = $2 AND discovery_checkpoint IS NOT NULL", [account.id, input.scopeId]);
+    await recordEvidence(client, { ...input, collector, outcome: "VERIFIED", socialProfileId: account.social_profile_id });
+    await audit(client, input.scopeId, input.actorUserId, "account.reconnect", [account.id]);
+  });
+  if (!own) throw new ContractError("ACCOUNT_OWNERSHIP_CONFLICT");
+  return { accountId: account.id, outcome: "reconnected" };
+}
+
+/** Asks the platform whose login was saved, then verifies a handwritten row or reconnects a verified account. */
+export async function verifySavedLogin(pool: pg.Pool, input: Parameters<typeof upgradeManualAccount>[1]): Promise<UpgradeOutcome | { accountId: string; outcome: "reconnected" }> {
+  const { verified, open } = await withTransaction(pool, async (client) => {
+    await authorize(client, input.actorUserId, input.scopeId, "manage_connector");
+    const account = await lockAccount(client, input.scopeId, input.accountId);
+    const review = await client.query<{ id: string }>("SELECT id FROM account_identity_evidence WHERE account_id = $1 AND scope_id = $2 AND review_status = 'PENDING'", [account.id, input.scopeId]);
+    return { verified: account.identity_status === "VERIFIED", open: review.rows[0]?.id };
+  });
+  // The answer is already known and waits for a decision: asking again would only cost.
+  if (open) return { accountId: input.accountId, outcome: "review_required", reviewId: open };
+  if (!verified) return upgradeManualAccount(pool, input);
+  // The posts of a verified account come from the platform; there is nothing to match by hand.
+  if (input.posts.length > 0) throw new ContractError("VALIDATION_ERROR");
+  return reconnectVerifiedAccount(pool, input);
+}
+
+export interface AccountReview { reviewId: string; accountId: string; targetAccountId: string; matchedPosts: number; openedAt: string }
+
+/** Open questions about two accounts in this scope that belong to one profile. */
+export async function listAccountReviews(pool: pg.Pool, input: { actorUserId: string; scopeId: string }): Promise<AccountReview[]> {
+  return withTransaction(pool, async (client) => {
+    await authorize(client, input.actorUserId, input.scopeId, "read");
+    const rows = await client.query<{ id: string; account_id: string; target_account_id: string; matched: number; created_at: Date }>(
+      `SELECT id, account_id, target_account_id, jsonb_array_length(verified_posts) AS matched, created_at FROM account_identity_evidence
+       WHERE scope_id = $1 AND review_status = 'PENDING' ORDER BY created_at, id LIMIT 100`,
+      [input.scopeId],
+    );
+    return rows.rows.map((row) => ({ reviewId: row.id, accountId: row.account_id, targetAccountId: row.target_account_id, matchedPosts: row.matched, openedAt: row.created_at.toISOString() }));
+  });
 }
 
 interface SnapshotRow {

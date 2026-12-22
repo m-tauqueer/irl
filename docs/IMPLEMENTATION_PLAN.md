@@ -59,6 +59,7 @@ Status: specification review accepted 2026-10-07. P00.S02.T02 remains blocked on
 - Accept: with authorized credentials and verified allowed allowance, fetch the authenticated identity, discover eligible own posts and capture two dated observations for a real post; record actual exposed counters and usage. Otherwise remain blocked.
 - Validate: sanitized request/response shape, scopes, account identity, timestamps, credit expiry and billing evidence; no token dumps or assumed free tier. Artifacts: `docs/evidence/x-access.md`, capability corrections and go/no-go finding.
 - Blocker (2026-10-07): no authorized X credentials and no evidenced free-credit allowance or expiry. Missing evidence is the operator console check in `docs/evidence/x-access-protocol.md`. Foundation and manual-mode work continue. Do not treat documentation prices as a passed live test.
+- Result (2026-12-22): still BLOCKED, no X request was sent. The owner stated that the console shows free credits with auto-recharge off. The read path, its gate, a preflight command and the runbook are built and tested on fixtures. Gate and owner steps: decision 0023 and the operator X runbook in `docs/SECURITY_AND_OPERATIONS.md`. Evidence: `docs/evidence/x-timeseries.md`.
 
 ### P00.S03 — Manual route and specification readiness
 
@@ -374,6 +375,7 @@ Previously: partial fixture/manual implementation; complete metering, scheduling
   - provider allowances recorded by the operator (no purchase, no recharge);
   - the collector registry, where `LIVE_X_COLLECTOR` is the only production entry and is `available: false`.
   Activation needs a reviewed live runtime with credential access through the server-created context, and an operator-recorded allowance. Evidence: `docs/evidence/x-timeseries.md`.
+- Result (2026-12-22): still BLOCKED, no X request was sent. The live runtime exists, is off by default, and reads only the login's own profile and newest posts. The blocker text above on `LIVE_X_COLLECTOR` describes the state while the switch is off. Gate and owner steps: decision 0023 and the operator X runbook in `docs/SECURITY_AND_OPERATIONS.md`. Evidence: `docs/evidence/x-timeseries.md`.
 
 **P04.S02.T02 — Implement bounded eligible-post discovery [DONE]**
 - Dependencies: P03.S03.T03.
@@ -387,6 +389,7 @@ Previously: partial fixture/manual implementation; complete metering, scheduling
 - Validate: real eligible post sample, retry/reconnect and source-lineage inspection. Artifacts: real-X discovery/upgrade evidence and capability corrections.
 - Result (2026-10-08): blocked with P00.S02.T02. No live posts were requested. Evidence: `docs/evidence/x-timeseries.md`.
 - Blocker (2026-12-21): still BLOCKED on P04.S02.T01 / P00.S02.T02. The scheduler, the one-page-per-job discovery handler, pass restarts and the reviewed stub upgrade (P03.S01.T04) are ready and fixture-tested. Evidence: `docs/evidence/p04-s03.md`.
+- Result (2026-12-22): still BLOCKED, no X request was sent. The login check, the same-scope review and reconnecting a verified account have routes and screens, tested on fixtures. Gate and owner steps: decision 0023 and the operator X runbook in `docs/SECURITY_AND_OPERATIONS.md`. Evidence: `docs/evidence/x-timeseries.md`.
 
 ### P04.S03 — Durable collection and observation lifecycle
 
@@ -451,6 +454,7 @@ Previously: partial fixture/manual implementation; complete metering, scheduling
 - Validate: real profile/post timestamps, counters/provenance, sanitized usage reconciliation and no duplicate effective observations. Artifacts: `docs/evidence/x-timeseries.md` and owner growth journey evidence.
 - Result (2026-10-08): blocked. No real X observation was collected. Evidence: `docs/evidence/x-timeseries.md`.
 - Blocker (2026-12-21): still BLOCKED on P04.S02.T03 / P00.S02.T02. The repeated-collection path is ready and was tested only with fixtures: durable handlers, a worker crash and restart, rejected or limited requests that preserve history and allowance, and usage reconciliation. Evidence: `docs/evidence/p04-s03.md`.
+- Result (2026-12-22): still BLOCKED, no X request was sent. Two dated readings of the same posts, a token renewal between them, a limited request and a killed call were exercised on fixtures through the live path. Gate and owner steps: decision 0023 and the operator X runbook in `docs/SECURITY_AND_OPERATIONS.md`. Evidence: `docs/evidence/x-timeseries.md`.
 
 P04 manual-pilot acceptance can be handed off through S04 while official S01/S02 real checks remain blocked. Full P04 automated X close requires those real checks; describe the two states separately.
 
@@ -711,6 +715,7 @@ Status: local work finished 2026-12-22 under decision 0018: S02 and S03.T01 are 
 - Validate: owner-driven real journey with provider/model/policy versions and observation timestamps; a policy-blocked API report remains outstanding or uses explicitly approved manual evidence without mislabeling it.
 - Artifacts: `docs/evidence/internal-x-release.md`, outstanding gate list and release decision.
 - Result (2026-10-09): blocked. No X request was sent. Evidence: `docs/evidence/internal-x-release.md`.
+- Result (2026-12-22): still BLOCKED, no X request was sent. Everything local that the owner journey needs on the X side is built. Gate and owner steps: decision 0023 and the operator X runbook in `docs/SECURITY_AND_OPERATIONS.md`. Evidence: `docs/evidence/x-timeseries.md`.
 
 **P08.S01.T02 — Exercise real operational failure and restart behavior [BLOCKED]**
 - Dependencies: P08.S01.T01, P01.S03.T03.
@@ -718,6 +723,7 @@ Status: local work finished 2026-12-22 under decision 0018: S02 and S03.T01 are 
 - Validate: controlled failures using safe fixtures where real fault injection is inappropriate; bounded load measurement and operator diagnosis. Artifacts: failure/scale evidence and documented limits.
 - Result (2026-10-09): a disabled AI request reserves nothing, and a thrown provider call keeps the reservation uncertain. No live throttle was injected. Evidence: `docs/evidence/p08.md`.
 - Result (2026-12-22): the local part is finished. Real API and worker processes were killed and cut off from the database; throttle, refused grant, unavailable AI and used-up credit were injected through a fixture provider; load was measured and the operator guide written. Two crash defects and one lost-answer defect were fixed. Blocked only through P08.S01.T01: no real provider has been throttled, refused or exhausted. Evidence: `docs/evidence/p08.md`.
+- Result (2026-12-22): still BLOCKED, no X request was sent. Throttle, refused grant, used-up credit, lost answers and token renewal now also run through the real X adapter on fixtures. Gate and owner steps: decision 0023 and the operator X runbook in `docs/SECURITY_AND_OPERATIONS.md`. Evidence: `docs/evidence/x-timeseries.md`.
 
 ### P08.S02 — Backup, restore and privacy lifecycle
 

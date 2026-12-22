@@ -1,5 +1,6 @@
 import { ContractError } from "@ca/contracts";
 import type { MetricDraft } from "./observations.js";
+import { liveXTransport, xRuntime, type XRuntimeOptions, type XTransport } from "./x-read.js";
 
 export interface CollectorDefinition {
   id: string;
@@ -8,8 +9,10 @@ export interface CollectorDefinition {
   capabilityVersion: string;
   policyVersion: string;
   authorization: { grant: "oauth_pkce"; permissions: string[] };
-  discovery: { supported: boolean; pageSize: number } | null;
-  postMetrics: { supported: boolean; fields: string[] };
+  /** `maxPagesPerPass` ends a pass early on purpose, to bound what one pass can cost. */
+  discovery: { supported: boolean; pageSize: number; maxPagesPerPass?: number } | null;
+  /** `withDiscovery`: the provider's post list already carries the counts, so there is no separate counts request. */
+  postMetrics: { supported: boolean; fields: string[]; withDiscovery?: boolean };
   accountMetrics: { supported: boolean; fields: string[] };
   replies: { supported: boolean } | null;
   limits: { batchSize: number; maxPageSize: number };
@@ -106,8 +109,31 @@ export interface ProviderPostAuthorship {
 export interface IdentityEvidenceCollector {
   collectorId: string;
   adapterVersion: string;
-  resolveAuthenticatedProfile(): Promise<ProviderProfileEvidence>;
-  lookupPostAuthors(externalPostIds: string[]): Promise<ProviderPostAuthorship[]>;
+  resolveAuthenticatedProfile(signal?: AbortSignal): Promise<ProviderProfileEvidence>;
+  lookupPostAuthors(externalPostIds: string[], signal?: AbortSignal): Promise<ProviderPostAuthorship[]>;
+  /** Set on every collector that really asks a provider: each of its requests is admitted and counted first. */
+  readonly metering?: EvidenceMetering;
+}
+
+export interface EvidenceMetering {
+  profileUnits: bigint;
+  postUnits: bigint;
+  pricingVersion: string;
+  /** Capability of a saved login that has not been checked yet. */
+  pendingCapability: string;
+  /** Capability the login gets once its profile is verified. */
+  grants: string;
+  spending: SpendingRule;
+}
+
+/** Limits that live in the code, below whatever the operator recorded. */
+export interface SpendingRule {
+  /** Only a free grant with an expiry, and with automatic recharge seen switched off, may pay. */
+  freeGrantOnly: true;
+  /** The installation-wide unit limit is never read as more than this. */
+  maxInstallationUnits: bigint;
+  /** A call whose answer was lost blocks every further call until the operator has counted it. */
+  stopOnUncertain: true;
 }
 
 // The server builds a collector from the stub's own stored provider login; callers never supply evidence directly.
@@ -172,7 +198,20 @@ export interface CollectorContext {
   accountId: string;
   bindingId: string;
   signal: AbortSignal;
+  /** Only for a runtime with `needsSession`: the account's own opened login, loaded by the worker. */
+  session?: CollectorSession;
 }
+
+export interface CollectorSession {
+  accessToken: string;
+  /** The verified profile this account owns. A provider answer about anyone else is refused. */
+  externalAccountId: string;
+  /** Posts from before this moment are not collected. */
+  since: Date;
+}
+
+/** What a response said about itself. Never a body, a header value beyond these, or a token. */
+export interface ProviderResponseMeta { requestId: string | null; limit: number | null; remaining: number | null; resetAt: string | null }
 
 export interface CollectedPostMetrics {
   externalPostId: string;
@@ -191,6 +230,7 @@ export interface PostMetricsResponse {
   posts: Array<CollectedPostMetrics | CollectedPostFailure>;
   /** Usage the provider reported for this call, when it reports any. Null means estimate only. */
   reportedUnits: bigint | null;
+  meta?: ProviderResponseMeta;
 }
 
 export interface AccountMetricsResponse {
@@ -198,6 +238,7 @@ export interface AccountMetricsResponse {
   observationKey: string;
   metrics: MetricDraft[];
   reportedUnits: bigint | null;
+  meta?: ProviderResponseMeta;
 }
 
 export interface DiscoveryPageResponse {
@@ -206,18 +247,42 @@ export interface DiscoveryPageResponse {
   /** Null when the provider list is exhausted for this pass. */
   nextCursor: string | null;
   reportedUnits: bigint | null;
+  meta?: ProviderResponseMeta;
 }
 
 /** A provider HTTP failure. The status is classified by classifyProviderFailure. */
 export class ProviderCallError extends Error {
   readonly status: number;
   readonly retryAfterSeconds: number | null;
+  readonly meta: ProviderResponseMeta | null;
 
-  constructor(status: number, retryAfterSeconds: number | null = null) {
+  constructor(status: number, retryAfterSeconds: number | null = null, meta: ProviderResponseMeta | null = null) {
     super("provider call failed");
     this.name = "ProviderCallError";
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.meta = meta;
+  }
+}
+
+/** The request never left this machine: no connection was made. */
+export class ProviderNotSentError extends Error {
+  constructor() {
+    super("provider call was not sent");
+    this.name = "ProviderNotSentError";
+  }
+}
+
+/** The provider answered with success, so the call counts in full, but the answer cannot be used. */
+export class ProviderAnswerError extends Error {
+  readonly reason: "INVALID_RESPONSE" | "WRONG_ACCOUNT" | "PERMISSION" | "NOT_FOUND";
+  readonly meta: ProviderResponseMeta | null;
+
+  constructor(reason: ProviderAnswerError["reason"], meta: ProviderResponseMeta | null = null) {
+    super("provider answer cannot be used");
+    this.name = "ProviderAnswerError";
+    this.reason = reason;
+    this.meta = meta;
   }
 }
 
@@ -227,6 +292,10 @@ export interface CollectorRuntime {
   /** False until real authorized evidence exists for this adapter. */
   readonly available: boolean;
   readonly pricingVersion: string;
+  /** Limits in the code for a runtime that can spend. */
+  readonly spending?: SpendingRule;
+  /** The worker must open the account's saved login for each call. */
+  readonly needsSession?: boolean;
   /** Conservative units for one call that touches `resources` provider resources. */
   estimateUnits(purpose: CollectionPurpose, resources: number): bigint;
   discoverPage(context: CollectorContext, cursor: string | null): Promise<DiscoveryPageResponse>;
@@ -242,7 +311,7 @@ function refuse(): never {
   throw new ContractError("CAPABILITY_UNAVAILABLE");
 }
 
-/** The live X read runtime. It refuses every call until the real X gate passes; it has no publishing method. */
+/** Live X while the operator has not opted in (decision 0023): it refuses every call. It has no publishing method. */
 const LIVE_X_RUNTIME: CollectorRuntime = {
   adapterVersion: "x-oauth-pkce-v1",
   definition: {
@@ -265,7 +334,7 @@ const LIVE_X_RUNTIME: CollectorRuntime = {
   fetchPostMetrics: async () => refuse(),
   fetchAccountMetrics: async () => refuse(),
 };
-function deepFreeze<T>(value: T): T {
+export function deepFreeze<T>(value: T): T {
   if (value && typeof value === "object" && !Object.isFrozen(value)) {
     Object.freeze(value);
     for (const child of Object.values(value)) deepFreeze(child);
@@ -301,8 +370,11 @@ const LIVE_INSTAGRAM_RUNTIME: CollectorRuntime = {
 };
 export const LIVE_INSTAGRAM_COLLECTOR: CollectorRuntime = deepFreeze(LIVE_INSTAGRAM_RUNTIME);
 
+/** The runtime that really reads X. Built once, with no transport to pass in; reachable only through the opt-in below. */
+const OPTED_IN_X_COLLECTOR: CollectorRuntime = deepFreeze(xRuntime(liveXTransport));
+
 /** The reviewed live runtimes. A registry without fixtures accepts only these objects. */
-const LIVE_RUNTIMES = new WeakSet<CollectorRuntime>([LIVE_X_COLLECTOR, LIVE_INSTAGRAM_COLLECTOR]);
+const LIVE_RUNTIMES = new WeakSet<CollectorRuntime>([LIVE_X_COLLECTOR, OPTED_IN_X_COLLECTOR, LIVE_INSTAGRAM_COLLECTOR]);
 
 const FIXTURE_RUNTIMES = new WeakSet<CollectorRuntime>();
 
@@ -335,6 +407,14 @@ export function fixtureCollectorRuntime(input: {
   return runtime;
 }
 
+/** The real X runtime with a test transport and clock. Kept out of production like every fixture. */
+export function fixtureXCollector(transport: XTransport, options: XRuntimeOptions = {}): CollectorRuntime {
+  if (process.env.NODE_ENV === "production") throw new Error("fixture collectors are not allowed in production");
+  const runtime = xRuntime(transport, options);
+  FIXTURE_RUNTIMES.add(runtime);
+  return runtime;
+}
+
 export function createCollectorRegistry(runtimes: CollectorRuntime[], options: { allowFixtures: boolean; nodeEnv?: string }): CollectorRegistry {
   const byAdapter = new Map<string, CollectorRuntime>();
   for (const runtime of runtimes) {
@@ -349,15 +429,20 @@ export function createCollectorRegistry(runtimes: CollectorRuntime[], options: {
   return { resolve: (adapterVersion) => byAdapter.get(adapterVersion) };
 }
 
-/** The only registry production code builds. It cannot hold a fixture collector. */
-export function productionCollectorRegistry(): CollectorRegistry {
-  return createCollectorRegistry([LIVE_X_COLLECTOR, LIVE_INSTAGRAM_COLLECTOR], { allowFixtures: false, nodeEnv: "production" });
+/** The only registry production code builds. It cannot hold a fixture collector. X is read only after X_LIVE_READS=true. */
+export function productionCollectorRegistry(config: { xLiveReads?: boolean } = {}): CollectorRegistry {
+  return createCollectorRegistry([config.xLiveReads === true ? OPTED_IN_X_COLLECTOR : LIVE_X_COLLECTOR, LIVE_INSTAGRAM_COLLECTOR], { allowFixtures: false, nodeEnv: "production" });
 }
 
 export function supportsPurpose(definition: CollectorDefinition, purpose: CollectionPurpose): boolean {
   if (purpose === "DISCOVERY") return definition.discovery?.supported === true;
-  if (purpose === "POST_METRICS") return definition.postMetrics.supported;
+  if (purpose === "POST_METRICS") return definition.postMetrics.supported && !definition.postMetrics.withDiscovery;
   return definition.accountMetrics.supported;
+}
+
+/** The job that brings post counts from this source. */
+export function postCountsPurpose(definition: CollectorDefinition): CollectionPurpose {
+  return definition.postMetrics.withDiscovery ? "DISCOVERY" : "POST_METRICS";
 }
 
 /** The runtime for a binding and purpose, or CAPABILITY_UNAVAILABLE. Never substitutes another collector. */

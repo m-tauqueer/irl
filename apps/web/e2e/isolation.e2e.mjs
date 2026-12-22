@@ -24,6 +24,8 @@ const BODIES = {
   "scopes/:scopeId/accounts": () => ({ platform: "x", displayHandle: "probe" }),
   "scopes/:scopeId/accounts/:accountId/disconnect": () => ({}),
   "scopes/:scopeId/oauth/start": (ids) => ({ provider: "x", intendedAccountId: ids.account, returnPath: "/personal" }),
+  "scopes/:scopeId/accounts/:accountId/verify": () => ({}),
+  "scopes/:scopeId/account-reviews/:reviewId/decide": () => ({ decision: "approve" }),
   "scopes/:scopeId/accounts/:accountId/refresh": () => ({ requestIdentity: "probe" }),
   "scopes/:scopeId/accounts/:accountId/posts": () => ({ dedupKey: "probe" }),
   "scopes/:scopeId/posts/:postId/observations": observation,
@@ -42,13 +44,13 @@ const BODIES = {
 };
 /** Routes that also take a record id in the query. */
 const QUERIES = { "scopes/:scopeId/audience": ["accountId"], "scopes/:scopeId/overview": [null, "accountId"], "scopes/:scopeId/analytics/posts": [null, "accountId"], "scopes/:scopeId/oauth/x/start": ["accountId"] };
-const NAMES_A_RECORD = /:(postId|accountId|reportId|importId)/;
+const NAMES_A_RECORD = /:(postId|accountId|reportId|importId|reviewId)/;
 const NOBODY = "00000000-0000-4000-8000-0000000000aa";
 
 /** One request per route (and per query form). `foreign` keeps to requests that name one of the given records. */
 function requests(scopeId, ids, foreign) {
   return ROUTES.flatMap(({ method, template }) => {
-    const path = `/${template}`.replace(":scopeId", scopeId).replace(":postId", ids.post).replace(":accountId", ids.account).replace(":reportId", ids.report).replace(":userId", ids.user).replace(/:(importId|inviteId)/, NOBODY);
+    const path = `/${template}`.replace(":scopeId", scopeId).replace(":postId", ids.post).replace(":accountId", ids.account).replace(":reportId", ids.report).replace(":userId", ids.user).replace(/:(importId|inviteId|reviewId)/, NOBODY);
     if (method === "POST") {
       assert.ok(BODIES[template], `no case for POST ${template}`);
       const data = BODIES[template](ids);

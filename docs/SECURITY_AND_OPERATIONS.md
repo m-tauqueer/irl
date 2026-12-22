@@ -100,6 +100,7 @@ Implemented names are in the repository `.env.example`. The API and worker refus
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOWED_HOSTED_DOMAINS`.
 - `SESSION_SECRET`, `CREDENTIAL_ENCRYPTION_KEY`, `CREDENTIAL_ENCRYPTION_KEY_ID`; optional `CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS` (`id:base64key,…`) holds retired keys for decryption only. The credential envelope is version 2: key id in the header, AES-256-GCM, associated data binding scope, account, credential id, provider, credential version and field. `pnpm --filter @ca/worker credentials:reencrypt` moves rows to the active key and reports `remaining`; retire a key only at `remaining=0`. Legacy unbound rows are readable only by that command.
 - `X_CLIENT_ID`, `X_CLIENT_SECRET`, and whichever separately documented application-key fields the chosen X OAuth flow needs. Do not overload these with a browser cookie or a user's access token.
+- `X_LIVE_READS`: the separate switch for reading X, off by default; see the operator X runbook.
 - `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`; `META_APP_ID`, `META_APP_SECRET` after choosing and verifying the Meta login path.
 - `AI_ENABLED`, `AI_PROVIDER` (`claude` or `openai`), `AI_MODEL`, one active `AI_API_KEY`, and `AI_LIVE_DISPATCH`. Price lists and the installation, scope and requester limits are rows in the database; see the operator AI runbook.
 - Collection limits, backup destination/encryption configuration and retention settings with explicit units. Their exact variable names belong in the implemented deployment documentation.
@@ -204,7 +205,7 @@ Implemented 2026-12-22. The states below are produced by `apps/api/test/restart.
 | A log line with `"outcome":"connection_lost"` | A connection dropped. At most one line per ten seconds and process. `database_error` instead means a background query was refused: read the PostgreSQL log. | Nothing if it stops. |
 | "Collection overdue", or jobs stay waiting | No worker is running, or it was killed during a job. A killed worker's job is given out again after its expiry (5 minutes) and the next check (1 minute). | Check that the worker is up. Use the waiting-work query. |
 | "On hold" | The provider asked for a pause (HTTP 429). | Wait. Nothing is sent before the time shown. |
-| "Reconnect required" | The provider refused the grant. | History stays. Connecting a verified account again is not available yet; it waits for the real X check. |
+| "Reconnect required" | The provider refused the grant. | History stays. Choose "Connect X again", then "Check this login"; see the operator X runbook. |
 | "Paused by the usage allowance" | The allowance is used up, expired, not recorded, or a limit is 0. | Record a new allowance only if you hold one. Nothing is bought. |
 | A report failed with "AI off" or "limit reached" | A switch or a ceiling stopped it before a call. | See the operator AI runbook. |
 | `UNCERTAIN` usage | A call was sent and its answer was lost. It stays counted in full. | Compare with the provider's usage page. |
@@ -223,6 +224,95 @@ WHERE state = 'FAILED' AND finished_at > now() - interval '1 day' GROUP BY purpo
 After the start messages, logs are one JSON object per line: service, operation id and outcome, with an error class for a failure. They never hold a token, a key, a request body or post text. Give the `x-operation-id` response header of a failed request to find its line.
 
 **Measured limits** (`apps/api/scripts/measure-load.mjs`, one laptop, short runs): see `docs/evidence/p08.md`. One API process answers readers through 8 database connections, so more readers wait longer rather than fail. One worker takes about two collection jobs a second; a job is one provider call for one account.
+
+### Operator X runbook
+
+Implemented 2026-12-22, decision [0023](decisions/0023-live-x-read-gate.md). The SQL runs in `packages/queue/test/x-live.test.ts`. **No live read has been made with it.**
+
+**What it does.** irl can send X two read requests, both about the connected account itself: its profile with follower counts, and its five newest posts with their counts, without replies and reposts, published since the installation's start time (`INSTALLATION_DEPLOYED_AT`). It cannot post, search or read anyone else.
+
+**What is off by default.** Nothing is read without all of these: a saved X login, `X_LIVE_READS=true`, `PAID_COLLECTION_ENABLED=false`, a recorded free allowance that has not expired and with recharge seen off, and a unit limit above 0.
+
+**The most it can cost.** By X's published standard prices a profile is US$0.010 and a post US$0.005. One irl unit is US$0.001.
+
+| Step | Units |
+| --- | --- |
+| Check the login | 10 |
+| First reading of up to five posts | up to 25 |
+| First follower count | 10 |
+| Second reading, four hours later | up to 25 |
+| **The whole test** | **70, or US$0.07** |
+
+Every call counts at its maximum here, even when X returns fewer posts. The code never spends more than 140 units (US$0.14) on X in total, whatever you record. Prices are from [X's pricing page](https://docs.x.com/x-api/getting-started/pricing), read on 2026-12-22; your console has the last word. The token request that renews a login has no published price.
+
+**Before you start.**
+
+1. Open X's developer console. Confirm with your own eyes: there are free credits, they last beyond the test, and auto-recharge is off. Set a spending limit of zero or the smallest possible if the console offers one. If you are unsure of any of these, stop here. If you also hold purchased credits, X spends the free ones first and then those; irl cannot tell them apart.
+2. The app needs read permission and the callback address `APP_BASE_URL/api/v1/oauth/callback`. `X_CLIENT_ID` and `X_CLIENT_SECRET` are in `.env`. Keep `X_LIVE_READS=false`.
+3. **You need at least one original post, not a reply or repost, published after the installation's start time.** The preflight prints that time. Without such a post both readings use their units and store nothing. Publish one first if necessary.
+4. Back up, then update: run the migrate step and restart. From a source checkout: `pnpm build`, then `DATABASE_URL` in the shell and `pnpm --filter @ca/database db:migrate`.
+
+**Record the free credits.** `units` is the size of this test, not your balance: never enter the balance. `expires_at` is the date the console shows. Running this says that you have just seen auto-recharge switched off. With Compose: `docker compose exec -T postgres psql -U irl -d irl -v units=70 -v expires_at=2027-02-01T00:00:00Z < step.sql`. Without Compose: `psql "$DATABASE_URL"` with the same `-v` values and file.
+
+~~~sql
+-- runbook:x-allowance
+INSERT INTO provider_allowances (id, provider, funding, total_units, expires_at, recharge_off_checked_at, pricing_version, evidence_source)
+VALUES (gen_random_uuid(), 'x', 'FREE_GRANT', :units, :'expires_at', now(), 'x-standard-2026-12-22', 'OPERATOR');
+~~~
+
+**Set the limit.** Also with `-v units=70`. It replaces the installation's limit row and keeps the AI limits.
+
+~~~sql
+-- runbook:x-limits
+INSERT INTO usage_policies (id, enabled_collectors, manual_cooldown, refresh_request_limit, provider_unit_limit, ai_request_limit, ai_token_limit, ai_concurrency_limit, ai_cost_limit_micros, ai_rate_card_version, effective_version)
+SELECT gen_random_uuid(), COALESCE(last.enabled_collectors, '[]'), COALESCE(last.manual_cooldown, '15 minutes'), COALESCE(last.refresh_request_limit, 0), :units,
+       COALESCE(last.ai_request_limit, 0), COALESCE(last.ai_token_limit, 0), COALESCE(last.ai_concurrency_limit, 0), COALESCE(last.ai_cost_limit_micros, 0), last.ai_rate_card_version, COALESCE(last.effective_version, 0) + 1
+FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT * FROM usage_policies WHERE scope_id IS NULL AND user_id IS NULL ORDER BY effective_version DESC, id LIMIT 1) last ON true;
+~~~
+
+**Switch it on and run the test.**
+
+1. Run the preflight. It asks the database only, prints yes or no per condition, and shows no secret. Only the switch, and the login if you have none yet, should say no.
+
+~~~sh
+docker compose exec worker pnpm --filter @ca/worker x:preflight      # Compose
+node --env-file=.env apps/worker/dist/x-live.js preflight            # from a source checkout
+~~~
+
+2. Set `X_LIVE_READS=true` and restart the API and the worker (`docker compose up -d api worker`).
+3. In irl, open Accounts. On your handwritten X account choose "Connect X" and approve. This costs nothing. A login saved before this version has no recorded end, so connect again.
+4. Run the preflight again. It must say `READY`.
+5. Within two hours choose "Check this login" on the same account. X says whose login it is, and the account becomes verified. If you had entered posts by hand, you can match them here; that costs 25 more units, so it does not fit into 70.
+6. Leave the worker running. Within about three minutes it reads the posts and the followers. About four hours later it reads the posts again. **Do not press "Refresh now"** during the test: it uses the units meant for the second reading.
+7. Open a post: it must show two readings with different times. Run the usage query below and compare it with X's usage page.
+8. Set `X_LIVE_READS=false` and restart both services, unless you want to continue. With 70 units used, irl reads nothing more in any case.
+
+**See usage.** The request ids are X's own and help to compare.
+
+~~~sql
+-- runbook:x-usage
+SELECT budget_reservations.purpose, budget_reservations.state, reserved_quantity AS units, request_attempts.dispatched_at, request_attempts.outcome, rate_limit_metadata ->> 'requestId' AS x_request_id
+FROM budget_reservations LEFT JOIN request_attempts ON request_attempts.id = request_attempt_id
+WHERE allowance_type = 'provider' ORDER BY budget_reservations.created_at;
+~~~
+
+**Stop.** Set `X_LIVE_READS=false` and restart both services. To stop at once without a restart, disable the allowance. "Disconnect" on the account also ends its reading. A request already sent cannot be recalled.
+
+~~~sql
+-- runbook:x-stop
+UPDATE provider_allowances SET disabled_at = now() WHERE provider = 'x' AND disabled_at IS NULL;
+~~~
+
+**When something goes wrong.**
+
+- **X asks for payment (402) or reports its monthly cap:** irl stops every X allowance by itself and reads nothing more. Pay nothing. Record a new allowance only if the console shows new free credits.
+- **An answer was lost** (timeout, X error 5xx, killed worker): the call counts in full, and nothing more is sent to X until you have looked at X's usage page and run `x:count-lost-calls` (or `node --env-file=.env apps/worker/dist/x-live.js count-lost-calls`). irl never repeats such a call by itself. The lost units leave too few for the second reading in a 70-unit test, so raise the limit to 140 as described next.
+- **"Reconnect required":** X refused the login, or renewing it failed. Choose "Connect X again", then "Check this login". It must be the same profile. This costs 10 units, so raise the limit first: run the stop step above, then both recording steps with `units=140`. The limit counts everything used so far. That is the end of the range: the code refuses more.
+- **No connection to X:** nothing was sent and nothing counts. The next planned run tries again.
+
+- **After restoring a backup:** X calls made after that backup are missing from the count, and an allowance stopped since then is active again. Run the stop step before `outbound:resume`, and record a new allowance and limit lowered by what X's usage page shows.
+
+**What stays true.** X data is never sent to an AI provider: once an account is verified, irl refuses AI reports about it, its hand-entered posts included. Use a separate handwritten account for those. A post that disappears from X's list is not marked as deleted, because absence proves nothing; its old readings stay. If X or a person asks you in writing to remove content, you have 24 hours: today that means erasing the scope.
 
 ### Operator AI runbook
 

@@ -3,7 +3,7 @@ import type pg from "pg";
 import type { PgBoss } from "pg-boss";
 import { ContractError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
-import { runtimeFor, type CollectionPurpose, type CollectorRegistry } from "@ca/domain";
+import { postCountsPurpose, runtimeFor, type CollectionPurpose, type CollectorRegistry } from "@ca/domain";
 import { assertOutboundAllowed, authorize, COMMAND_ADMISSION_LOCK, providerAllowanceState, providerLimitsOpen, reserveCommandWith } from "@ca/identity";
 import type { JobKind } from "./command.js";
 import { enqueueWithin, releaseDeadJobs } from "./worker.js";
@@ -44,8 +44,8 @@ interface RefreshInput {
   now?: Date;
 }
 
-/** Every refusal a refresh can meet before it is counted or queued. Returns the account generation. */
-async function checkRefreshable(client: pg.PoolClient, input: RefreshInput, purpose: CollectionPurpose): Promise<number> {
+/** Every refusal a refresh can meet before it is counted or queued. Returns the account generation and what to run. */
+async function checkRefreshable(client: pg.PoolClient, input: RefreshInput): Promise<{ generation: number; purpose: CollectionPurpose }> {
   await authorize(client, input.actorUserId, input.scopeId, "refresh");
   const account = await client.query<{ generation: number; connection_status: string; collection_not_before: Date | null; adapter_version: string | null }>(
     `SELECT scope_accounts.generation, scope_accounts.connection_status, scope_accounts.collection_not_before,
@@ -60,14 +60,17 @@ async function checkRefreshable(client: pg.PoolClient, input: RefreshInput, purp
   if (row.connection_status === "REAUTH_REQUIRED") throw new ContractError("REAUTH_REQUIRED");
   if (row.connection_status !== "ACTIVE" || !row.adapter_version) throw new ContractError("CAPABILITY_UNAVAILABLE");
   await assertOutboundAllowed(client);
+  // Unless the caller says otherwise, a refresh brings post counts, by whichever job this source delivers them with.
+  const known = input.registry.resolve(row.adapter_version);
+  const purpose = input.purpose ?? (known ? postCountsPurpose(known.definition) : "POST_METRICS");
   const runtime = runtimeFor(input.registry, row.adapter_version, purpose);
   const now = input.now ?? new Date();
   if (row.collection_not_before && now.getTime() < row.collection_not_before.getTime()) throw new ContractError("PROVIDER_RATE_LIMITED");
   // Zero provider limits, or an exhausted, expired or unset allowance, stop before anything is counted or queued.
   if (!(await providerLimitsOpen(client, { scopeId: input.scopeId, userId: input.actorUserId }))) throw new ContractError("BUDGET_EXHAUSTED");
-  const allowance = await providerAllowanceState(client, { provider: runtime.definition.platform, paidCollectionEnabled: input.paidCollectionEnabled, now });
+  const allowance = await providerAllowanceState(client, { provider: runtime.definition.platform, paidCollectionEnabled: input.paidCollectionEnabled, now, ...(runtime.spending ? { spending: runtime.spending } : {}) });
   if (allowance !== "AVAILABLE") throw new ContractError("BUDGET_EXHAUSTED");
-  return row.generation;
+  return { generation: row.generation, purpose };
 }
 
 /**
@@ -81,7 +84,6 @@ export async function requestAccountRefresh(
   queue: PgBoss | (() => Promise<PgBoss>),
   input: RefreshInput,
 ): Promise<RefreshAcknowledgement> {
-  const purpose = input.purpose ?? "POST_METRICS";
   if (typeof input.requestIdentity !== "string" || !/^[A-Za-z0-9._:-]{1,96}$/.test(input.requestIdentity)) throw new ContractError("VALIDATION_ERROR");
   const operationId = deterministicOperationId(JSON.stringify(["refresh", input.scopeId, input.actorUserId, input.requestIdentity]));
   // Preflight without the global lock, so an unavailable refresh never opens the queue and the queue never
@@ -89,7 +91,7 @@ export async function requestAccountRefresh(
   const replayed = await withTransaction(pool, async (client) => {
     const replay = await client.query("SELECT 1 FROM application_jobs WHERE scope_id = $1 AND idempotency_key = $2", [input.scopeId, operationId]);
     if (replay.rowCount === 1) return true;
-    await checkRefreshable(client, input, purpose);
+    await checkRefreshable(client, input);
     return false;
   });
   const boss = replayed ? null : typeof queue === "function" ? await queue() : queue;
@@ -104,7 +106,7 @@ export async function requestAccountRefresh(
       if (replay.rows[0].subject_ids.accountId !== input.accountId) throw new ContractError("CONFLICT");
       return { operationId, status: "REPLAYED" as const, dispatched: false as const };
     }
-    const generation = await checkRefreshable(client, input, purpose);
+    const { generation, purpose } = await checkRefreshable(client, input);
     const coalesceKey = collectionCoalesceKey(input.accountId, purpose);
     // A job whose queue row is gone (crashed worker, exhausted retries) no longer counts as in flight.
     await releaseDeadJobs(client, { scopeId: input.scopeId, coalesceKey });

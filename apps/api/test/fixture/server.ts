@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { Controller, Get, Module, Post, Query, Res } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
@@ -6,10 +7,10 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import pg from "pg";
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { FIXTURE_COLLECTORS, LIVE_X_COLLECTOR, createCollectorRegistry, fixtureCollectorRuntime, productionReportRuntime } from "@ca/domain";
-import { createSession, sessionCookie } from "@ca/identity";
+import { FIXTURE_COLLECTORS, X_PRICING_VERSION, LIVE_X_COLLECTOR, createCollectorRegistry, fixtureCollectorRuntime, fixtureXIdentity, productionReportRuntime } from "@ca/domain";
+import { beginOAuthAttempt, createSession, credentialKeyring, saveXLogin, sessionCookie } from "@ca/identity";
 import { CONTROLLERS } from "../../src/app.module.js";
-import { COLLECTOR_REGISTRY } from "../../src/collector-registry.js";
+import { COLLECTOR_REGISTRY, X_IDENTITY } from "../../src/collector-registry.js";
 import { configureApp } from "../../src/configure.js";
 import { ApiDatabase } from "../../src/database.service.js";
 import { REPORT_RUNTIME } from "../../src/report-runtime.js";
@@ -41,6 +42,24 @@ class FixtureController {
       response.redirect("/scopes");
     } finally { client.release(); }
   }
+  /** Saves a login on an account as the X callback does, with an invented token for the given profile number. */
+  @Post("fixture/x-login")
+  async xLogin(@Query("as") person: string, @Query("scope") scopeId: string, @Query("account") accountId: string, @Query("profile") profile: string) {
+    const config = loadOperatorConfig(), actorUserId = ids.users[person]!, sessionId = randomUUID();
+    const started = await beginOAuthAttempt(pool, { actorUserId, sessionId, scopeId, provider: "x", intendedAccountId: accountId, returnPath: `/scopes/${scopeId}/accounts`, encryptionKey: config.credentialEncryptionKey });
+    await saveXLogin(pool, {
+      state: started.state, code: "fixture", actorUserId, sessionId, clientId: "fixture", clientSecret: "fixture", redirectUri: config.appBaseUrl,
+      keyring: credentialKeyring({ activeKeyId: config.credentialEncryptionKeyId, activeKey: config.credentialEncryptionKey, previousKeys: null }),
+      fetchImpl: (async () => Response.json({ access_token: `fixture-token-${profile}`, refresh_token: "fixture-renew", expires_in: 7200, scope: "tweet.read users.read offline.access" })) as typeof fetch,
+    });
+    return { ok: true };
+  }
+  /** Records a free allowance the live rules accept. */
+  @Post("fixture/x-allowance")
+  async xAllowance() {
+    await pool.query("INSERT INTO provider_allowances (id, provider, funding, total_units, expires_at, recharge_off_checked_at, pricing_version, evidence_source) VALUES ($1, 'x', 'FREE_GRANT', 140, '2999-01-01T00:00:00Z', now(), $2, 'OPERATOR')", [randomUUID(), X_PRICING_VERSION]);
+    return { ok: true };
+  }
   /** Slows every request that names this scope, so a journey can leave before the answer arrives. */
   @Post("fixture/delay")
   delay(@Query("scope") scope: string, @Query("ms") ms: string) {
@@ -62,10 +81,19 @@ class FixtureController {
   reportCalls() { return writer.calls(); }
 }
 
+/** Answers as X would for the token of a seeded login: `fixture-token-<profile number>`, and one known post. */
+const identity = fixtureXIdentity(async ({ url, accessToken }) => {
+  const id = accessToken.replace("fixture-token-", "");
+  const body = url.includes("/users/me") ? { data: { id, username: `profile_${id}`, name: `Profile ${id}` } }
+    : { data: [{ id: "9001", author_id: id, created_at: "2026-12-01T00:00:00.000Z", public_metrics: { like_count: 1 } }], meta: { result_count: 1 } };
+  return { status: 200, headers: new Headers(), body: JSON.stringify(body) };
+});
+
 const reads = FIXTURE_COLLECTORS.find((item) => item.capabilityVersion === "fixture-read-complete")!;
 @Module({
   controllers: [...CONTROLLERS, FixtureController],
   providers: [ApiDatabase, { provide: COLLECTOR_REGISTRY, useValue: createCollectorRegistry([LIVE_X_COLLECTOR, fixtureCollectorRuntime({ adapterVersion: "fixture-1", definition: reads })], { allowFixtures: true, nodeEnv: "test" }) },
+    { provide: X_IDENTITY, useValue: process.env.IRL_FIXTURE_X_CHECK === "off" ? null : identity },
     { provide: REPORT_RUNTIME, useValue: process.env.IRL_FIXTURE_AI === "off" ? productionReportRuntime(loadOperatorConfig()) : writer.runtime }],
 })
 class FixtureModule {}

@@ -416,7 +416,7 @@ test("manual entry stores blanks as missing, refuses outsiders alike, and report
 test("collection status says when a source cannot collect here", async () => {
   const { body } = await get(`/scopes/${ids.scope}/collection-status`);
   // Production's registry holds no `x-v2` adapter, so the bound source is off rather than failing.
-  assert.deepEqual((body.accounts as Array<{ source: unknown }>)[0]!.source, { state: "DISABLED", provides: [], missing: [] });
+  assert.deepEqual((body.accounts as Array<{ source: unknown }>)[0]!.source, { state: "DISABLED", provides: [], missing: [], postCountsWith: "POST_METRICS" });
 });
 
 test("an export names its scope in the body and file name, and is refused outside it", async () => {

@@ -2,14 +2,26 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
-import type { CollectionPurpose } from "@ca/domain";
+import { ProviderAnswerError, ProviderCallError, ProviderNotSentError, classifyProviderFailure, type CollectionPurpose, type ProviderResponseMeta, type SpendingRule } from "@ca/domain";
 import { authorize } from "./access.js";
 import { assertOutboundAllowed } from "./outbound.js";
 
 // Every outbound provider attempt, including each retry, passes this one serialized admission.
 export const PROVIDER_ADMISSION_LOCK = "irl.provider-admission";
 const DEFAULT_LEASE_MS = 5 * 60 * 1000;
-const PURPOSES = new Set<CollectionPurpose>(["DISCOVERY", "POST_METRICS", "ACCOUNT_METRICS"]);
+/** IDENTITY asks whose login was saved, before the account is active. The others collect from an active account. */
+export type ProviderPurpose = CollectionPurpose | "IDENTITY";
+const PURPOSES = new Set<ProviderPurpose>(["DISCOVERY", "POST_METRICS", "ACCOUNT_METRICS", "IDENTITY"]);
+/** Account states in which a saved login waits to be checked. */
+const AWAITING_IDENTITY = new Set(["MANUAL_ONLY", "DISCONNECTED", "REAUTH_REQUIRED"]);
+
+/** An earlier call was sent and its answer lost. For a rule with `stopOnUncertain` nothing more is sent until the operator counted it. */
+export class UncertainUsageError extends ContractError {
+  constructor() {
+    super("BUDGET_EXHAUSTED");
+    this.name = "UncertainUsageError";
+  }
+}
 
 /** COOLDOWN_ACTIVE because another attempt for the account is in flight; worth retrying shortly. */
 export class AccountBusyError extends ContractError {
@@ -33,7 +45,9 @@ export interface ProviderAdmissionInput {
   accountId: string;
   generation: number;
   provider: string;
-  purpose: CollectionPurpose;
+  purpose: ProviderPurpose;
+  /** Limits in the code that apply on top of the recorded ones. */
+  spending?: SpendingRule;
   /** The logical collection operation. Each attempt of it is admitted separately. */
   operationId: string;
   attempt: number;
@@ -131,7 +145,7 @@ export async function admitProviderAttempt(pool: pg.Pool, input: ProviderAdmissi
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [PROVIDER_ADMISSION_LOCK]);
     await assertOutboundAllowed(client);
     // Role never bypasses metering: members and admins share the same checks below.
-    if (input.actorUserId) await authorize(client, input.actorUserId, input.scopeId, "refresh");
+    if (input.actorUserId) await authorize(client, input.actorUserId, input.scopeId, input.purpose === "IDENTITY" ? "manage_connector" : "refresh");
     else {
       const scope = await client.query("SELECT 1 FROM scopes WHERE id = $1 AND lifecycle = 'ACTIVE' FOR SHARE", [input.scopeId]);
       if (scope.rowCount !== 1) throw new ContractError("FORBIDDEN_SCOPE");
@@ -142,9 +156,14 @@ export async function admitProviderAttempt(pool: pg.Pool, input: ProviderAdmissi
     );
     const accountRow = account.rows[0];
     if (!accountRow) throw new ContractError("NOT_FOUND");
-    if (accountRow.generation !== input.generation || accountRow.connection_status === "DISCONNECTED" || accountRow.connection_status === "DELETING") throw new ContractError("CONFLICT");
-    if (accountRow.connection_status === "REAUTH_REQUIRED") throw new ContractError("REAUTH_REQUIRED");
-    if (accountRow.connection_status !== "ACTIVE") throw new ContractError("CAPABILITY_UNAVAILABLE");
+    if (accountRow.generation !== input.generation) throw new ContractError("CONFLICT");
+    if (input.purpose === "IDENTITY") {
+      if (!AWAITING_IDENTITY.has(accountRow.connection_status)) throw new ContractError("CONFLICT");
+    } else {
+      if (accountRow.connection_status === "DISCONNECTED" || accountRow.connection_status === "DELETING") throw new ContractError("CONFLICT");
+      if (accountRow.connection_status === "REAUTH_REQUIRED") throw new ContractError("REAUTH_REQUIRED");
+      if (accountRow.connection_status !== "ACTIVE") throw new ContractError("CAPABILITY_UNAVAILABLE");
+    }
     const binding = await client.query<{ capability_version: string }>(
       "SELECT capability_version FROM collector_bindings WHERE account_id = $1 AND scope_id = $2 AND source_kind = 'OFFICIAL_API' AND superseded_at IS NULL ORDER BY created_at DESC LIMIT 1",
       [input.accountId, input.scopeId],
@@ -172,6 +191,7 @@ export async function admitProviderAttempt(pool: pg.Pool, input: ProviderAdmissi
       return { reservationId: prior.id, requestIdentity, coalesced: true, allowanceId: prior.provider_allowance_id, estimateVersion: prior.estimate_version, leaseUntil: prior.lease_until, dispatched: false as const };
     }
 
+    if (input.spending?.stopOnUncertain && await lostCalls(client, input.provider, now) > 0) throw new UncertainUsageError();
     // Retry-after from the provider holds every attempt for this account, retries included.
     if (accountRow.collection_not_before && now.getTime() < accountRow.collection_not_before.getTime()) throw new ContractError("PROVIDER_RATE_LIMITED");
     // One in-flight attempt per account: overlapping scans are refused.
@@ -180,6 +200,14 @@ export async function admitProviderAttempt(pool: pg.Pool, input: ProviderAdmissi
       [input.accountId, now],
     );
     if ((inFlight.rowCount ?? 0) > 0) throw new AccountBusyError();
+    // Under such a rule one call at a time leaves the whole installation, so a lost one is noticed before the next.
+    if (input.spending?.stopOnUncertain) {
+      const elsewhere = await client.query(
+        "SELECT 1 FROM budget_reservations JOIN provider_allowances ON provider_allowances.id = provider_allowance_id WHERE provider = $1 AND state = 'PENDING' AND lease_until > $2 LIMIT 1",
+        [input.provider, now],
+      );
+      if (elsewhere.rowCount) throw new AccountBusyError();
+    }
 
     const policies = await client.query<{ scope_id: string | null; user_id: string | null; provider_unit_limit: string; manual_cooldown: string; effective_version: number }>(
       `SELECT scope_id, user_id, provider_unit_limit::text, manual_cooldown, effective_version FROM usage_policies
@@ -223,14 +251,15 @@ export async function admitProviderAttempt(pool: pg.Pool, input: ProviderAdmissi
            AND ($1::uuid IS NULL OR scope_id = $1) AND ($2::uuid IS NULL OR actor_user_id = $2)`,
         [policy.scope_id, policy.user_id],
       );
-      const limit = BigInt(policy.provider_unit_limit);
+      const recorded = BigInt(policy.provider_unit_limit);
+      const limit = input.spending && recorded > input.spending.maxInstallationUnits ? input.spending.maxInstallationUnits : recorded;
       if (limit <= 0n || BigInt(used.rows[0]?.used ?? "0") + input.estimate.units > limit) throw new ContractError("BUDGET_EXHAUSTED");
     }
 
     // Provider allowance: a free grant first, then a prepaid balance only when the operator enabled paid
     // collection. Expired, disabled, zero and unset allowances admit nothing. Nothing here buys or tops up.
-    const allowances = await client.query<{ id: string; funding: string; total_units: string; expires_at: Date | null; pricing_version: string; used: string }>(
-      `SELECT provider_allowances.id, funding, total_units::text, expires_at, pricing_version,
+    const allowances = await client.query<{ id: string; funding: string; total_units: string; expires_at: Date | null; recharge_off_checked_at: Date | null; pricing_version: string; used: string }>(
+      `SELECT provider_allowances.id, funding, total_units::text, expires_at, recharge_off_checked_at, pricing_version,
               COALESCE((SELECT sum(reserved_quantity) FROM budget_reservations
                         WHERE provider_allowance_id = provider_allowances.id AND state IN ('PENDING', 'CONFIRMED', 'UNCERTAIN')), 0)::text AS used
        FROM provider_allowances
@@ -239,7 +268,8 @@ export async function admitProviderAttempt(pool: pg.Pool, input: ProviderAdmissi
       [input.provider],
     );
     const usable = allowances.rows.filter((row) =>
-      (row.expires_at === null || row.expires_at.getTime() > now.getTime())
+      (!input.spending || provenFree(row, now))
+      && (row.expires_at === null || row.expires_at.getTime() > now.getTime())
       && (row.funding === "FREE_GRANT" || input.paidCollectionEnabled)
       && BigInt(row.total_units) > 0n,
     );
@@ -262,6 +292,23 @@ export async function admitProviderAttempt(pool: pg.Pool, input: ProviderAdmissi
   });
 }
 
+interface AllowanceProof { funding: string; expires_at: Date | null; recharge_off_checked_at: Date | null }
+/** A free grant with a known expiry, and automatic recharge seen switched off. */
+function provenFree(row: AllowanceProof, now: Date): boolean {
+  return row.funding === "FREE_GRANT" && row.expires_at !== null && row.recharge_off_checked_at !== null && row.recharge_off_checked_at.getTime() <= now.getTime();
+}
+
+/** Calls to this provider whose answer was lost and which nobody has counted yet, in every scope. */
+async function lostCalls(client: pg.PoolClient | pg.Pool, provider: string, now: Date): Promise<number> {
+  const rows = await client.query<{ count: number }>(
+    `SELECT count(*)::int AS count FROM budget_reservations JOIN provider_allowances ON provider_allowances.id = budget_reservations.provider_allowance_id
+     WHERE provider_allowances.provider = $1 AND budget_reservations.erased_at IS NULL
+       AND (state = 'UNCERTAIN' OR (state = 'PENDING' AND dispatched_at IS NOT NULL AND lease_until <= $2))`,
+    [provider, now],
+  );
+  return rows.rows[0]!.count;
+}
+
 /**
  * Persists the RequestAttempt and marks the reservation dispatched, immediately before the outbound call.
  * Everything that can change after admission is checked again here, under the same lock order as admission
@@ -271,7 +318,7 @@ export async function admitProviderAttempt(pool: pg.Pool, input: ProviderAdmissi
  */
 export async function markReservationDispatched(
   pool: pg.Pool,
-  input: { reservationId: string; runId: string; endpointFamily: string; generation: number; paidCollectionEnabled: boolean; actorUserId?: string; leaseMs?: number; now?: Date },
+  input: { reservationId: string; runId: string; endpointFamily: string; generation: number; paidCollectionEnabled: boolean; actorUserId?: string; leaseMs?: number; now?: Date; spending?: SpendingRule },
 ): Promise<{ attemptId: string; leaseUntil: Date }> {
   const now = input.now ?? new Date();
   const leaseMs = input.leaseMs ?? DEFAULT_LEASE_MS;
@@ -285,9 +332,9 @@ export async function markReservationDispatched(
       "SELECT generation, connection_status, collection_not_before FROM scope_accounts WHERE id = $1 AND scope_id = $2 FOR UPDATE",
       [located.account_id, located.scope_id],
     );
-    const reservation = await client.query<{ id: string; request_identity: string; scope_id: string; account_id: string; actor_user_id: string | null; state: string; dispatched_at: Date | null; lease_until: Date | null; reserved_quantity: string; pricing_version: string | null; capability_version: string | null; allowance_type: string; generation: number | null; provider_allowance_id: string | null }>(
+    const reservation = await client.query<{ id: string; request_identity: string; scope_id: string; account_id: string; actor_user_id: string | null; state: string; dispatched_at: Date | null; lease_until: Date | null; reserved_quantity: string; pricing_version: string | null; capability_version: string | null; allowance_type: string; generation: number | null; provider_allowance_id: string | null; purpose: ProviderPurpose }>(
       `SELECT id, request_identity, scope_id, account_id, actor_user_id, state, dispatched_at, lease_until, reserved_quantity::text, pricing_version, capability_version,
-              allowance_type, generation, provider_allowance_id
+              allowance_type, generation, provider_allowance_id, purpose
        FROM budget_reservations WHERE id = $1 FOR UPDATE`,
       [input.reservationId],
     );
@@ -296,23 +343,25 @@ export async function markReservationDispatched(
     if (row.state !== "PENDING" || row.dispatched_at || !row.lease_until || row.lease_until.getTime() <= now.getTime()) throw new ContractError("CONFLICT");
     if (row.actor_user_id) {
       if (input.actorUserId !== row.actor_user_id) throw new ContractError("CONFLICT");
-      await authorize(client, row.actor_user_id, row.scope_id, "refresh");
+      await authorize(client, row.actor_user_id, row.scope_id, row.purpose === "IDENTITY" ? "manage_connector" : "refresh");
     }
     // A disconnect or reconnect after admission fences the dispatch; the generation is the one admitted.
     const accountRow = account.rows[0];
-    if (!accountRow || accountRow.generation !== row.generation || accountRow.generation !== input.generation || accountRow.connection_status !== "ACTIVE") throw new ContractError("CONFLICT");
+    if (!accountRow || accountRow.generation !== row.generation || accountRow.generation !== input.generation
+      || (row.purpose === "IDENTITY" ? !AWAITING_IDENTITY.has(accountRow.connection_status) : accountRow.connection_status !== "ACTIVE")) throw new ContractError("CONFLICT");
     if (accountRow.collection_not_before && now.getTime() < accountRow.collection_not_before.getTime()) throw new ContractError("PROVIDER_RATE_LIMITED");
     const binding = await client.query<{ capability_version: string }>(
       "SELECT capability_version FROM collector_bindings WHERE account_id = $1 AND scope_id = $2 AND source_kind = 'OFFICIAL_API' AND superseded_at IS NULL ORDER BY created_at DESC LIMIT 1",
       [row.account_id, row.scope_id],
     );
     if (binding.rows[0]?.capability_version !== row.capability_version) throw new ContractError("CONFLICT");
-    const allowance = await client.query<{ funding: string; expires_at: Date | null; pricing_version: string; disabled_at: Date | null }>(
-      "SELECT funding, expires_at, pricing_version, disabled_at FROM provider_allowances WHERE id = $1 FOR SHARE",
+    const allowance = await client.query<AllowanceProof & { pricing_version: string; disabled_at: Date | null }>(
+      "SELECT funding, expires_at, recharge_off_checked_at, pricing_version, disabled_at FROM provider_allowances WHERE id = $1 FOR SHARE",
       [row.provider_allowance_id],
     );
     const funding = allowance.rows[0];
     if (!funding || funding.disabled_at || (funding.expires_at && funding.expires_at.getTime() <= now.getTime()) || (funding.funding !== "FREE_GRANT" && !input.paidCollectionEnabled)) throw new ContractError("BUDGET_EXHAUSTED");
+    if (input.spending && !provenFree(funding, now)) throw new ContractError("BUDGET_EXHAUSTED");
     if (funding.pricing_version !== row.pricing_version) throw new ContractError("CONFLICT");
     const leaseUntil = new Date(Math.min(now.getTime() + leaseMs, funding.expires_at?.getTime() ?? Number.POSITIVE_INFINITY));
     const attemptId = randomUUID();
@@ -332,13 +381,13 @@ export type ReconcileOutcome = "SUCCEEDED" | "FAILED" | "UNCERTAIN";
  * Settles a provider reservation once.
  * - SUCCEEDED confirms it. Provider-reported usage is stored apart from the estimate.
  * - FAILED releases it only when nothing was dispatched, or the provider itself answered with a failure.
- *   A failure known only locally after dispatch (timeout, crash) stays UNCERTAIN.
+ *   With `notSent` this machine knows no connection was made. Any other failure known only locally after dispatch (timeout, crash) stays UNCERTAIN.
  * - UNCERTAIN keeps a dispatched reservation counted until provider evidence settles it.
  * A confirmed or released reservation cannot be settled again.
  */
 export async function reconcileReservation(
   pool: pg.Pool,
-  input: { reservationId: string; outcome: ReconcileOutcome; observedUsage?: bigint | null; evidenceSource: "ESTIMATE" | "PROVIDER"; detail?: string; now?: Date },
+  input: { reservationId: string; outcome: ReconcileOutcome; observedUsage?: bigint | null; evidenceSource: "ESTIMATE" | "PROVIDER"; detail?: string; now?: Date; /** No connection was made, although the attempt was already marked as sent. */ notSent?: boolean },
 ): Promise<{ state: "CONFIRMED" | "RELEASED" | "UNCERTAIN" }> {
   if (input.observedUsage != null && input.observedUsage < 0n) throw new ContractError("VALIDATION_ERROR");
   if (input.evidenceSource !== "ESTIMATE" && input.evidenceSource !== "PROVIDER") throw new ContractError("VALIDATION_ERROR");
@@ -358,7 +407,7 @@ export async function reconcileReservation(
       if (!dispatched) throw new ContractError("CONFLICT");
       next = "CONFIRMED";
     } else if (input.outcome === "FAILED") {
-      next = !dispatched || input.evidenceSource === "PROVIDER" ? "RELEASED" : "UNCERTAIN";
+      next = !dispatched || input.notSent || input.evidenceSource === "PROVIDER" ? "RELEASED" : "UNCERTAIN";
     } else {
       // An attempt that never left cannot be uncertain; it is simply released.
       next = dispatched ? "UNCERTAIN" : "RELEASED";
@@ -385,6 +434,94 @@ export async function reconcileReservation(
   });
 }
 
+const ignoreSettled = (error: unknown): void => { if (!(error instanceof ContractError && error.code === "CONFLICT")) throw error; };
+
+export interface SettledFailure {
+  /** A short code for the run: never provider text. */
+  reason: string;
+  outcome: "RELEASED" | "UNCERTAIN" | "COUNTED";
+  holdMs: number;
+  reauthorize: boolean;
+  /** The same request may be tried again soon. */
+  transient: boolean;
+  meta: ProviderResponseMeta | null;
+}
+
+/**
+ * Settles a call that brought no usable answer, by what is known about it: never connected (released), refused by the
+ * provider (released), answered but unusable (counted in full), or lost (stays reserved). When the provider asks for
+ * payment, every allowance for it is stopped first, so nothing in the installation calls it again. Safe to repeat.
+ */
+export async function settleProviderFailure(pool: pg.Pool, input: { reservationId: string; error: unknown; now: Date }): Promise<SettledFailure> {
+  const { error, reservationId, now } = input;
+  const settle = (outcome: ReconcileOutcome, evidenceSource: "ESTIMATE" | "PROVIDER", detail: string, notSent = false) =>
+    reconcileReservation(pool, { reservationId, outcome, evidenceSource, detail, now, notSent }).then(() => undefined, ignoreSettled);
+  const base = { holdMs: 0, reauthorize: false, transient: false, meta: null };
+  if (error instanceof ProviderNotSentError) {
+    await settle("FAILED", "ESTIMATE", "NOT_SENT", true);
+    return { ...base, reason: "NOT_SENT", outcome: "RELEASED", transient: true };
+  }
+  if (error instanceof ProviderAnswerError) {
+    await settle("SUCCEEDED", "ESTIMATE", error.reason);
+    return { ...base, reason: error.reason, outcome: "COUNTED", reauthorize: error.reason === "WRONG_ACCOUNT" || error.reason === "PERMISSION", meta: error.meta };
+  }
+  if (error instanceof ProviderCallError) {
+    const failure = classifyProviderFailure({ status: error.status, retryAfterSeconds: error.retryAfterSeconds });
+    if (failure.kind === "PAYMENT_REQUIRED") {
+      await pool.query(
+        `UPDATE provider_allowances SET disabled_at = $2, stopped_reason = 'PAYMENT_REQUIRED'
+         WHERE disabled_at IS NULL AND provider = (SELECT provider FROM provider_allowances JOIN budget_reservations ON provider_allowance_id = provider_allowances.id WHERE budget_reservations.id = $1)`,
+        [reservationId, now],
+      );
+    }
+    // A provider error answer is a known outcome; a 5xx may have been processed, so it stays reserved.
+    const lost = failure.kind === "TRANSIENT";
+    await settle(lost ? "UNCERTAIN" : "FAILED", lost ? "ESTIMATE" : "PROVIDER", failure.kind);
+    return {
+      reason: failure.kind, outcome: lost ? "UNCERTAIN" : "RELEASED", transient: lost, meta: error.meta,
+      holdMs: failure.kind === "THROTTLE" ? (failure.retryAfterMs ?? 15 * 60 * 1000) : 0, reauthorize: failure.connectionStatus === "REAUTH_REQUIRED",
+    };
+  }
+  // Timeout, abort or a broken connection after sending: the outcome is unknown and stays reserved.
+  await settle("FAILED", "ESTIMATE", "TIMEOUT");
+  return { ...base, reason: "TIMEOUT", outcome: "UNCERTAIN", transient: true };
+}
+
+/** Keeps what the response said about its rate limit and its id, and waits when no request is left in the window. */
+export async function noteProviderResponse(pool: pg.Pool, input: { reservationId: string; meta: ProviderResponseMeta; now: Date }): Promise<void> {
+  await withTransaction(pool, async (client) => {
+    const held = input.meta.remaining === 0 && input.meta.resetAt && Date.parse(input.meta.resetAt) > input.now.getTime() ? new Date(Math.min(Date.parse(input.meta.resetAt), input.now.getTime() + 86_400_000)) : null;
+    const row = (await client.query<{ scope_id: string; account_id: string | null; request_attempt_id: string | null }>("SELECT scope_id, account_id, request_attempt_id FROM budget_reservations WHERE id = $1", [input.reservationId])).rows[0];
+    if (!row?.account_id || !row.request_attempt_id) return;
+    if (held) await holdAccountCollection(client, { scopeId: row.scope_id, accountId: row.account_id, until: held });
+    await client.query("UPDATE request_attempts SET rate_limit_metadata = $2::jsonb WHERE id = $1", [row.request_attempt_id, JSON.stringify(input.meta)]);
+  });
+}
+
+/** Lost calls to one provider that wait for the operator. */
+export async function lostProviderCalls(pool: pg.Pool, input: { provider: string; now?: Date }): Promise<number> {
+  return lostCalls(pool, input.provider, input.now ?? new Date());
+}
+
+/**
+ * The operator has looked at the provider's own usage page. Every lost call is counted as charged in full, which is the
+ * only answer irl can defend, and calls may go on. Nothing is refunded.
+ */
+export async function countLostCalls(pool: pg.Pool, input: { provider: string; now?: Date }): Promise<{ counted: number }> {
+  const now = input.now ?? new Date();
+  await recoverStaleReservations(pool, { now });
+  const rows = await pool.query<{ id: string }>(
+    `SELECT budget_reservations.id FROM budget_reservations JOIN provider_allowances ON provider_allowances.id = budget_reservations.provider_allowance_id
+     WHERE provider_allowances.provider = $1 AND budget_reservations.erased_at IS NULL AND state = 'UNCERTAIN' ORDER BY budget_reservations.created_at`,
+    [input.provider],
+  );
+  let counted = 0;
+  for (const row of rows.rows) {
+    await reconcileReservation(pool, { reservationId: row.id, outcome: "SUCCEEDED", evidenceSource: "ESTIMATE", detail: "OPERATOR_COUNTED", now }).then(() => { counted += 1; }, ignoreSettled);
+  }
+  return { counted };
+}
+
 /** Recovery sweep for every account: safe to run from several workers at once. */
 export async function recoverStaleReservations(pool: pg.Pool, input: { now?: Date } = {}): Promise<{ released: number; uncertain: number }> {
   return withTransaction(pool, (client) => recoverExpiredLeases(client, { now: input.now ?? new Date() }));
@@ -398,23 +535,28 @@ export async function holdAccountCollection(client: pg.PoolClient, input: { scop
   );
 }
 
-export type AllowanceState = "AVAILABLE" | "EXHAUSTED" | "EXPIRED" | "PAID_DISABLED" | "UNSET";
+export type AllowanceState = "AVAILABLE" | "EXHAUSTED" | "EXPIRED" | "PAID_DISABLED" | "STOPPED" | "UNSET";
 
 /** Installation-wide provider allowance state; it carries no scope's data. */
 export async function providerAllowanceState(
   client: pg.PoolClient | pg.Pool,
-  input: { provider: string; paidCollectionEnabled: boolean; now?: Date },
+  input: { provider: string; paidCollectionEnabled: boolean; now?: Date; spending?: SpendingRule },
 ): Promise<AllowanceState> {
   const now = input.now ?? new Date();
-  const rows = await client.query<{ funding: string; total_units: string; expires_at: Date | null; used: string }>(
-    `SELECT funding, total_units::text, expires_at,
+  const rows = await client.query<AllowanceProof & { total_units: string; used: string }>(
+    `SELECT funding, total_units::text, expires_at, recharge_off_checked_at,
             COALESCE((SELECT sum(reserved_quantity) FROM budget_reservations
                       WHERE provider_allowance_id = provider_allowances.id AND state IN ('PENDING', 'CONFIRMED', 'UNCERTAIN')), 0)::text AS used
      FROM provider_allowances WHERE provider = $1 AND disabled_at IS NULL`,
     [input.provider],
   );
-  if (rows.rows.length === 0) return "UNSET";
-  const live = rows.rows.filter((row) => row.expires_at === null || row.expires_at.getTime() > now.getTime());
+  if (rows.rows.length === 0) {
+    const stopped = await client.query("SELECT 1 FROM provider_allowances WHERE provider = $1 AND stopped_reason IS NOT NULL LIMIT 1", [input.provider]);
+    return stopped.rowCount ? "STOPPED" : "UNSET";
+  }
+  const recorded = input.spending ? rows.rows.filter((row) => provenFree(row, now)) : rows.rows;
+  if (recorded.length === 0) return "UNSET";
+  const live = recorded.filter((row) => row.expires_at === null || row.expires_at.getTime() > now.getTime());
   if (live.length === 0) return "EXPIRED";
   const fundable = live.filter((row) => row.funding === "FREE_GRANT" || input.paidCollectionEnabled);
   if (fundable.length === 0) return "PAID_DISABLED";

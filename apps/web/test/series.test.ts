@@ -39,7 +39,7 @@ test("ticks are whole counts and round UTC times", () => {
 });
 
 const NOW = new Date("2026-12-22T12:00:00.000Z");
-const account = (connectionStatus: string): AccountHealth => ({ accountId: "a", platform: "x", displayHandle: "h", displayName: null, identityStatus: "VERIFIED", connectionStatus, credentialHealth: "USABLE", capabilityVersion: null, lastCollectedAt: null, lastManualEntryAt: null });
+const account = (connectionStatus: string): AccountHealth => ({ accountId: "a", platform: "x", displayHandle: "h", displayName: null, identityStatus: "VERIFIED", connectionStatus, credentialHealth: "USABLE", capabilityVersion: null, loginPending: false, lastCollectedAt: null, lastManualEntryAt: null });
 const purpose = (overrides: object) => ({ purpose: "POST_METRICS", lastAttemptAt: "2026-12-22T11:00:00Z", lastSuccessAt: "2026-12-22T11:00:00Z", lastOutcome: "SUCCEEDED", lastFailureReason: null, nextRunAt: "2026-12-22T13:00:00Z", lastPlanOutcome: null, inFlight: false, ...overrides });
 const status = (overrides: Partial<AccountStatus> = {}, run: object = {}): AccountStatus => ({ accountId: "a", heldUntil: null, lastPostObservationAt: null, lastFollowerObservationAt: null, source: { state: "AVAILABLE", provides: [], missing: [] }, purposes: [purpose(run)], ...overrides });
 

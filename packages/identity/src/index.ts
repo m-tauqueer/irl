@@ -1,14 +1,19 @@
 export {
   AccountBusyError,
+  UncertainUsageError,
   admitProviderAttempt,
+  countLostCalls,
   holdAccountCollection,
+  lostProviderCalls,
   markReservationDispatched,
+  noteProviderResponse,
   providerAllowanceState,
   providerLimitsOpen,
   providerRequestIdentity,
   providerUsageSummary,
   reconcileReservation,
   recoverStaleReservations,
+  settleProviderFailure,
   type Admission,
   type AllowanceState,
   type ProviderAdmissionInput,
@@ -61,16 +66,20 @@ export {
   resetDiscoveryCheckpoint,
   resetDiscoveryCheckpointWith,
 } from "./ingestion.js";
-export { exchangeXCode, saveXLogin, xAuthorizationUrl } from "./x-oauth.js";
+export { exchangeXCode, refreshXToken, saveXLogin, xAuthorizationUrl, type XRefreshResult } from "./x-oauth.js";
+export { openXSession, type SessionTarget, type XSessionOptions } from "./x-session.js";
 export {
   beginOAuthAttempt,
   completeOAuthAttempt,
   createManualStub,
   decideAccountReview,
+  listAccountReviews,
   disconnectVerifiedAccount,
   renameAccountDisplay,
   safeReturnPath,
   upgradeManualAccount,
+  verifySavedLogin,
+  type AccountReview,
   type OAuthStart,
   type UpgradeOutcome,
   type VerifiedSocialIdentity,

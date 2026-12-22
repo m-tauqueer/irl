@@ -49,7 +49,7 @@ Passing on only the source repository includes none of these packages. Projects 
 | --- | --- |
 | Hand-entered and imported counts, analytics, private scopes, self-hosting | yes |
 | X login can be saved | yes, "saved only"; never tried against X |
-| Automatic X collection | no |
+| Automatic X collection | built, off by default, never tried against X |
 | LinkedIn, Instagram, Reddit | no |
 | AI explains your numbers | only "optional, for hand-entered counts; live use not yet checked" |
 

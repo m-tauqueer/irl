@@ -1,4 +1,4 @@
-export type ProviderFailureKind = "THROTTLE" | "TRANSIENT" | "PERMISSION" | "DELETION" | "UNSUPPORTED";
+export type ProviderFailureKind = "THROTTLE" | "TRANSIENT" | "PERMISSION" | "DELETION" | "UNSUPPORTED" | "PAYMENT_REQUIRED";
 
 export interface ClassifiedFailure {
   kind: ProviderFailureKind;
@@ -19,7 +19,12 @@ export function classifyProviderFailure(input: { status: number; retryAfterSecon
   if (input.status === 404) {
     return { kind: "DELETION", retryAfterMs: null, storeSnapshot: false, connectionStatus: null, deletionState: "DELETED" };
   }
-  if (input.status === 422) {
+  // Credit is used up or payment is asked for. Nothing is retried, and the allowance is stopped (settleProviderFailure).
+  if (input.status === 402) {
+    return { kind: "PAYMENT_REQUIRED", retryAfterMs: null, storeSnapshot: false, connectionStatus: null, deletionState: null };
+  }
+  // Any other refusal of the request itself, a redirect included: asking again would get the same answer.
+  if (input.status >= 300 && input.status <= 499 && input.status !== 408) {
     return { kind: "UNSUPPORTED", retryAfterMs: null, storeSnapshot: false, connectionStatus: null, deletionState: null };
   }
   if (input.status >= 500 && input.status <= 599) {

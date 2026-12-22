@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
+import { X_LOGIN_PENDING } from "@ca/domain";
 import { authorize, type ActorAccess } from "./access.js";
 import { assertOutboundAllowed } from "./outbound.js";
 import { CREDENTIAL_ENVELOPE_VERSION, openCredential, sealCredential, type CredentialBinding, type CredentialKeyring } from "./crypto.js";
@@ -34,6 +35,8 @@ export interface AccountHealth {
   collectionMode: "manual" | "automatic";
   credentialHealth: "NONE" | "USABLE" | "REVOKED" | "REAUTH";
   capabilityVersion: string | null;
+  /** A login is saved, but the platform has not been asked whose it is. */
+  loginPending: boolean;
   allowedActions: string[];
   /** Last successful automatic collection (any run that is not manual entry, import, correction or reviewed stub import). */
   lastCollectedAt: string | null;
@@ -189,9 +192,12 @@ export async function commitRefresh(
     leaseEpoch: number;
     credentialVersion: number;
     accountGeneration: number;
-    outcome: "SUCCEEDED" | "PERSIST_CAPTURED" | "REJECTED" | "UNCERTAIN";
+    /** DEFERRED: the token was not used (no connection, or the provider asked to wait), so it stays valid. */
+    outcome: "SUCCEEDED" | "PERSIST_CAPTURED" | "REJECTED" | "UNCERTAIN" | "DEFERRED";
     accessToken?: string;
     refreshToken?: string;
+    /** When the new access token ends, if the provider said so. */
+    expiresAt?: Date | null;
     keyring: CredentialKeyring;
   },
 ): Promise<{ applied: boolean }> {
@@ -242,17 +248,17 @@ export async function commitRefresh(
       const next = { scopeId: input.scopeId, accountId: row.account_id, credentialId: row.id, provider: current.platform, credentialVersion: row.credential_version + 1 };
       await client.query(
         `UPDATE credentials SET access_ciphertext = $3, refresh_ciphertext = $4, encryption_key_version = $5, envelope_version = $6,
-           credential_version = credential_version + 1, refresh_lease_owner = NULL, refresh_lease_until = NULL
+           credential_version = credential_version + 1, refresh_lease_owner = NULL, refresh_lease_until = NULL, expires_at = $7
          WHERE id = $1 AND scope_id = $2`,
         [
           row.id, input.scopeId,
           sealCredential(input.keyring, { ...next, field: "access" }, input.accessToken),
           sealCredential(input.keyring, { ...next, field: "refresh" }, input.refreshToken),
-          input.keyring.activeKeyId, CREDENTIAL_ENVELOPE_VERSION,
+          input.keyring.activeKeyId, CREDENTIAL_ENVELOPE_VERSION, input.expiresAt ?? null,
         ],
       );
     } else {
-      await client.query(
+      if (input.outcome !== "DEFERRED") await client.query(
         `UPDATE scope_accounts SET connection_status = 'REAUTH_REQUIRED' WHERE id = $1 AND scope_id = $2 AND connection_status = 'ACTIVE'`,
         [row.account_id, input.scopeId],
       );
@@ -282,7 +288,7 @@ export async function listAccountHealth(pool: pg.Pool, input: { actorUserId: str
               scope_accounts.identity_status, scope_accounts.connection_status, bindings.capability_version,
               credentials.revoked_at, credentials.id AS credential_id,
               (SELECT max(finished_at) FROM collection_runs WHERE collection_runs.account_id = scope_accounts.id AND collection_runs.scope_id = scope_accounts.scope_id AND collection_runs.state = 'SUCCEEDED'
-                 AND collection_runs.trigger NOT IN ('MANUAL', 'IMPORT', 'CORRECTION', 'REVIEW_IMPORT')) AS last_collected_at,
+                 AND collection_runs.trigger NOT IN ('MANUAL', 'IMPORT', 'CORRECTION', 'REVIEW_IMPORT', 'IDENTITY')) AS last_collected_at,
               (SELECT max(finished_at) FROM collection_runs WHERE collection_runs.account_id = scope_accounts.id AND collection_runs.scope_id = scope_accounts.scope_id AND collection_runs.state = 'SUCCEEDED'
                  AND collection_runs.trigger IN ('MANUAL', 'IMPORT', 'CORRECTION', 'REVIEW_IMPORT')) AS last_manual_entry_at
        FROM scope_accounts
@@ -302,7 +308,8 @@ function healthFrom(row: {
   identity_status: string; connection_status: string; capability_version: string | null;
   revoked_at: Date | null; credential_id: string | null; last_collected_at: Date | null; last_manual_entry_at: Date | null;
 }, role: ActorAccess["role"]): AccountHealth {
-  const credentialHealth = row.connection_status === "REAUTH_REQUIRED"
+  const loginPending = row.credential_id !== null && !row.revoked_at && row.capability_version === X_LOGIN_PENDING;
+  const credentialHealth = row.connection_status === "REAUTH_REQUIRED" && !loginPending
     ? "REAUTH"
     : row.credential_id && !row.revoked_at
       ? "USABLE"
@@ -319,6 +326,7 @@ function healthFrom(row: {
     collectionMode: row.connection_status === "MANUAL_ONLY" ? "manual" : "automatic",
     credentialHealth,
     capabilityVersion: row.capability_version,
+    loginPending,
     allowedActions: actionsFor(role),
     lastCollectedAt: row.last_collected_at ? row.last_collected_at.toISOString() : null,
     lastManualEntryAt: row.last_manual_entry_at ? row.last_manual_entry_at.toISOString() : null,

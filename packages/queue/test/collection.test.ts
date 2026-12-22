@@ -388,14 +388,14 @@ test("discovery runs one page per job, finishes a pass, restarts a stuck pass, a
   const posts = await pool.query("SELECT external_post_id FROM posts WHERE account_id = $1 ORDER BY external_post_id", [accountId]);
   assert.deepEqual(posts.rows.map((row) => row.external_post_id), ["a", "b"]);
   const checkpoint = await pool.query("SELECT discovery_checkpoint FROM scope_accounts WHERE id = $1", [accountId]);
-  assert.deepEqual(checkpoint.rows[0].discovery_checkpoint, { pass: 0, pageCursor: "p2", nextCursor: null, complete: true });
+  assert.deepEqual(checkpoint.rows[0].discovery_checkpoint, { pass: 0, pageCursor: "p2", nextCursor: null, complete: true, pages: 2 });
   // Within the discovery cadence nothing is planned; after it, the scheduler starts a new pass from the top.
   assert.equal(await discover(new Date(T0.getTime() + HOUR)), null);
   const third = await discover(new Date(T0.getTime() + 5 * HOUR));
   assert.equal(third?.newPass, true);
   assert.deepEqual(state.calls.filter((call) => call.kind === "discovery").map((call) => call.cursor), [null, "p2", null]);
   const after = await pool.query("SELECT discovery_checkpoint FROM scope_accounts WHERE id = $1", [accountId]);
-  assert.deepEqual(after.rows[0].discovery_checkpoint, { pass: 1, pageCursor: null, nextCursor: "p2", complete: false });
+  assert.deepEqual(after.rows[0].discovery_checkpoint, { pass: 1, pageCursor: null, nextCursor: "p2", complete: false, pages: 1 });
   assert.equal(await countRows(pool, "SELECT count(*)::int AS count FROM posts WHERE account_id = $1", [accountId]), 2);
 
   // Page p2 now fails with a provider 400 (for example an expired cursor). A failing page waits for the

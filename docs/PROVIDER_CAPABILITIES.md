@@ -1,6 +1,6 @@
 # Provider capabilities and collection policy
 
-Status: P00.S01.T02 refresh accepted 2026-10-07. Fixture collector foundations and an X login-only exchange exist; no live read capability is authenticated-verified. Owner decisions are binding; configuration defaults and acceptance checks below are proposed implementation details. Evidence: [p00-s01-t02-provider-refresh.md](evidence/p00-s01-t02-provider-refresh.md). Authenticated access remains unverified.
+Status: P00.S01.T02 refresh accepted 2026-10-07. Fixture collectors and, since 2026-12-22, a live X read path that is off by default exist; no live read capability is authenticated-verified. Owner decisions are binding; configuration defaults and acceptance checks below are proposed implementation details. Evidence: [p00-s01-t02-provider-refresh.md](evidence/p00-s01-t02-provider-refresh.md). Authenticated access remains unverified.
 
 Read with [PRD](PRD.md), [architecture](ARCHITECTURE.md), [technical design](TRD.md), [metrics](METRICS.md), [AI specification](AI_SPEC.md), and [source ledger](REFERENCES.md).
 
@@ -36,6 +36,18 @@ The [official pricing page](https://docs.x.com/x-api/getting-started/pricing), r
 Owned reads are US$0.001 per returned resource on listed endpoints, including `GET /2/users/{id}/tweets`, only when the authenticated user matches `{id}` and owns the developer app. A company member authorizing an operator app does not inherit this condition. `GET /2/users/me`, `GET /2/tweets`, and `GET /2/tweets/:id` are not on that owned-read list. Store an endpoint-specific pricing eligibility decision; do not estimate every connected creator at the owner rate.
 
 Billing generally deduplicates repeated resource reads inside a UTC calendar day, resets at midnight UTC and is a soft guarantee. It is separate from endpoint rate limits. Model a conservative maximum for scheduled calls, do not use presumed deduplication to guarantee a spend cap, and reconcile actual usage where available. A credit balance can go slightly negative; requests are then blocked until the balance is covered. `GET /2/usage/credits` can report free and prepaid balances, but its own price was not on the pricing page, so do not assume that call is free.
+
+**Rechecked on 2026-12-22** (public pages only, through a summarizing reader; nothing was asked of the API):
+
+- Prices are unchanged: user read US$0.010, post read US$0.005, owned read US$0.001. "Only successful responses that return data are billed."
+- **The free-credit rule changed on 2026-10-13.** The US$20 now comes after a first purchase of credits; saving a card no longer qualifies. The paragraph above on saving a card is out of date. Free credits expire after three months and are spent before purchased ones.
+- Used-up credit answers 402 with type `credits-depleted`. The monthly cap answers 429 with type `usage-capped`. What a console spending limit answers is not documented.
+- X's own pages disagree on names. The reference has `post.fields`, `repost_count` and `post_count`; the guides have `tweet.fields`, `retweet_count` and `tweet_count`. irl sends `tweet.fields` and reads both. Which one arrives is `PENDING_VERIFICATION`.
+- An access token lasts 7200 seconds. A refresh token works once and lasts about six months.
+- `exclude=replies` limits the list to the newest 800 posts. Whether a missing counter arrives as absent or as zero is `PENDING_VERIFICATION`.
+- X documents a request id on every answer and no idempotency.
+
+irl's read path is built and off ([decision 0023](decisions/0023-live-x-read-gate.md)). It has no `AUTHENTICATED_VERIFIED` evidence.
 
 ### Documented data
 
