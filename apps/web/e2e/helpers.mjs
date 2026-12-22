@@ -10,8 +10,8 @@ const axeSource = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 /** The documented widths: a phone, a small phone reflow width, a tablet and a desktop. */
 export const SIZES = { reflow: { width: 320, height: 720 }, narrow: { width: 390, height: 844 }, tablet: { width: 820, height: 1180 }, desktop: { width: 1360, height: 900 } };
 
-export async function launch(databaseName) {
-  const app = await startFixtureApp({ databaseName, webPort: Number(process.env.IRL_E2E_PORT ?? 3110), apiPort: Number(process.env.IRL_E2E_API_PORT ?? 3111), quiet: true });
+export async function launch(databaseName, options = {}) {
+  const app = await startFixtureApp({ databaseName, webPort: Number(process.env.IRL_E2E_PORT ?? 3110), apiPort: Number(process.env.IRL_E2E_API_PORT ?? 3111), quiet: true, ...options });
   // The matching cached browser, or the system Chrome. Nothing is downloaded.
   const bundled = chromium.executablePath();
   // Playwright moves Chromium's shared memory to /tmp by default. Compositor crashes were seen while /tmp was full

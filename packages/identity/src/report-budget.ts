@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
-import { maximumUsage, usageCostMicros, type ActiveReportRuntime, type AttemptEstimate, type DecodedResult, type PreparedReportRequest, type RateCard } from "@ca/domain";
+import { maximumUsage, smallestReservation, usageCostMicros, type ActiveReportRuntime, type AttemptEstimate, type DecodedResult, type PreparedReportRequest, type RateCard } from "@ca/domain";
 import { COMMAND_ADMISSION_LOCK, reserveCommandWith } from "./access.js";
 
 /** Provider calls one report may make in total. Only an attempt that was certainly not charged is followed by another. */
@@ -51,8 +51,7 @@ export async function reportCeilings(
   if (!installation || latest.some((row) => row.ai_request_limit <= 0 || row.ai_token_limit <= 0 || row.ai_concurrency_limit <= 0 || BigInt(row.ai_cost_limit_micros) <= 0n)) return { state: "LIMITS_UNSET", ...denied };
   const card = await rateCard(client, input.runtime, installation.ai_rate_card_version, input.now);
   if (!card) return { state: "RATE_CARD_MISSING", ...denied };
-  // Without a prepared request this only says whether anything is left at all.
-  const estimate = input.prepared ? maximumUsage(input.prepared, card) : { tokens: 1n, costMicros: 1n };
+  const estimate = input.prepared ? maximumUsage(input.prepared, card) : smallestReservation(input.runtime, card);
   let state: CeilingState = "OPEN";
   for (const policy of latest) {
     const used = await client.query<{ requests: string; tokens: string; cost: string; active: string }>(

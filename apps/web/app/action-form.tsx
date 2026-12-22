@@ -57,6 +57,8 @@ export function ActionForm({ endpoint, label, children, redirectTo, confirm, mes
       if (result.scopeId) { window.location.assign(`/scopes/${result.scopeId}/overview`); return; }
       if (result.inviteUrl) setInviteUrl(result.inviteUrl);
       else say("good", typeof done === "string" ? done : done[result.status ?? ""] ?? "Saved.");
+      // An answer with a status is an accepted request; pressing again asks anew instead of repeating it.
+      if (result.status) form.current?.dispatchEvent(new Event("accepted"));
       if (resetOnDone) form.current?.reset();
       router.refresh();
     } catch { if (!leaving) say("bad", errorMessage("SERVICE_UNAVAILABLE")); }

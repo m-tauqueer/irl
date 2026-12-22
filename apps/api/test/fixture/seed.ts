@@ -203,11 +203,13 @@ export async function seedFixture(pool: pg.Pool, now: Date): Promise<FixtureIds>
     );
   }
 
-  const policy = (scopeId: string | null, refresh: number) => pool.query(
-    `INSERT INTO usage_policies (id, scope_id, enabled_collectors, manual_cooldown, refresh_request_limit, provider_unit_limit, ai_request_limit, ai_token_limit, effective_version) VALUES ($1, $2, '[]', '15 minutes', $3, 1000, 0, 0, 1)`,
-    [randomUUID(), scopeId, refresh]);
-  await policy(null, 100);
-  await policy(harbor, 0);
+  // Harbor Labs has no refresh allowance and no AI limit; everyone else shares the installation's.
+  const policy = (scopeId: string | null, refresh: number, ai: boolean) => pool.query(
+    `INSERT INTO usage_policies (id, scope_id, enabled_collectors, manual_cooldown, refresh_request_limit, provider_unit_limit, ai_request_limit, ai_token_limit, ai_concurrency_limit, ai_cost_limit_micros, ai_rate_card_version, effective_version) VALUES ($1, $2, '[]', '15 minutes', $3, 1000, $4, $5, $6, $7, 'fixture-price-1', 1)`,
+    [randomUUID(), scopeId, refresh, ...(ai ? [100, 10_000_000, 5, 100_000_000] : [0, 0, 0, 0])]);
+  await policy(null, 100, true);
+  await policy(harbor, 0, false);
+  await pool.query("INSERT INTO ai_rate_cards (id, provider, model, version, currency, input_micros_per_million_tokens, output_micros_per_million_tokens, valid_until) VALUES ($1, 'claude', 'fixture-model', 'fixture-price-1', 'USD', 1000000, 5000000, '2999-01-01T00:00:00Z')", [randomUUID()]);
   await pool.query("INSERT INTO provider_allowances (id, provider, funding, total_units, pricing_version, evidence_source) VALUES ($1, 'x', 'FREE_GRANT', 1000, 'fixture-pricing-1', 'OPERATOR')", [randomUUID()]);
   return ids;
 }

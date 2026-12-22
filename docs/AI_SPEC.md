@@ -123,4 +123,4 @@ See [implementation plan](IMPLEMENTATION_PLAN.md) for the dependency on snapshot
 
 ## Current implementation gate (2026-12-22)
 
-P07.S01 and P07.S02 are implemented with fixture transports: policy, evidence, both adapters, the claim validator, admission, durable jobs and stored reports. Live calls are off unless the operator completes every step of [decision 0019](decisions/0019-live-ai-dispatch-gate.md). No provider was called. Live generations and a human rubric remain open.
+P07 is implemented with fixture transports: policy, evidence, both adapters, the claim validator, admission, durable jobs, stored reports, the analyst screens and a deterministic evaluation set. Live calls are off unless the operator completes every step of [decision 0019](decisions/0019-live-ai-dispatch-gate.md). No provider was called. Live generations and a human rubric remain open.

@@ -4,14 +4,16 @@ import { Controller, Get, Module, Post, Query, Res } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import pg from "pg";
+import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
-import { FIXTURE_COLLECTORS, LIVE_X_COLLECTOR, createCollectorRegistry, fixtureCollectorRuntime, fixtureReportRuntime } from "@ca/domain";
+import { FIXTURE_COLLECTORS, LIVE_X_COLLECTOR, createCollectorRegistry, fixtureCollectorRuntime, productionReportRuntime } from "@ca/domain";
 import { createSession, sessionCookie } from "@ca/identity";
 import { CONTROLLERS } from "../../src/app.module.js";
 import { COLLECTOR_REGISTRY } from "../../src/collector-registry.js";
 import { configureApp } from "../../src/configure.js";
 import { ApiDatabase } from "../../src/database.service.js";
 import { REPORT_RUNTIME } from "../../src/report-runtime.js";
+import { reportWriter } from "./report-writer.js";
 import { seedFixture, type FixtureIds } from "./seed.js";
 
 // The real API with three test-only additions: a sign-in that skips Google, a per-scope delay, and a collector
@@ -21,6 +23,7 @@ const databaseName = new URL(process.env.DATABASE_URL ?? "postgresql://invalid/n
 if (!databaseName.startsWith("irl_fixture") || process.env.NODE_ENV === "production") throw new Error("the fixture server needs a disposable irl_fixture* database");
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
+const writer = reportWriter(pool);
 let ids: FixtureIds;
 const delays = new Map<string, number>();
 let scopeListFails = false;
@@ -50,13 +53,20 @@ class FixtureController {
     scopeListFails = fail === "true";
     return { ok: true };
   }
+  /** Runs every queued report once with the fixture model: ok, number (an invented number), lost, or hold. */
+  @Post("fixture/reports")
+  reports(@Query("mode") mode = "ok") { return writer.run(mode); }
+  @Post("fixture/reports/release")
+  releaseReport() { return writer.release(); }
+  @Get("fixture/reports/calls")
+  reportCalls() { return writer.calls(); }
 }
 
 const reads = FIXTURE_COLLECTORS.find((item) => item.capabilityVersion === "fixture-read-complete")!;
 @Module({
   controllers: [...CONTROLLERS, FixtureController],
   providers: [ApiDatabase, { provide: COLLECTOR_REGISTRY, useValue: createCollectorRegistry([LIVE_X_COLLECTOR, fixtureCollectorRuntime({ adapterVersion: "fixture-1", definition: reads })], { allowFixtures: true, nodeEnv: "test" }) },
-    { provide: REPORT_RUNTIME, useValue: fixtureReportRuntime({ provider: "claude", model: "fixture-model", respond: async () => ({ delivery: "NOT_SENT" }) }) }],
+    { provide: REPORT_RUNTIME, useValue: process.env.IRL_FIXTURE_AI === "off" ? productionReportRuntime(loadOperatorConfig()) : writer.runtime }],
 })
 class FixtureModule {}
 
@@ -73,5 +83,7 @@ if (existing.rows[0].count > 0) throw new Error("the fixture database is not emp
 const now = new Date(Math.floor(Date.now() / 60_000) * 60_000);
 ids = await seedFixture(pool, now);
 if (process.env.IRL_FIXTURE_IDS) writeFileSync(process.env.IRL_FIXTURE_IDS, JSON.stringify(ids));
+// For a person clicking through `pnpm fixture:app`: queued reports are written after a moment.
+if (process.env.IRL_FIXTURE_WRITE_REPORTS === "true") setInterval(() => void writer.run("ok").catch(() => undefined), 2000);
 await app.listen(Number(process.env.PORT ?? 3101), "127.0.0.1");
 process.stdout.write("fixture api ready\n");

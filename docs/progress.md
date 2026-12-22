@@ -15,7 +15,7 @@ Current review: P00–P08 logic corrections are recorded in `docs/evidence/p00-p
 
 ## Status correction (2026-10-09)
 
-The table below preserves historical implementation evidence. Where it previously grouped whole subphases as DONE, the full acceptance state now follows `docs/IMPLEMENTATION_PLAN.md`: P06 browser QA, P07 durable metering/lifecycle/reports, and P08 privacy/recovery/onboarding remain IN_PROGRESS or blocked. Fixture success is not full completion. See decision 0016. P03, P04 and P05 have since been accepted under decision 0017, with their blocked live-X tasks and owner checks listed in their rows.
+The table below preserves historical implementation evidence. Where it previously grouped whole subphases as DONE, the full acceptance state now follows `docs/IMPLEMENTATION_PLAN.md`: P07 live AI acceptance, and P08 privacy/recovery/onboarding remain IN_PROGRESS or blocked. Fixture success is not full completion. See decision 0016. P03, P04 and P05 have since been accepted under decision 0017, with their blocked live-X tasks and owner checks listed in their rows.
 
 ## Historical implementation evidence
 
@@ -64,6 +64,10 @@ The table below preserves historical implementation evidence. Where it previousl
 | P06.S02.T01–T02 | DONE | 2026-12-22: Overview, Posts, post detail, Audience, Accounts and Settings on the P05 endpoints, plus a post observations endpoint. 160/160 tests and 27/27 agent-run browser journeys on fixtures. Evidence: `docs/evidence/p06.md`. |
 | P06.S03.T01–T02 | DONE | 2026-12-22: accessibility, responsive, motion and failure checks, and the scope isolation regression over every scoped route. 161/161 tests and 44/44 agent-run browser journeys on fixtures. Evidence: `docs/evidence/p06.md`. |
 | P06 | ACCEPTED (decision 0017, local fixtures) | 2026-12-22. Owner checks: the look, the copy, a phone and a screen reader (`pnpm build && pnpm fixture:app`). Live X states wait on P00.S02.T02. |
+| P07.S01.T01–T03 | DONE | 2026-12-22: source policy, immutable evidence bundles for posts and account periods, both adapters rechecked against current documentation. Fixtures only. Evidence: `docs/evidence/p07.md`. |
+| P07.S02.T01–T03 | DONE | 2026-12-22: versioned prompt and strict output, one admission for requests, tokens, calls in flight and money, durable jobs, safe reuse. Live calls need a separate opt-in (decision 0019); none was made. Evidence: `docs/evidence/p07.md`. |
+| P07.S03.T01 | DONE | 2026-12-22: AI Analyst and report pages; journeys agent-run on fixtures. Owner check: the look and the copy. Evidence: `docs/evidence/p07.md`. |
+| P07.S03.T02–T03 | BLOCKED | 2026-12-22: the deterministic evaluation set, no-key start, provider switch, limits and operator runbook are done. Waiting for authorized live generations, a human rubric and one permitted live owner report. Evidence: `docs/evidence/p07.md`. |
 | P00.S02.T02 | BLOCKED | No authorized X credentials and no evidenced free-credit allowance. |
 | P01.S03.T04 | DONE | 2026-12-21. Next.js 16.4.6, NestJS 12.7.3, Prisma 7.10.1 and same-major overrides. `pnpm audit` clean; 102/102 tests. Evidence: `docs/evidence/p01-s03-t04.md`. |
 

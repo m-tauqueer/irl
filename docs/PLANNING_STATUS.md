@@ -26,7 +26,7 @@ The direct Git network transport failed DNS in this environment. Authentic shall
 
 Implementation exists through P08: identity/workspaces, account/credential foundations, manual/import observations, deterministic analytics/screens, fixture report adapters, and basic operations scripts. Several tasks previously marked DONE do not meet their full acceptance contracts. See the [P00–P08 logic review](evidence/p00-p08-logic-review.md) and [decision 0016](decisions/0016-phase-review-dispatch-gates.md).
 
-The current review corrects local logic while preserving earlier uncommitted X-login work. Live X reads remain blocked. X login alone stores tokens on an unverified manual row; it does not prove profile identity or collection access. Live AI is blocked in code until durable cost/token/concurrency controls are implemented, even if a key is configured.
+The current review corrects local logic while preserving earlier uncommitted X-login work. Live X reads remain blocked. X login alone stores tokens on an unverified manual row; it does not prove profile identity or collection access. Live AI is off by default even if a key is configured; an operator must complete every step of [decision 0019](decisions/0019-live-ai-dispatch-gate.md).
 
 ## Next execution
 

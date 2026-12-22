@@ -1,4 +1,5 @@
-import { authorizationHeaders, type AiProvider, type PreparedReportRequest, type ProviderRaw } from "./reports.js";
+import type { EvidenceBundle } from "./report-evidence.js";
+import { authorizationHeaders, prepareReportRequest, type AiProvider, type PreparedReportRequest, type ProviderRaw } from "./reports.js";
 
 /**
  * Who may call a model, and how. AI_ENABLED alone never dispatches: the operator must also set AI_LIVE_DISPATCH
@@ -76,6 +77,12 @@ const ADDED_INPUT_TOKENS = 4096;
 export function usageCostMicros(card: RateCard, usage: { inputTokens: number; outputTokens: number }): bigint {
   const raw = BigInt(usage.inputTokens) * card.inputMicrosPerMillionTokens + BigInt(usage.outputTokens) * card.outputMicrosPerMillionTokens;
   return (raw + 999_999n) / 1_000_000n;
+}
+
+/** What even the smallest report must be able to reserve. Below this, every request would be refused. */
+export function smallestReservation(runtime: { provider: AiProvider; model: string }, card: RateCard): AttemptEstimate {
+  const empty = { subject: { type: "post", postId: "" }, facts: [], limitations: [], latestObservedAt: null } as unknown as EvidenceBundle;
+  return maximumUsage(prepareReportRequest(runtime.provider, runtime.model, empty), card);
 }
 
 /** The most one attempt can use: a token is at least one byte of the request, and thinking counts as output. */

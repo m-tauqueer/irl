@@ -41,7 +41,7 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const followers = single ? await loadFollowers(scopeId, { ...selection, accountId: single.accountId }) : null;
   const platformTitle = (platform: string, count: number) => count > 1 ? ` on ${PLATFORM_LABEL[platform] ?? platform}` : "";
   return <div className="stack">
-    <PageHead title="Overview">{formatUtc(`${selection.from.slice(0, 16)}Z`)} to {formatUtc(`${selection.to.slice(0, 16)}Z`)}</PageHead>
+    <PageHead title="Overview" actions={<a className="btn" href={`${base}/analyst?${pageQuery(selection)}#period`}>Ask AI Analyst</a>}>{formatUtc(`${selection.from.slice(0, 16)}Z`)} to {formatUtc(`${selection.to.slice(0, 16)}Z`)}</PageHead>
     <Filters selection={selection} accounts={accounts} />
     {selection.problem && <Notice tone="warn">{selection.problem}</Notice>}
     {attention.length > 0 && <Notice tone={attention.some((account) => account.health.tone === "bad") ? "bad" : "warn"} title={attention.length === 1 ? "1 account needs attention" : `${attention.length} accounts need attention`}>

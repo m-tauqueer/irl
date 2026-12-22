@@ -196,9 +196,11 @@ const SUBJECT_COLUMNS = (alias: string) => `(SELECT COALESCE(posts.manual_dedup_
 interface SubjectRow { post_label: string | null; deletion_state: string | null; account_label: string | null; account_status: string | null }
 function subjectView(subject: ReportSubject, row: SubjectRow): SubjectView {
   const accountGone = row.account_status === null || row.account_status === "DELETING";
+  // The name of something removed goes with it.
+  if (accountGone || (subject.type === "post" && row.deletion_state !== "ACTIVE")) return { ...subject, label: subject.type === "post" ? "removed post" : "removed account", accountLabel: null, removed: true };
   return subject.type === "post"
-    ? { ...subject, label: row.post_label ?? "Post", accountLabel: row.account_label, removed: accountGone || row.deletion_state !== "ACTIVE" }
-    : { ...subject, label: row.account_label ?? "Account", accountLabel: row.account_label, removed: accountGone };
+    ? { ...subject, label: row.post_label ?? "Post", accountLabel: row.account_label, removed: false }
+    : { ...subject, label: row.account_label ?? "Account", accountLabel: row.account_label, removed: false };
 }
 
 export interface ReportListItem { reportId: string; subject: SubjectView | null; asOf: string; generatedAt: string; provider: string | null; model: string | null }
@@ -219,7 +221,9 @@ export async function listScopeReports(pool: pg.Pool, input: { actorUserId: stri
     await authorize(client, input.actorUserId, input.scopeId, "read");
     const requests = await client.query<SubjectRow & { id: string; state: Exclude<RequestState, "READY">; failure_code: RequestFailure | null; subject: ReportSubject; created_at: Date; updated_at: Date; requested_by_user_id: string }>(
       `SELECT id, state, failure_code, subject, created_at, updated_at, requested_by_user_id, ${SUBJECT_COLUMNS("report_requests")} FROM report_requests
-       WHERE scope_id = $1 AND state <> 'READY' AND (state <> 'FAILED' OR updated_at > $2::timestamptz - interval '7 days') ORDER BY created_at DESC, id LIMIT ${LISTED}`, [input.scopeId, now]);
+       WHERE scope_id = $1 AND state <> 'READY' AND (state <> 'FAILED' OR updated_at > $2::timestamptz - interval '7 days')
+         AND (state <> 'FAILED' OR NOT EXISTS (SELECT 1 FROM report_requests later WHERE later.scope_id = report_requests.scope_id AND later.subject = report_requests.subject AND later.created_at > report_requests.created_at))
+       ORDER BY created_at DESC, id LIMIT ${LISTED}`, [input.scopeId, now]);
     const reports = await client.query<SubjectRow & { id: string; subject: ReportSubject | null; as_of: Date; created_at: Date; provider: string | null; model: string | null }>(
       `SELECT id, evidence -> 'subject' AS subject, as_of, created_at, provider, model, ${SUBJECT_COLUMNS("analysis_reports")} FROM analysis_reports WHERE scope_id = $1 ORDER BY created_at DESC, id LIMIT ${LISTED}`, [input.scopeId]);
     return {

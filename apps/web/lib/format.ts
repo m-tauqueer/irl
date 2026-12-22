@@ -79,6 +79,7 @@ const REASONS: Record<string, string> = {
   COUNTER_DECREASE: "the count went down",
   INTERVAL_MISMATCH: "the interval length differs",
   PUBLISHED_AT_MISSING: "the publication time is missing",
+  BASELINE_ZERO: "the typical value is 0",
   MEDIAN_IS_ZERO: "the typical value is 0",
 };
 

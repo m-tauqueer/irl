@@ -188,3 +188,14 @@ details.more[open] > summary { margin-bottom: 8px; }
 .swatches { list-style: none; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); font-size: 13px; }
 .swatches span { display: block; height: 44px; border-radius: 10px; border: 1px solid var(--control-line); margin-bottom: 4px; }
 .row:empty { display: none; }
+
+/* Report statements: the sentence, then links to the measured facts under it. */
+.claims { list-style: none; padding: 0; display: grid; gap: 16px; }
+.claim { display: grid; gap: 6px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.claim:last-child { padding-bottom: 0; border-bottom: 0; }
+.claim > p { max-width: 68ch; overflow-wrap: anywhere; }
+.evidence { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.evidence a { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 44px; padding: 6px 14px; border: 1px solid var(--control-line); border-radius: 14px; color: var(--ink); font-size: 13px; text-decoration: none; }
+.evidence a:hover { background: var(--chip); }
+.table tbody th { color: var(--ink); font-size: 14px; white-space: normal; }
+.table tr:target > * { background: var(--warn-bg); }
