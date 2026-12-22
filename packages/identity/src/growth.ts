@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { isOptionalMetric, summableMetrics } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
 import { PERIOD_MIN_COVERAGE, comparePeriods, roundFact, type PeriodSide, type PeriodStatus } from "@ca/domain";
 import { authorize } from "./access.js";
@@ -46,10 +47,10 @@ const count = (counts: Record<string, number>, key: string): void => { counts[ke
  */
 async function growthSinceFirst(client: pg.PoolClient, input: Omit<OverviewInput, "actorUserId">, platforms: string[], observed: OverviewParts["observed"], parts: Partial<Record<PostMetric, GrowthPart[]>>) {
   const byMetric = new Map<PostMetric, Awaited<ReturnType<typeof postReadings>>>();
-  for (const metric of POST_METRICS) byMetric.set(metric, await postReadings(client, { scopeId: input.scopeId, posts: observed, metric, asOf: input.to, knowledgeCutoffAt: input.knowledgeCutoffAt, withFirst: true }));
+  for (const metric of POST_METRICS) byMetric.set(metric, await postReadings(client, { scopeId: input.scopeId, posts: observed.filter((post) => summableMetrics(post.platform).includes(metric)), metric, asOf: input.to, knowledgeCutoffAt: input.knowledgeCutoffAt, withFirst: true }));
   return platforms.map((platform) => {
     const posts = observed.filter((post) => post.platform === platform);
-    return { platform, posts: posts.length, metrics: POST_METRICS.map((metric): SinceFirstMetric => {
+    return { platform, posts: posts.length, metrics: summableMetrics(platform).map((metric): SinceFirstMetric => {
       const result: SinceFirstMetric = { metric, status: "UNAVAILABLE", reason: posts.length === 0 ? "NO_POSTS_OBSERVED_IN_WINDOW" : "NO_POST_HAS_TWO_READINGS_IN_RANGE", netChange: null, postsWithChange: 0, postsDecreased: 0, postsReadBeforeRange: 0, excluded: {}, firstObservedRange: { min: null, max: null }, lastObservedRange: { min: null, max: null } };
       let total = 0n;
       for (const { postId } of posts) {
@@ -68,7 +69,7 @@ async function growthSinceFirst(client: pg.PoolClient, input: Omit<OverviewInput
       }
       if (result.postsWithChange > 0) Object.assign(result, { status: "AVAILABLE", reason: null, netChange: total.toString() });
       return result;
-    }) };
+    }).filter((item) => item.netChange !== null || !isOptionalMetric(item.metric)) };
   });
 }
 
@@ -134,7 +135,11 @@ async function previousPeriod(client: pg.PoolClient, input: Omit<OverviewInput, 
     };
     return {
       platform: group.platform, posts: { current: group.posts, previous: earlier.posts },
-      metrics: group.metrics.map((metric, at) => ({ metric: metric.metric, ...compare({ value: metric.total, coverage: share(metric.postsWithValue, group.posts) }, { value: earlier.metrics[at]!.total, coverage: share(earlier.metrics[at]!.postsWithValue, earlier.posts) }) })),
+      metrics: group.metrics.map((metric) => {
+        // An optional count is listed only where it was recorded, so the two periods can list different ones.
+        const then = earlier.metrics.find((item) => item.metric === metric.metric);
+        return { metric: metric.metric, ...compare({ value: metric.total, coverage: share(metric.postsWithValue, group.posts) }, { value: then?.total ?? null, coverage: share(then?.postsWithValue ?? 0, earlier.posts) }) };
+      }),
     };
   });
   const followers = [];
@@ -149,7 +154,7 @@ async function previousPeriod(client: pg.PoolClient, input: Omit<OverviewInput, 
 /** How many posts are known here at all and how many have a reading, so an empty screen can name the next step. */
 async function trackedPosts(client: pg.PoolClient, input: Omit<OverviewInput, "actorUserId">): Promise<{ posts: number; postsWithReading: number }> {
   const found = await client.query<{ posts: number; read: number }>(
-    `SELECT count(*)::int AS posts, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM post_snapshots s WHERE s.post_id = posts.id AND s.scope_id = $1 AND s.collected_at <= $3))::int AS read
+    `SELECT count(*)::int AS posts, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM post_snapshots s WHERE s.post_id = posts.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$3", "$3")}))::int AS read
      FROM posts WHERE scope_id = $1 AND deletion_state = 'ACTIVE' AND discovered_at <= $3 AND ($2::uuid IS NULL OR account_id = $2)`,
     [input.scopeId, input.accountId ?? null, input.knowledgeCutoffAt]);
   return { posts: found.rows[0]!.posts, postsWithReading: found.rows[0]!.read };

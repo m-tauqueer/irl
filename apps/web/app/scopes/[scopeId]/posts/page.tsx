@@ -1,6 +1,6 @@
 import { canManage, load, type ScopeDetail } from "../../../../lib/api";
 import { loadAccounts } from "../../../../lib/accounts";
-import { METRICS, SOURCE_LABEL, postName, type Cohort, type Metric, type PostFact, type PostPage } from "../../../../lib/analytics";
+import { METRICS, SOURCE_LABEL, shownMetrics, postName, type Cohort, type Metric, type PostFact, type PostPage } from "../../../../lib/analytics";
 import { metricLabel } from "../../../../lib/instagram";
 import { formatAgo, formatRate, formatSigned, formatDay, reasonText } from "../../../../lib/format";
 import { mapLimited } from "../../../../lib/limit";
@@ -20,7 +20,8 @@ const COLUMNS = 6;
 
 /** Columns worth showing: the counts at least one post on the page has, and always the one the list is sorted by. */
 function columnsFor(items: PostFact[], sorted: Metric | null): Metric[] {
-  const used = METRICS.filter((metric) => metric === sorted || (metric !== "core_engagements" && items.some((post) => post.metrics[metric].value !== null || post.metrics[metric].display !== null)));
+  const has = new Set(items.flatMap((post) => shownMetrics(post.platform, [post])));
+  const used = METRICS.filter((metric) => metric === sorted || (metric !== "core_engagements" && has.has(metric) && items.some((post) => post.metrics[metric].value !== null || post.metrics[metric].display !== null)));
   const kept = used.slice(0, COLUMNS);
   return sorted && !kept.includes(sorted) ? [...kept.slice(0, COLUMNS - 1), sorted] : kept;
 }
@@ -46,15 +47,18 @@ export default async function PostsPage({ params, searchParams }: { params: Prom
   const sorted = sortMetric(view.sort);
   const columns = columnsFor(items, view.sort.startsWith("growth.") ? null : sorted);
   const growth: Metric = view.sort.startsWith("growth.") ? sorted! : "likes";
-  const options = sortOptions(onlyPlatform);
-  const sortLabel = options.flatMap((group) => group.options).find((option) => option.value === view.sort)!.label;
+  const options = sortOptions(view.platform ? [view.platform] : platforms);
+  const sortLabel = options.flatMap((group) => group.options).find((option) => option.value === view.sort)?.label ?? "publish time";
   const narrowed = view.search !== "" || view.platform !== null || selection.accountId !== null;
   const missing = (post: PostFact) => columns.filter((metric) => post.metrics[metric].value === null && post.metrics[metric].display === null);
   const files = `/api/v1${base}/export`;
   const only = selection.accountId ? `?accountId=${encodeURIComponent(selection.accountId)}` : "";
   const manages = canManage(scope.data.role);
+  // Each account card holds its own "Add a post".
+  const addTo = selection.accountId ?? (accounts.length === 1 ? accounts[0]!.accountId : null);
+  const addPost = `${base}/accounts${addTo ? `#account-${addTo}` : ""}`;
   return <div className="stack">
-    <PageHead title="Posts" actions={manages && accounts.length > 0 ? <a className="btn" href={`${base}/accounts`}>Add post</a> : undefined}>Published in the range. Each count is the latest exact one read by its end.</PageHead>
+    <PageHead title="Posts" actions={manages && accounts.length > 0 ? <div className="row"><a className="btn btn-primary" href={`${base}/update${selection.accountId ? `?accountId=${encodeURIComponent(selection.accountId)}` : ""}`}>Update counts</a><a className="btn" href={addPost}>Add post</a></div> : undefined}>Published in the range. Each count is the latest exact one read by its end.</PageHead>
     {accounts.length > 0 && <Filters key={JSON.stringify(view)} selection={selection} accounts={accounts}>
       {platforms.length > 1 && <label className="field">Platform<select className="input" name="platform" defaultValue={view.platform ?? ""}><option value="">All platforms</option>{platforms.map((name) => <option key={name} value={name}>{PLATFORM_LABEL[name] ?? name}</option>)}</select></label>}
       <label className="field">Sort by<select className="input" name="sort" defaultValue={view.sort}>{options.map((group) => <optgroup key={group.group} label={group.group}>{group.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</optgroup>)}</select></label>
@@ -65,7 +69,7 @@ export default async function PostsPage({ params, searchParams }: { params: Prom
     {!posts.ok ? <Unavailable code={posts.code} title="Posts could not be listed" section />
       : items.length === 0 ? accounts.length === 0 ? <Empty title="No accounts yet" action={<a className="btn btn-primary" href={`${base}/accounts`}>{manages ? "Add an account" : "See accounts"}</a>}>Posts belong to an account.{manages ? " Add one first." : " An owner or admin can add the first one."}</Empty>
         : view.search ? <Empty title="No post matches" action={<a className="btn" href={`?${pageQuery(selection, { ...postQuery(view), q: null })}`}>Clear the search</a>}>{`Nothing published in this range has “${view.search}” in its name, text or link.`}</Empty>
-          : <Empty title="No posts in this range" action={selection.range === "365" ? manages ? <a className="btn btn-primary" href={`${base}/accounts`}>Add a post</a> : undefined : <a className="btn" href={`?${pageQuery({ ...selection, range: "365" }, postQuery(view))}`}>Show 365 days</a>}>{selection.range === "365" ? "Posts appear here once they are added." : narrowed ? "Try a longer range or other filters." : "Try a longer range."}</Empty>
+          : <Empty title="No posts in this range" action={selection.range === "365" ? manages ? <a className="btn btn-primary" href={addPost}>Add a post</a> : undefined : <a className="btn" href={`?${pageQuery({ ...selection, range: "365" }, postQuery(view))}`}>Show 365 days</a>}>{selection.range === "365" ? "Posts appear here once they are added." : narrowed ? "Try a longer range or other filters." : "Try a longer range."}</Empty>
         : <Card>
           <div className="table-wide"><table className="table table-stack table-dense" role="table"><caption className="sr-only">{`Posts by ${sortLabel.toLowerCase()}, ${view.order === "asc" ? "lowest or oldest" : "highest or newest"} first. Posts without that value come last.`}</caption>
             <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Post</th>{columns.map((metric) => <th key={metric} scope="col" role="columnheader" className="right">{metricLabel(onlyPlatform, metric)}</th>)}<th scope="col" role="columnheader" className="right">Engagement rate</th><th scope="col" role="columnheader" className="right">{metricLabel(onlyPlatform, growth)} gained</th><th scope="col" role="columnheader">Likes at the same age</th><th scope="col" role="columnheader">Read</th></tr></thead>
@@ -82,7 +86,7 @@ export default async function PostsPage({ params, searchParams }: { params: Prom
                 <td role="cell" className="read-at" data-label="Read">{post.latestObservation ? <>{formatAgo(post.latestObservation.observedAt, now)}<span className="reason">{SOURCE_LABEL[post.latestObservation.source.sourceKind]}</span></> : "Never"}</td>
               </tr>;
             })}</tbody></table></div>
-          {items.some((post) => post.platform === "instagram") && <p className="muted small">For Instagram, Replies means comments. Instagram views are not impressions.</p>}
+          {items.some((post) => post.platform === "instagram") && <p className="muted small">For Instagram, Replies means comments. Views, reach and impressions are three different counts and are never compared.</p>}
           {items.some((post) => post.platform === "linkedin") && <LinkedInMetricHelp />}
           <details className="more"><summary>What these columns mean</summary><dl className="facts">
             <div><dt>Counts</dt><dd>The latest exact count. When the newest reading is rounded or left a count out, the exact one before it is shown with its date.</dd></div>

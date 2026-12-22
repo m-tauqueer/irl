@@ -2,7 +2,7 @@ import type pg from "pg";
 import { withTransaction } from "@ca/database";
 import { authorize } from "./access.js";
 
-export const EXPORT_FORMAT = "irl-scope-export-v2";
+export const EXPORT_FORMAT = "irl-scope-export-v3";
 const PAGE = 1000;
 
 interface Section { name: string; /** Owners, admins and the Personal owner only. */ managers?: boolean; /** What an ordinary member sees of a section. */ membersSee?: string; key: string; from: string; row: string }
@@ -15,8 +15,8 @@ const SECTIONS: Section[] = [
   { name: "sources", key: "collector_bindings.id", from: "collector_bindings", row: "'sourceId', id, 'accountId', account_id, 'kind', source_kind, 'adapter', adapter_version, 'capability', capability_version, 'status', status, 'createdAt', created_at, 'endedAt', superseded_at" },
   { name: "profileChecks", key: "account_identity_evidence.id", from: "account_identity_evidence", row: "'checkId', id, 'accountId', account_id, 'targetAccountId', target_account_id, 'outcome', outcome, 'review', review_status, 'verifiedPosts', verified_posts, 'rejectedPosts', rejected_posts, 'imported', imported, 'createdAt', created_at, 'decidedAt', decided_at" },
   { name: "posts", key: "posts.id", from: "posts", row: "'postId', id, 'accountId', account_id, 'externalPostId', external_post_id, 'name', manual_dedup_key, 'url', canonical_url, 'publishedAt', published_at, 'discoveredAt', discovered_at, 'content', content_metadata, 'deletionState', deletion_state, 'source', metadata_source" },
-  { name: "postReadings", key: "post_snapshots.id", from: "post_snapshots", row: "'readingId', id, 'postId', post_id, 'accountId', account_id, 'sourceId', binding_id, 'observedAt', observed_at, 'collectedAt', collected_at, 'measuredAt', provider_measured_at, 'measurement', measurement_kind, 'periodStart', period_start, 'periodEnd', period_end, 'source', source_kind, 'trust', trust, 'quality', quality, 'replaces', supersedes_snapshot_id, 'metrics', metric_metadata" },
-  { name: "accountReadings", key: "account_snapshots.id", from: "account_snapshots", row: "'readingId', id, 'accountId', account_id, 'sourceId', binding_id, 'observedAt', observed_at, 'collectedAt', collected_at, 'measuredAt', provider_measured_at, 'measurement', measurement_kind, 'source', source_kind, 'trust', trust, 'quality', quality, 'metrics', metric_metadata" },
+  { name: "postReadings", key: "post_snapshots.id", from: "post_snapshots", row: "'readingId', id, 'postId', post_id, 'accountId', account_id, 'sourceId', binding_id, 'observedAt', observed_at, 'collectedAt', collected_at, 'measuredAt', provider_measured_at, 'measurement', measurement_kind, 'periodStart', period_start, 'periodEnd', period_end, 'source', source_kind, 'trust', trust, 'quality', quality, 'replaces', supersedes_snapshot_id, 'withdrawn', withdrawn, 'metrics', metric_metadata" },
+  { name: "accountReadings", key: "account_snapshots.id", from: "account_snapshots", row: "'readingId', id, 'accountId', account_id, 'sourceId', binding_id, 'observedAt', observed_at, 'collectedAt', collected_at, 'measuredAt', provider_measured_at, 'measurement', measurement_kind, 'source', source_kind, 'trust', trust, 'quality', quality, 'replaces', supersedes_snapshot_id, 'withdrawn', withdrawn, 'metrics', metric_metadata" },
   // The text of a report about a removed post or account is withheld here, as it is on its page.
   { name: "reports", key: "analysis_reports.id", from: `analysis_reports CROSS JOIN LATERAL (SELECT NOT (EXISTS (SELECT 1 FROM posts WHERE posts.id = analysis_reports.subject_id AND posts.scope_id = analysis_reports.scope_id AND posts.deletion_state = 'ACTIVE')
       OR EXISTS (SELECT 1 FROM scope_accounts WHERE scope_accounts.id = analysis_reports.subject_id AND scope_accounts.scope_id = analysis_reports.scope_id AND scope_accounts.connection_status <> 'DELETING')) AS withheld) removed`,

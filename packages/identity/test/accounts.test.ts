@@ -138,7 +138,7 @@ test("verified profiles have one owner and manual stubs cannot reserve them", as
      FROM scope_accounts JOIN social_profiles ON social_profiles.id = scope_accounts.social_profile_id WHERE scope_accounts.id = $1`,
     [claimed.accountId],
   );
-  assert.equal(renamed.rows[0].display_handle, "@renamed");
+  assert.equal(renamed.rows[0].display_handle, "renamed");
   assert.equal(renamed.rows[0].external_account_id, "person-1");
 
   const ownerShared = await started(pool, owner, ownerSession, workspace);

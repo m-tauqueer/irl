@@ -20,7 +20,8 @@ const SECTIONS = new Set<string>([...PRIMARY.map(([key]) => key), "settings"]);
 /** The scope and section come from the address alone, so a tab, a refresh and Back always name the same scope. */
 export function placeFromPath(path: string): { scopeId: string | undefined; section: string } {
   const match = path.match(/^\/scopes\/([^/]+)(?:\/([^/]+))?/);
-  const section = match?.[2] ?? "overview";
+  // Update counts is reached from Accounts and has no place of its own in the menu.
+  const section = match?.[2] === "update" ? "accounts" : match?.[2] ?? "overview";
   return { scopeId: match?.[1], section: SECTIONS.has(section) ? section : "overview" };
 }
 

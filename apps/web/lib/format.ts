@@ -57,6 +57,7 @@ export function formatAgo(iso: string, now: string | number | Date): string {
 
 export const METRIC_LABEL: Record<string, string> = {
   impressions: "Impressions", likes: "Likes", replies: "Replies", reposts: "Reposts", core_engagements: "Engagements", followers: "Followers",
+  views: "Views", reach: "Reach", shares: "Shares", saves: "Saves", quotes: "Quotes", bookmarks: "Bookmarks",
 };
 
 const REASONS: Record<string, string> = {

@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type pg from "pg";
-import { ContractError, SchemaError } from "@ca/contracts";
+import { ContractError, POST_COUNTERS, SchemaError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
 import { assertObservationTime, assertSourceAttribution, classifyProviderFailure, metricColumns, type MetricDraft } from "@ca/domain";
 import { authorize } from "./access.js";
+import { correctPostReading } from "./readings.js";
 
 interface DiscoveryPost {
   externalPostId: string;
@@ -250,39 +251,20 @@ export async function recordCollectionFailure(
   return { kind: failure.kind, retryAfterMs: failure.retryAfterMs };
 }
 
+/** Replaces every count of a self-reported reading at a stated time. The routes use correctPostReading; both write through one path. */
 export async function appendSnapshotCorrection(
   pool: pg.Pool,
-  input: { actorUserId: string; scopeId: string; accountId: string; bindingId: string; postId: string; supersedesSnapshotId: string; observedAt: Date; collectedAt: Date; observationKey: string; metrics: MetricDraft[] },
+  input: { actorUserId: string; scopeId: string; accountId: string; bindingId?: string; postId: string; supersedesSnapshotId: string; observedAt: Date; collectedAt: Date; observationKey: string; metrics: MetricDraft[] },
 ): Promise<{ snapshotId: string }> {
   assertObservationTime({ observedAt: input.observedAt, collectedAt: input.collectedAt });
-  assertSourceAttribution("manual", "MANUAL");
-  const metrics = metricColumns(input.metrics, "manual", "post");
-  const snapshotId = randomUUID();
-  await withTransaction(pool, async (client) => {
+  const original = await withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "import_metrics");
-    const original = await client.query<{ likes: string | null; observed_at: Date; source_kind: string; trust: string }>(
-      "SELECT likes::text, observed_at, source_kind, trust FROM post_snapshots WHERE id = $1 AND account_id = $2 AND scope_id = $3 AND post_id = $4 FOR UPDATE",
-      [input.supersedesSnapshotId, input.accountId, input.scopeId, input.postId],
-    );
-    if (!original.rows[0]) throw new ContractError("NOT_FOUND");
-    // Instagram has views, not impressions, in corrections as in first entries.
-    const owner = await client.query<{ platform: string }>("SELECT platform FROM scope_accounts WHERE id = $1 AND scope_id = $2", [input.accountId, input.scopeId]);
-    if (owner.rows[0]?.platform === "instagram" && input.metrics.some((metric) => metric.name === "impressions" && metric.availability === "PRESENT")) throw new ContractError("VALIDATION_ERROR");
-    if (original.rows[0].source_kind === "OFFICIAL_API" || original.rows[0].trust !== "SELF_REPORTED" || original.rows[0].observed_at.getTime() !== input.observedAt.getTime()) throw new ContractError("VALIDATION_ERROR");
-    const revision = await client.query("SELECT 1 FROM post_snapshots WHERE supersedes_snapshot_id = $1", [input.supersedesSnapshotId]);
-    if (revision.rowCount) throw new ContractError("CONFLICT");
-    const runId = randomUUID();
-    await client.query(
-      `INSERT INTO collection_runs (id, scope_id, account_id, trigger, actor_user_id, idempotency_key, generation, state, finished_at)
-       VALUES ($1, $2, $3, 'CORRECTION', $4, $5, 1, 'SUCCEEDED', clock_timestamp())`,
-      [runId, input.scopeId, input.accountId, input.actorUserId, input.observationKey],
-    );
-    await client.query(
-      `INSERT INTO post_snapshots (id, scope_id, account_id, post_id, binding_id, collection_run_id, observation_key, observed_at, collected_at, measurement_kind, source_kind, trust, source_version, metric_schema_version, quality, metric_metadata, supersedes_snapshot_id, impressions, likes, replies, reposts)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'LIFETIME', 'MANUAL', 'SELF_REPORTED', 'manual', 'observation-manual-stub-v1', $16, $10::jsonb, $11, $12, $13, $14, $15)`,
-      [snapshotId, input.scopeId, input.accountId, input.postId, input.bindingId, runId, input.observationKey, input.observedAt, input.collectedAt, JSON.stringify(metrics.metadata), input.supersedesSnapshotId, metrics.columns.impressions ?? null, metrics.columns.likes ?? null, metrics.columns.replies ?? null, metrics.columns.reposts ?? null, input.metrics.some((metric) => metric.quality === "APPROXIMATE") ? "APPROXIMATE" : "EXACT"],
-    );
+    return client.query<{ observed_at: Date; trust: string }>("SELECT observed_at, trust FROM post_snapshots WHERE id = $1 AND account_id = $2 AND scope_id = $3 AND post_id = $4", [input.supersedesSnapshotId, input.accountId, input.scopeId, input.postId]);
   });
+  if (!original.rows[0]) throw new ContractError("NOT_FOUND");
+  if (original.rows[0].trust !== "SELF_REPORTED" || original.rows[0].observed_at.getTime() !== input.observedAt.getTime()) throw new ContractError("VALIDATION_ERROR");
+  const blank = POST_COUNTERS.filter((name) => !input.metrics.some((metric) => metric.name === name)).map((name): MetricDraft => ({ name, availability: "NOT_RETURNED", quality: "EXACT", value: null }));
+  const { snapshotId } = await correctPostReading(pool, { actorUserId: input.actorUserId, scopeId: input.scopeId, postId: input.postId, snapshotId: input.supersedesSnapshotId, observationKey: input.observationKey, metrics: [...input.metrics, ...blank], now: input.collectedAt });
   return { snapshotId };
 }
 

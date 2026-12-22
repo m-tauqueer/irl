@@ -3,10 +3,10 @@ import { COUNTER_COLUMNS, CORE_COMPONENTS, type CounterColumn, type PostMetric }
 
 // SQL counterparts of analytics-points: the same exactness rule, the same definitions and the same reading order.
 
-/** Rows visible at a replay boundary and not replaced by a correction visible there. */
+/** Rows visible at a replay boundary, neither withdrawn nor replaced by a correction or withdrawal visible there. */
 export const EFFECTIVE = (alias: string, observedBound: string, cutoff: string) => `
   ${alias}.observed_at <= ${observedBound} AND ${alias}.collected_at <= ${cutoff}
-  AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = ${alias}.id AND correction.observed_at <= ${observedBound} AND correction.collected_at <= ${cutoff})`;
+  AND NOT ${alias}.withdrawn AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = ${alias}.id AND correction.observed_at <= ${observedBound} AND correction.collected_at <= ${cutoff})`;
 
 /** cohort compatibility rule (domain sourceSegment): official by source and schema version; self-reported sources share a segment per schema. */
 export function segmentOf(trust: string, sourceVersion: string, schemaVersion: string): string {

@@ -1,3 +1,4 @@
+import { metricsFor } from "@ca/contracts/post-metrics";
 import { METRICS, type Metric } from "./analytics.ts";
 import { metricLabel } from "./instagram.ts";
 
@@ -25,9 +26,12 @@ export function postViewFrom(params: Params, platforms: string[]): PostView {
 /** The part of a query that differs from the default, for the API and for links. */
 export const postQuery = (view: PostView): Record<string, string | null> => ({ sort: view.sort === "published" ? null : view.sort, order: view.order === "asc" ? "asc" : null, platform: view.platform, q: view.search || null });
 
-/** What each sort is called, for one platform's names or, across platforms, the shared ones. */
-export function sortOptions(platform: string | undefined): Array<{ group: string; options: Array<{ value: string; label: string }> }> {
-  const named = METRICS.map((metric) => ({ metric, label: metricLabel(platform, metric) }));
+/** The sorts for these platforms, with one platform's own names or, across platforms, the shared ones. */
+export function sortOptions(platforms: string[]): Array<{ group: string; options: Array<{ value: string; label: string }> }> {
+  // Only counts a platform here has. Engagements are defined for X alone.
+  const has = new Set(platforms.flatMap((platform) => metricsFor(platform).filter((metric) => metric !== "core_engagements" || platform === "x")));
+  const only = platforms.length === 1 ? platforms[0] : undefined;
+  const named = METRICS.filter((metric) => has.has(metric)).map((metric) => ({ metric, label: metricLabel(only, metric) }));
   return [
     { group: "Post", options: [{ value: "published", label: "Publish time" }, { value: "engagement_rate", label: "Engagement rate" }] },
     { group: "Latest count", options: named.map(({ metric, label }) => ({ value: metric, label })) },

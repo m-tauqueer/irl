@@ -38,6 +38,8 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 
 - [0023 — The gate for reading X](0023-live-x-read-gate.md): owner statement on free credits; technical gate. Two read requests, a separate switch, a proven free allowance and a ceiling in the code. Nothing has been read yet.
 
+- [0025 — Entering, correcting and withdrawing data by hand](0025-entry-by-hand.md): technical decision. One list of counts per platform; corrections and withdrawals supersede and never change a reading; one self-reported reading per instant; removing a post is not erasure; import format v2.
+
 - [0026 — Reading the numbers back](0026-reading-it-back.md): technical decision. One order of readings, the latest exact value per metric, growth since first reading apart from the strict change, a covered previous period, sorting, CSV and plain words. analytics-v3 and cohort-v2.
 
 ## Change protocol

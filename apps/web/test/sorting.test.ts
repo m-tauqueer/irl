@@ -12,7 +12,11 @@ test("the address gives a sort, order, platform and search, and anything unknown
 });
 
 test("every stored count can be sorted by its value and by its growth", () => {
-  const values = sortOptions("x").flatMap((group) => group.options.map((option) => option.value));
-  assert.deepEqual(values, ["published", "engagement_rate", ...METRICS, ...METRICS.map((metric) => `growth.${metric}`)]);
-  assert.ok(sortOptions("instagram").some((group) => group.options.some((option) => option.label === "Comments")));
+  const values = (platforms: string[]) => sortOptions(platforms).flatMap((group) => group.options.map((option) => option.value));
+  const x = ["impressions", "likes", "replies", "reposts", "core_engagements", "quotes", "bookmarks"];
+  assert.deepEqual(values(["x"]), ["published", "engagement_rate", ...x, ...x.map((metric) => `growth.${metric}`)]);
+  // Another platform's counts are not offered, and views never stand in for impressions.
+  assert.ok(values(["instagram"]).includes("views") && !values(["instagram"]).includes("impressions") && !values(["linkedin"]).includes("core_engagements"));
+  assert.equal(new Set(values(["x", "instagram"])).size, 2 + 2 * METRICS.length);
+  assert.ok(sortOptions(["instagram"]).some((group) => group.options.some((option) => option.label === "Comments")));
 });

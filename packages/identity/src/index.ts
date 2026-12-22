@@ -37,15 +37,16 @@ export {
 } from "./reports.js";
 export { MAX_REPORT_ATTEMPTS, lockReports, recoverReportAttempts, reportCeilings, type CeilingState, type ReportUsage } from "./report-budget.js";
 export { MAX_REPORT_DAYS, loadReportEvidence, parseReportSubject, type LoadedEvidence, type ReportBoundary } from "./report-evidence.js";
-export { addManualObservation, createManualPost, listScopePosts, postSeries } from "./manual.js";
+export { addManualObservation, createManualPost, editManualPost, listScopePosts, postSeries, readPostEntry, removeManualPost, type ManualPostInput, type PostChanges, type PostEntryView } from "./manual.js";
+export { QUICK_UPDATE_POSTS, addFollowerReading, addPostReading, correctFollowerReading, correctPostReading, listQuickUpdate, saveQuickUpdate, withdrawFollowerReading, withdrawPostReading, type QuickUpdatePost, type Revision, type RowProblem } from "./readings.js";
+export { parseCount as parseImportCount, parseInstant as parseImportInstant } from "@ca/domain";
 export {
   IMPORT_COLUMNS,
   IMPORT_FORMAT,
+  IMPORT_FORMAT_V2,
   IMPORT_LIMITS,
   commitImportBatch,
-  parseImportCount,
   parseImportCsv,
-  parseImportInstant,
   previewImportBatch,
   type ImportCommitResult,
   type ImportExclusion,

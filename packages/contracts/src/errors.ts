@@ -55,13 +55,18 @@ export class SchemaError extends Error {
   }
 }
 
+/** Why, in a form a screen can act on. It reaches the caller, so it holds only what that caller may already read. */
+export interface ErrorDetails { reason: string; [name: string]: unknown }
+
 export class ContractError extends Error {
   readonly code: ApiErrorCode;
+  readonly details: ErrorDetails | null;
 
-  constructor(code: ApiErrorCode) {
+  constructor(code: ApiErrorCode, details: ErrorDetails | null = null) {
     super(API_ERROR_MESSAGES[code]);
     this.name = "ContractError";
     this.code = code;
+    this.details = details;
   }
 }
 

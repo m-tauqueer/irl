@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { ContractError, SchemaError, encodeCursor, parsePageRequest } from "@ca/contracts";
+import { ContractError, SchemaError, encodeCursor, parsePageRequest, supportsMetric } from "@ca/contracts";
 import { ANALYTICS_ALGORITHM, ANALYTICS_FORMULAS, ANALYTICS_SCHEMA, roundFact } from "@ca/domain";
 import { withTransaction } from "@ca/database";
 import { authorize } from "./access.js";
@@ -120,7 +120,7 @@ export async function listPostFacts(pool: pg.Pool, input: PostListInput) {
     const shown = found.rows.slice(0, limit);
     const boundary = { scopeId: input.scopeId, posts: shown.map((record) => ({ postId: record.post_id as string, platform: record.platform as string })), asOf: input.to, knowledgeCutoffAt: input.knowledgeCutoffAt };
     const readings = new Map<PostMetric, Awaited<ReturnType<typeof postReadings>>>();
-    for (const metric of POST_METRICS) readings.set(metric, await postReadings(client, { ...boundary, metric, withFirst: true }));
+    for (const metric of POST_METRICS) readings.set(metric, await postReadings(client, { ...boundary, posts: boundary.posts.filter((post) => supportsMetric(post.platform, metric)), metric, withFirst: true }));
     const rates = await postRates(client, boundary);
     const items = shown.map((record) => {
       const postId = record.post_id as string, platform = record.platform as string;

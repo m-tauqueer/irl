@@ -30,6 +30,15 @@ const BODIES = {
   "scopes/:scopeId/accounts/:accountId/posts": () => ({ dedupKey: "probe" }),
   "scopes/:scopeId/posts/:postId/observations": observation,
   "scopes/:scopeId/accounts/:accountId/posts/:postId/observations": observation,
+  "scopes/:scopeId/accounts/:accountId/rename": () => ({ displayHandle: "probe" }),
+  "scopes/:scopeId/posts/:postId/edit": () => ({ name: "probe" }),
+  "scopes/:scopeId/posts/:postId/remove": () => ({}),
+  "scopes/:scopeId/posts/:postId/observations/:readingId/correct": () => ({ observationKey: "probe", likes: "1" }),
+  "scopes/:scopeId/posts/:postId/observations/:readingId/withdraw": () => ({}),
+  "scopes/:scopeId/accounts/:accountId/followers": () => ({ observedAt: minute(), observationKey: "probe", followers: "1" }),
+  "scopes/:scopeId/accounts/:accountId/followers/:readingId/correct": () => ({ observationKey: "probe", followers: "1" }),
+  "scopes/:scopeId/accounts/:accountId/followers/:readingId/withdraw": () => ({}),
+  "scopes/:scopeId/accounts/:accountId/quick-update": (ids) => ({ observedAt: minute(), observationKey: "probe", posts: [{ postId: ids.post, likes: "1" }] }),
   "scopes/:scopeId/reports": (ids) => ({ postId: ids.post, requestIdentity: "probe" }),
   "scopes/:scopeId/imports/preview": (ids) => ({ accountId: ids.account, format: "irl-import-csv-v1", content: `post_id,observed_at,observation_key,likes,replies,reposts,impressions\n${ids.post},${minute()},probe,1,,,\n` }),
   "scopes/:scopeId/imports/:importId/commit": () => ({ expectedAdditions: 1 }),
@@ -44,13 +53,13 @@ const BODIES = {
 };
 /** Routes that also take a record id in the query. */
 const QUERIES = { "scopes/:scopeId/audience": ["accountId"], "scopes/:scopeId/overview": [null, "accountId"], "scopes/:scopeId/analytics/posts": [null, "accountId"], "scopes/:scopeId/oauth/x/start": ["accountId"], "scopes/:scopeId/export/posts.csv": [null, "accountId"], "scopes/:scopeId/export/readings.csv": [null, "accountId"] };
-const NAMES_A_RECORD = /:(postId|accountId|reportId|importId|reviewId)/;
+const NAMES_A_RECORD = /:(postId|accountId|reportId|importId|reviewId|readingId)/;
 const NOBODY = "00000000-0000-4000-8000-0000000000aa";
 
 /** One request per route (and per query form). `foreign` keeps to requests that name one of the given records. */
 function requests(scopeId, ids, foreign) {
   return ROUTES.flatMap(({ method, template }) => {
-    const path = `/${template}`.replace(":scopeId", scopeId).replace(":postId", ids.post).replace(":accountId", ids.account).replace(":reportId", ids.report).replace(":userId", ids.user).replace(/:(importId|inviteId|reviewId)/, NOBODY);
+    const path = `/${template}`.replace(":scopeId", scopeId).replace(":postId", ids.post).replace(":accountId", ids.account).replace(":reportId", ids.report).replace(":userId", ids.user).replace(/:(importId|inviteId|reviewId|readingId)/, NOBODY);
     if (method === "POST") {
       assert.ok(BODIES[template], `no case for POST ${template}`);
       const data = BODIES[template](ids);
@@ -153,8 +162,8 @@ test("a slow form answer does not pull the reader back or write to the scope the
   const { page, context } = await app.as("alice");
   await open(page, app.scope("northwind", "accounts"));
   const card = page.getByRole("region", { name: "@field_notes" });
-  await card.getByText("Add a post by hand").click();
-  await card.getByLabel("Your name for it").fill("slow-one");
+  await card.getByText("Add a post", { exact: true }).click();
+  await card.getByLabel("Link or text").fill("slow-one");
   await slow("northwind", 1500);
   try {
     let released = 0;

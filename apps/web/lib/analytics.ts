@@ -1,6 +1,12 @@
 /** Response shapes used by the screens. Counts are exact decimal strings; null always comes with a reason. */
-export const METRICS = ["impressions", "likes", "replies", "reposts", "core_engagements"] as const;
-export type Metric = (typeof METRICS)[number];
+import { POST_METRICS, isOptionalMetric, metricsFor, type PostMetric } from "@ca/contracts/post-metrics";
+
+/** The shared list; its first five are the original ones, in order. */
+export const METRICS = POST_METRICS;
+export type Metric = PostMetric;
+/** The metrics worth showing for one post: those of its platform, and the optional ones once somebody recorded them. */
+export const shownMetrics = (platform: string, items: Array<{ metrics: Record<Metric, Reading> }>): Metric[] => metricsFor(platform).filter((name) =>
+  (name !== "core_engagements" || platform === "x") && (!isOptionalMetric(name) || items.some(({ metrics }) => metrics[name].value !== null || metrics[name].display !== null)));
 export interface Reading { value: string | null; reason: string | null; display: string | null }
 interface Range { min: string | null; max: string | null }
 export interface LifetimeMetric { metric: Metric; reason: string | null; total: string | null; postsWithValue: number; postsMissing: number; missingReasons: Record<string, number>; observedRange: Range; postsUsingOlderReading: number }

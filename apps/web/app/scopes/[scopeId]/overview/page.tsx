@@ -65,13 +65,14 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const previous = `the previous ${lengthWords(selection)}`;
   const best = top?.ok ? top.data.items.filter((post) => Number(post.growthSinceFirst[topMetric].change ?? 0) > 0) : [];
   const chartLink = (choice: { platform: string; metric: string; basis: Basis }) => `?${pageQuery(selection, { chart: `${choice.platform}:${choice.metric}:${choice.basis}` })}#growth`;
-  const head = <><PageHead title="Overview" actions={tracked?.postsWithReading ? <a className="btn" href={`${base}/analyst?${pageQuery(selection)}#period`}>Ask AI Analyst</a> : undefined}>{formatUtc(`${selection.from.slice(0, 16)}Z`)} to {formatUtc(`${selection.to.slice(0, 16)}Z`)}</PageHead>
+  const update = `${base}/update${single ? `?accountId=${encodeURIComponent(single.accountId)}` : ""}`;
+  const head = <><PageHead title="Overview" actions={tracked?.postsWithReading ? <div className="row">{manages && <a className="btn btn-primary" href={update}>Update counts</a>}<a className="btn" href={`${base}/analyst?${pageQuery(selection)}#period`}>Ask AI Analyst</a></div> : undefined}>{formatUtc(`${selection.from.slice(0, 16)}Z`)} to {formatUtc(`${selection.to.slice(0, 16)}Z`)}</PageHead>
     {accounts.length > 1 || tracked?.postsWithReading ? <Filters selection={selection} accounts={accounts} extra={typeof query.chart === "string" && Object.keys(chart).length > 0 ? { chart: query.chart } : {}} /> : null}
     {selection.problem && <Notice tone="warn">{selection.problem}</Notice>}</>;
   const attention = <Attention accounts={shown.filter((account) => account.health.attention)} base={base} />;
   if (tracked && tracked.postsWithReading === 0) return <div className="stack">{head}
-    {tracked.posts === 0 ? <Empty title="Add your first post" action={manages ? <a className="btn btn-primary" href={`${base}/accounts`}>Add a post</a> : undefined}>{manages ? `${single ? `${single.label} has` : "Your accounts have"} no posts here yet. Add one with its counts, and growth is measured from then on.` : "There are no posts here yet. An owner or admin can add the first one."}</Empty>
-      : <Empty title="Enter the first counts" action={manages ? <a className="btn btn-primary" href={`${base}/accounts`}>Update counts</a> : undefined}>{`${tracked.posts === 1 ? "1 post is" : `${formatCount(tracked.posts)} posts are`} here, but no counts were read yet. The first counts are the starting point; the second ones show growth.`}</Empty>}
+    {tracked.posts === 0 ? <Empty title="Add your first post" action={manages ? <a className="btn btn-primary" href={`${base}/accounts${single ? `#account-${single.accountId}` : ""}`}>Add a post</a> : undefined}>{manages ? `${single ? `${single.label} has` : "Your accounts have"} no posts here yet. Add one with its counts, and growth is measured from then on.` : "There are no posts here yet. An owner or admin can add the first one."}</Empty>
+      : <Empty title="Enter the first counts" action={manages ? <a className="btn btn-primary" href={update}>Update counts</a> : undefined}>{`${tracked.posts === 1 ? "1 post is" : `${formatCount(tracked.posts)} posts are`} here, but no counts were read yet. The first counts are the starting point; the second ones show growth.`}</Empty>}
     {attention}</div>;
   return <div className="stack">
     {head}

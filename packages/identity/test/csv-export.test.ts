@@ -48,24 +48,24 @@ test("CSV files hold one scope's rows, leave missing values empty and refuse eve
     };
     const posts = await rowsOf("posts");
     const byId = (id: string) => posts.rows.find((row) => row.post_id === id)!;
-    assert.deepEqual(posts.rows.map((row) => row.post_id).sort(), [target, never, removed].sort());
+    assert.deepEqual(posts.rows.map((row) => row.post_id).sort(), [target, never].sort(), "a removed post is left out");
     const row = byId(target);
     assert.deepEqual([row.account, row.name, row.link], ["'=HYPERLINK(\"http://evil\")", "'@launch, \"part\"\n=2", "https://x.com/a/status/1"]);
     // The corrected reading is only approximate, so the exact one before it is used, with its own time.
     assert.deepEqual([row.likes, row.likes_read_at, row.replies, row.impressions, row.impressions_read_at], ["9007199254740993", plus(base, 1).toISOString(), "0", "", ""]);
-    assert.deepEqual([byId(never).likes, byId(never).published_at, byId(removed).removed, byId(never).removed], ["", "", "yes", "no"]);
+    assert.deepEqual([byId(never).likes, byId(never).published_at], ["", ""]);
 
     const readings = await rowsOf("readings");
     const reading = (id: string) => readings.rows.find((item) => item.reading_id === id)!;
     assert.equal(readings.rows.length, 3);
     assert.deepEqual([reading(first).likes, reading(first).replies, reading(first).impressions, reading(first).source], ["9007199254740993", "0", "", "manual"]);
     assert.match(reading(first).notes!, /impressions not entered/);
-    assert.deepEqual([reading(wrong).likes, reading(wrong).replaced_by_reading_id, reading(fixed).replaces_reading_id, reading(fixed).likes], ["5", fixed, wrong, ""]);
+    assert.deepEqual([reading(wrong).likes, reading(wrong).state, reading(wrong).replaced_by_reading_id, reading(fixed).replaces_reading_id, reading(fixed).likes], ["5", "corrected", fixed, wrong, ""]);
     assert.match(reading(fixed).notes!, /likes about 1\.2K/);
-    for (const file of [posts, readings]) assert.doesNotMatch(file.text, new RegExp(`7777|${secret}|foreign`));
-    assert.deepEqual((await rowsOf("posts", { accountId: second.id })).rows.map((item) => item.post_id).sort(), [never, removed].sort());
+    for (const file of [posts, readings]) assert.doesNotMatch(file.text, new RegExp(`7777|${secret}|${removed}|foreign`));
+    assert.deepEqual((await rowsOf("posts", { accountId: second.id })).rows.map((item) => item.post_id).sort(), [never]);
     assert.equal((await rowsOf("readings", { accountId: second.id })).rows.length, 0);
-    assert.equal((await rowsOf("posts", { actorUserId: member })).rows.length, 3, "a member may read, as in the JSON export");
+    assert.equal((await rowsOf("posts", { actorUserId: member })).rows.length, 2, "a member may read, as in the JSON export");
 
     const open = (input: Partial<Parameters<typeof exportCsv>[1]>) => exportCsv(pool, { actorUserId: owner, scopeId, file: "posts", ...input }).next();
     await assert.rejects(() => open({ actorUserId: stranger }), denied("FORBIDDEN_SCOPE"));

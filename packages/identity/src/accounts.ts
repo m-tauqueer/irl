@@ -2,16 +2,19 @@ import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
-import { isFixtureEvidence, verifyDeclaredAuthorship, type IdentityEvidenceAdapter, type IdentityEvidenceCollector } from "@ca/domain";
+import { cleanHandle, isFixtureEvidence, verifyDeclaredAuthorship, type IdentityEvidenceAdapter, type IdentityEvidenceCollector } from "@ca/domain";
 import { authorize } from "./access.js";
 import { assertOutboundAllowed } from "./outbound.js";
 import { encryptString, randomToken, sha256, type CredentialKeyring } from "./crypto.js";
 import { openStoredSecret } from "./credentials.js";
 import { meteredIdentityCall } from "./identity-call.js";
+import { manualBinding } from "./readings.js";
 
 const INSTALLATION_ID = "00000000-0000-4000-8000-000000000001";
 const OAUTH_TTL_MS = 10 * 60 * 1000;
 const PLATFORMS = new Set(["x", "linkedin", "instagram", "reddit"]);
+/** Reddit has no route here, so it is not offered for new accounts. Ones already stored keep working. */
+const NEW_PLATFORMS = new Set(["x", "linkedin", "instagram"]);
 const ENTITY_TYPES = new Set(["profile", "page", "company"]);
 const RETURN_PATH = /^\/(personal|scopes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\/accounts)?)$/;
 
@@ -124,15 +127,27 @@ async function lockAccount(client: pg.PoolClient, scopeId: string, accountId: st
   return account;
 }
 
+/** An account of this scope with the same handle, however it was typed. Other scopes are never looked at. */
+async function sameHandle(client: pg.PoolClient, scopeId: string, platform: string, handle: string): Promise<string | null> {
+  const rows = await client.query<{ id: string; display_handle: string }>("SELECT id, display_handle FROM scope_accounts WHERE scope_id = $1 AND platform = $2 AND display_handle IS NOT NULL ORDER BY created_at, id", [scopeId, platform]);
+  const plain = (value: string) => { try { return cleanHandle(platform, value).toLowerCase(); } catch { return value.toLowerCase(); } };
+  return rows.rows.find((row) => plain(row.display_handle) === plain(handle))?.id ?? null;
+}
+
 export async function createManualStub(
   pool: pg.Pool,
-  input: { actorUserId: string; scopeId: string; platform: string; displayHandle?: string | null; displayName?: string | null },
+  input: { actorUserId: string; scopeId: string; platform: string; displayHandle?: string | null; displayName?: string | null; /** False refuses once when an account here already has the handle, so the person can decide. */ allowDuplicate?: boolean },
 ): Promise<{ accountId: string }> {
   const platform = token(input.platform, "platform", 32);
-  const displayHandle = optionalLabel(input.displayHandle, 80);
+  if (!NEW_PLATFORMS.has(platform)) throw new ContractError("VALIDATION_ERROR", { reason: "PLATFORM_NOT_OFFERED" });
+  const displayHandle = optionalLabel(input.displayHandle ? cleanHandle(platform, input.displayHandle) : null, 80);
   const displayName = optionalLabel(input.displayName, 120);
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "manage_connector");
+    if (input.allowDuplicate === false && displayHandle) {
+      const twin = await sameHandle(client, input.scopeId, platform, displayHandle);
+      if (twin) throw new ContractError("CONFLICT", { reason: "LIKELY_DUPLICATE", accountId: twin, handle: displayHandle });
+    }
     const accountId = randomUUID();
     await client.query(
       `INSERT INTO scope_accounts (id, scope_id, platform, display_handle, display_name, identity_status, connection_status, eligible_posts_since)
@@ -144,18 +159,19 @@ export async function createManualStub(
   });
 }
 
+/** Changes how an account is shown. What is left out stays. The name proves nothing and changes no ownership. */
 export async function renameAccountDisplay(
   pool: pg.Pool,
   input: { actorUserId: string; scopeId: string; accountId: string; displayHandle?: string | null; displayName?: string | null },
 ): Promise<void> {
-  const displayHandle = optionalLabel(input.displayHandle, 80);
   const displayName = optionalLabel(input.displayName, 120);
   await withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "manage_connector");
     const account = await lockAccount(client, input.scopeId, input.accountId);
+    const displayHandle = optionalLabel(input.displayHandle ? cleanHandle(account.platform, input.displayHandle) : null, 80);
     await client.query(
-      "UPDATE scope_accounts SET display_handle = $3, display_name = $4 WHERE id = $1 AND scope_id = $2",
-      [account.id, input.scopeId, displayHandle, displayName],
+      "UPDATE scope_accounts SET display_handle = CASE WHEN $3 THEN $4 ELSE display_handle END, display_name = CASE WHEN $5 THEN $6 ELSE display_name END WHERE id = $1 AND scope_id = $2",
+      [account.id, input.scopeId, input.displayHandle !== undefined, displayHandle, input.displayName !== undefined, displayName],
     );
     await audit(client, input.scopeId, input.actorUserId, "account.rename", [account.id]);
   });
@@ -642,23 +658,13 @@ interface SnapshotRow {
 const SNAPSHOT_COPY_COLUMNS = [
   "observed_at", "collected_at", "provider_measured_at", "measurement_kind", "period_start", "period_end", "source_kind", "trust",
   "source_version", "metric_schema_version", "quality", "metric_metadata", "impressions", "views", "reach", "likes", "replies",
-  "comments", "reposts", "quotes", "bookmarks", "clicks", "profile_visits",
+  "comments", "reposts", "quotes", "bookmarks", "clicks", "profile_visits", "shares", "saves",
 ].join(", ");
 
-async function manualBinding(client: pg.PoolClient, scopeId: string, accountId: string, sourceKind: "MANUAL" | "IMPORT"): Promise<string> {
-  const binding = await client.query<{ id: string }>(
-    "SELECT id FROM collector_bindings WHERE account_id = $1 AND scope_id = $2 AND source_kind = $3 AND superseded_at IS NULL ORDER BY created_at, id LIMIT 1",
-    [accountId, scopeId, sourceKind],
-  );
-  if (binding.rows[0]) return binding.rows[0].id;
-  const id = randomUUID();
-  await client.query(
-    `INSERT INTO collector_bindings (id, scope_id, account_id, source_kind, adapter_version, capability_version, status)
-     VALUES ($1, $2, $3, $4, 'manual-1', 'manual-1', 'ACTIVE')`,
-    [id, scopeId, accountId, sourceKind],
-  );
-  return id;
-}
+/** Withdrawn readings and all they replaced. They are not copied; the original post keeps them. */
+const WITHDRAWN_CHAIN = (postId: string) => `WITH RECURSIVE gone AS (
+  SELECT id, supersedes_snapshot_id FROM post_snapshots WHERE post_id = ${postId} AND withdrawn
+  UNION ALL SELECT earlier.id, earlier.supersedes_snapshot_id FROM post_snapshots earlier JOIN gone ON earlier.id = gone.supersedes_snapshot_id)`;
 
 async function retireStubLogin(client: pg.PoolClient, scopeId: string, accountId: string): Promise<void> {
   await client.query("UPDATE scope_accounts SET generation = generation + 1 WHERE id = $1 AND scope_id = $2", [accountId, scopeId]);
@@ -745,13 +751,13 @@ export async function decideAccountReview(
         // The owning account may already track this post manually under the same key: merge into it,
         // never create a second active post for the same content.
         const same = await client.query<{ id: string; external_post_id: string | null; deletion_state: string }>(
-          "SELECT id, external_post_id, deletion_state FROM posts WHERE account_id = $1 AND scope_id = $2 AND manual_dedup_key = $3 FOR UPDATE",
+          "SELECT id, external_post_id, deletion_state FROM posts WHERE account_id = $1 AND scope_id = $2 AND manual_dedup_key = $3 AND deletion_state = 'ACTIVE' FOR UPDATE",
           [target.id, input.scopeId, post.manual_dedup_key],
         );
         const match = same.rows[0];
         if (match) {
-          // A different provider id or a removed post needs a person to resolve it.
-          if (match.deletion_state !== "ACTIVE" || (match.external_post_id !== null && match.external_post_id !== declared.externalPostId)) throw new ContractError("CONFLICT");
+          // A different provider id needs a person to resolve it. A removed post gave its name up.
+          if (match.external_post_id !== null && match.external_post_id !== declared.externalPostId) throw new ContractError("CONFLICT");
           targetPostId = match.id;
         }
       }
@@ -774,14 +780,14 @@ export async function decideAccountReview(
       }
       // Copied observations must not precede the target post's publication time.
       const timing = await client.query<{ conflict: boolean }>(
-        `SELECT EXISTS (SELECT 1 FROM post_snapshots, posts WHERE posts.id = $1 AND post_snapshots.post_id = $2 AND posts.published_at IS NOT NULL
-           AND post_snapshots.observed_at < posts.published_at) AS conflict`,
+        `${WITHDRAWN_CHAIN("$2")} SELECT EXISTS (SELECT 1 FROM post_snapshots, posts WHERE posts.id = $1 AND post_snapshots.post_id = $2 AND posts.published_at IS NOT NULL
+           AND post_snapshots.observed_at < posts.published_at AND post_snapshots.id NOT IN (SELECT id FROM gone)) AS conflict`,
         [targetPostId, declared.postId],
       );
       if (timing.rows[0]!.conflict) throw new ContractError("CONFLICT");
       const snapshots = await client.query<SnapshotRow>(
-        `SELECT id, observation_key, source_kind, trust, supersedes_snapshot_id FROM post_snapshots
-         WHERE post_id = $1 AND account_id = $2 AND scope_id = $3
+        `${WITHDRAWN_CHAIN("$1")} SELECT id, observation_key, source_kind, trust, supersedes_snapshot_id FROM post_snapshots
+         WHERE post_id = $1 AND account_id = $2 AND scope_id = $3 AND id NOT IN (SELECT id FROM gone)
          ORDER BY observed_at, collected_at, id`,
         [declared.postId, stub.id, input.scopeId],
       );

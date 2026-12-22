@@ -67,16 +67,16 @@ test("filters, a disclosure and a refused form work without a pointer", async ()
   await page.waitForFunction(() => document.activeElement?.getAttribute("name") === "accountId");
   assert.match(await content(page), /1 account needs attention/);
   await open(page, `${app.scope("northwind", "posts")}/${app.ids.posts.corrected}`);
-  await page.getByText("All observations as a table").focus();
+  await page.getByText("All readings as a table").focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
-  assert.match((await focused(page)).name, /^Stored observations/);
+  assert.match((await focused(page)).name, /^Stored readings/);
   // A time before publication is refused; the reason is shown and announced, and the typed values stay.
-  await page.getByLabel("Observed at (UTC)").fill("2026-01-02T03:04");
+  await page.getByLabel(/^Read at/).fill("2026-01-02T03:04");
   await page.getByLabel("Likes", { exact: true }).fill("5");
   await page.keyboard.press("Enter");
-  await page.locator("#content").getByText(/^Not stored\./).waitFor();
-  assert.match(await page.locator("#announce").textContent(), /^Not stored\./);
+  await page.locator("#content").getByText(/^The reading time is before the post was published/).waitFor();
+  assert.match(await page.locator("#announce").textContent(), /^The reading time is before the post was published/);
   assert.equal(await page.getByLabel("Likes", { exact: true }).inputValue(), "5");
   await axe(page, "refused form");
   await context.close();

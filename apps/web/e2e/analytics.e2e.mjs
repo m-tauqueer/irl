@@ -185,7 +185,7 @@ test("cold start, approximate, corrected, zero, undated and unobserved posts say
   let text = await content(page);
   assert.match(text, /One exact value/);
   assert.match(text, /Not measurable\s+fewer than two exact readings/);
-  assert.match(text, /One observation gives a count, not a rate/);
+  assert.match(text, /One reading gives a count, not a rate/);
 
   await open(page, post("approximate"));
   const chart = page.getByRole("slider", { name: /^Likes: 3 readings/ });
@@ -200,12 +200,12 @@ test("cold start, approximate, corrected, zero, undated and unobserved posts say
   await fixed.focus();
   for (let index = 0; index < 2; index += 1) await page.keyboard.press("ArrowRight");
   assert.match(await page.locator(".chart-tip").innerText(), /^205[\s\S]*Corrected .* it was 2,050/);
-  await page.getByText("All observations as a table").click();
-  assert.match(await page.getByRole("region", { name: "Stored observations" }).innerText(), /205\s*was 2,050/);
+  await page.getByText("All readings as a table").click();
+  assert.match(await page.getByRole("region", { name: "Stored readings" }).innerText(), /205\s*was 2,050/);
 
   await open(page, post("zero", "?metric=impressions"));
   text = await content(page);
-  assert.match(text, /Impressions\s+0\s+Observed/);
+  assert.match(text, /Impressions\s+0\s+Read/);
   assert.match(text, /Engagement rate\s+Unavailable\s+impressions are 0/);
 
   await open(page, post("unobserved"));
@@ -213,7 +213,7 @@ test("cold start, approximate, corrected, zero, undated and unobserved posts say
   assert.equal(await page.locator(".chart").count(), 0);
 
   await open(page, post("undated"));
-  assert.match(await content(page), /publication time missing/);
+  assert.match(await content(page), /publish time missing/);
   await open(page, app.scope("northwind", "posts"));
   assert.match(await content(page), /Posts without a publication time[\s\S]*no-date-recorded/);
 });
@@ -271,5 +271,5 @@ test("the audience page breaks the line where nothing was observed and invents n
   assert.match(await content(page), /Age, gender, location and unique reach are not collected/);
   await axe(page, "audience");
   await open(page, only("audience", "fieldNotes", 30));
-  assert.match(await content(page), /No count[\s\S]*Follower counts come from a connected source/);
+  assert.match(await content(page), /No count[\s\S]*Add the first one below/);
 });

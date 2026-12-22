@@ -22,6 +22,10 @@ export function textField(value: unknown, max = 254): string {
   if (typeof value !== "string" || !value.trim() || value.length > max) throw new ContractError("VALIDATION_ERROR");
   return value.trim();
 }
+export function optionalText(value: unknown, max: number): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  return textField(value, max);
+}
 export async function authenticatedSession(pool: pg.Pool, request: ApiRequest, mutate = false): Promise<{ userId: string; sessionId: string }> {
   const config = loadOperatorConfig();
   if (mutate) {
@@ -54,7 +58,7 @@ export class HttpContractFilter implements ExceptionFilter {
     const response = host.switchToHttp().getResponse<{ status(code: number): { json(body: unknown): void }; locals?: { errorClass?: ErrorClass } }>();
     if (response.locals && !(error instanceof ContractError || error instanceof SchemaError || error instanceof NotFoundError || error instanceof HttpException)) response.locals.errorClass = classifyOperationalError(error);
     if (error instanceof ContractError) {
-      response.status(CONTRACT_STATUS[error.code as keyof typeof CONTRACT_STATUS] ?? 400).json(apiErrorBody(error.code));
+      response.status(CONTRACT_STATUS[error.code as keyof typeof CONTRACT_STATUS] ?? 400).json({ ...error.details, ...apiErrorBody(error.code) });
     } else if (error instanceof SchemaError) {
       response.status(400).json(apiErrorBody("VALIDATION_ERROR"));
     } else if (error instanceof NotFoundError) {
