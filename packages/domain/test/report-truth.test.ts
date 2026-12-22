@@ -44,7 +44,7 @@ test("zero is said only of counts that were read as zero", () => {
     ["zero", "summary", "The recorded pace of likes was zero.", ["likesFlat"]],
     ["mixed", "summary", "Likes were not zero.", ["likes"]], ["mixed", "summary", "Replies were zero at the latest check, while likes were not zero.", ["replies", "likes"]],
     ["mixed", "limitation", "Impressions are missing, not zero."], ["mixed", "limitation", "A missing value is not the same as zero."],
-    ["mixed", "summary", "The reply count was zero.", ["replies"]], ["mixed", "suggestion", "Publish at a different time and check whether replies rise above zero at the same age.", ["replies"]],
+    ["mixed", "summary", "The reply count was zero.", ["replies"]],
   ]);
   refused([
     ["mixed", "summary", "Likes were zero.", ["likes"]], ["mixed", "summary", "Replies were not zero.", ["replies"]], ["mixed", "summary", "Likes and replies were zero.", ["likes", "replies"]],
@@ -52,7 +52,7 @@ test("zero is said only of counts that were read as zero", () => {
     ["mixed", "summary", "All recorded counts were zero.", ["replies"]], ["mixed", "summary", "Likes and replies were not zero.", ["likes", "replies"]],
     ["mixed", "summary", "Reposts were not zero.", ["likes"]], ["mixed", "summary", "Likes were zero.", ["replies"]],
     ["mixed", "summary", "Replies were zero, while likes were zero.", ["replies", "likes"]], ["mixed", "summary", "Replies were zero and likes were too.", ["replies", "likes"]],
-    ["mixed", "summary", "Replies were never zero.", ["replies"]], ["mixed", "summary", "It is not true that replies were zero.", ["replies"]], ["mixed", "summary", "Replies were zero for every post.", ["replies"]],
+    ["mixed", "summary", "Replies were never zero.", ["replies"]], ["mixed", "summary", "It is not true that replies were zero.", ["replies"]], ["mixed", "summary", "Replies were zero for every post.", ["replies"]], ["mixed", "suggestion", "Publish at a different time and check whether likes rise above zero at the same age.", ["likes"]],
     ["mixed", "summary", "Replies were zero because the topic was dull.", ["replies"]], ["mixed", "summary", "The pace of likes was zero.", ["likesUp"]], ["mixed", "summary", "Likes were zero.", ["likes", "repliesFlat"]],
     ["mixed", "summary", "Replies were still zero.", ["replies"]], ["mixed", "summary", "The engagement rate was zero.", ["rate"]], ["mixed", "summary", "The engagement rate was not zero.", ["rate"]],
     ["mixed", "limitation", "Likes were zero."], ["mixed", "limitation", "Likes are missing, not zero."], ["mixed", "limitation", "Impressions were zero."], ["mixed", "limitation", "Replies were not zero."],

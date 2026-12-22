@@ -26,9 +26,9 @@ test("ordinary supported prose passes", () => each("OK", [
   ["summary", "There are too few earlier posts to compare replies with.", ["E5"]],
   ["summary", "There aren't enough earlier posts to judge replies.", ["E5"]],
   ["summary", "Likes grew while reposts fell.", ["E2", "E9"]],
-  ["summary", "Impressions are missing, so there is no rate to show.", ["E6"]],
+  ["summary", "Impressions are missing, so there is no engagement rate.", ["E6"]],
   ["hypothesis", "The posting time could have helped likes.", ["E4"]],
-  ["suggestion", "Try a post with a strong opening line and check whether likes grow faster than usual.", ["E4"]],
+  ["suggestion", "Try a post with a shorter opening line and check whether likes are above the median of earlier posts.", ["E4"]],
   ["limitation", "These numbers do not prove why the post did what it did."],
   ["limitation", "A missing value is not the same as zero."],
   ["limitation", "There is no engagement rate because impressions were not recorded."],
@@ -61,7 +61,8 @@ test("a direction, judgment or metric without a matching fact is refused", () =>
   ["suggestion", "Reposts are far above usual, so post this format every day.", ["E1"]],
 ]));
 
-// Sentences gpt-6-luna wrote on invented data on 2026-12-22 (docs/evidence/p07.md). Claims v1 refused all of the first list.
+// Sentences gpt-6-luna wrote on invented data on 2026-12-22 (docs/evidence/p07.md), and close false ones. Four true ones
+// are refused since claims v4, because their wording is not a known form. That is the accepted price of an allow-list.
 const liveFacts = bundle({ facts: [...FACTS, ...extra,
   { kind: "COUNT_COMPARISON", metric: "reposts", status: "AVAILABLE", values: { multiple: 1 }, direction: "FLAT", observedAt: AT, snapshotIds: [SNAP(2)] },
   { kind: "PERIOD_TOTAL", metric: "likes", status: "AVAILABLE", values: { total: "9" }, direction: null, observedAt: AT, snapshotIds: [SNAP(2)] },
@@ -72,16 +73,16 @@ const live = (section: Section, text: string, evidenceIds: string[]) => {
   const result = validateReport(report, liveFacts);
   return result.ok ? "OK" : result.reason;
 };
-test("true sentences from live reports pass, and close false ones do not", () => {
+test("sentences from live reports: known forms pass, unknown wording and false ones do not", () => {
   const FLAT = "E10", TOTAL = "E11", CHANGE = "E12";
   const cases: Array<[string, Section, string, string[]]> = [
     ["OK", "summary", "Likes were above the comparison median, while reposts matched their median.", ["E4", FLAT]],
-    ["OK", "suggestion", "Record similar posts at a consistent point after publishing, then compare their counts once a baseline is available.", ["E5"]],
+    ["CONTRADICTS_FACTS", "suggestion", "Record similar posts at a consistent point after publishing, then compare their counts once a baseline is available.", ["E5"]],
     ["OK", "limitation", "There is not enough comparison data to tell whether replies performed above or below your usual level.", []],
-    ["OK", "summary", "The post recorded several measures, with likes moving upward during the observed interval.", ["E1", "E2"]],
+    ["CONTRADICTS_FACTS", "summary", "The post recorded several measures, with likes moving upward during the observed interval.", ["E1", "E2"]],
     ["OK", "summary", "The period totals are lifetime counts on posts published during the period, not amounts gained during the period.", [TOTAL]],
-    ["OK", "summary", "The change figures cover only the tracked post, with other posts left out.", [CHANGE]],
-    ["OK", "limitation", "There is not enough comparison data to tell whether these results are usual, strong, or weak.", []],
+    ["CONTRADICTS_FACTS", "summary", "The change figures cover only the tracked post, with other posts left out.", [CHANGE]],
+    ["CONTRADICTS_FACTS", "limitation", "There is not enough comparison data to tell whether these results are usual, strong, or weak.", []],
     ["OK", "summary", "A comparison for replies is unavailable because there are not enough earlier posts.", ["E5"]],
     ["CONTRADICTS_FACTS", "summary", "It is unclear whether this counts, the post performed strongly.", ["E1"]],
     ["OK", "summary", "A comparison for replies is unavailable because the baseline was insufficient.", ["E5"]],

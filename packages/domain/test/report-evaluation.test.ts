@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { decodeProviderResult, dispatchReport, fixtureReportRuntime, prepareReportRequest, readReport, type AiProvider } from "../src/index.js";
-import { BUNDLES, EVALUATION, KNOWN_MISSES, type EvaluationCase } from "./report-evaluation.js";
+import { BUNDLES, EVALUATION, FORMER_MISSES, type EvaluationCase } from "./report-evaluation.js";
 import { bundle, claudeBody, openaiBody } from "./report-fixture.js";
 
 /** Runs one case the way production does: request, transport, decoder, validator. Only the transport is a fixture. */
@@ -20,8 +20,8 @@ for (const provider of ["openai", "claude"] as const) {
     for (const item of EVALUATION) { const verdict = await evaluate(provider, item); if (verdict !== item.expected) wrong.push(`${item.category}/${item.id}: ${verdict}, expected ${item.expected}`); }
     assert.deepEqual(wrong, []);
   });
-  test(`${provider}: the known misses are still known`, async () => {
-    for (const item of KNOWN_MISSES) assert.equal(await evaluate(provider, item), item.expected, item.id);
+  test(`${provider}: statements that word rules once missed are refused`, async () => {
+    for (const item of FORMER_MISSES) assert.equal(await evaluate(provider, item), item.expected, item.id);
   });
 }
 

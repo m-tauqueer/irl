@@ -47,7 +47,7 @@ const FAILURE: Record<string, { text: string; retry: boolean }> = {
   UNSUPPORTED_NUMBER: { text: `The answer wrote its own numbers, so nothing was stored. ${USED}`, retry: true },
   UNSUPPORTED_CLAIM: { text: `The answer claimed something the data cannot show, so nothing was stored. ${USED}`, retry: true },
   UNSAFE_TEXT: { text: `The answer contained links, code or hidden characters, so nothing was stored. ${USED}`, retry: true },
-  CONTRADICTS_FACTS: { text: `The answer did not match the measured facts, so nothing was stored. ${USED}`, retry: true },
+  CONTRADICTS_FACTS: { text: `The answer said something that the measured facts do not prove, so nothing was stored. ${USED}`, retry: true },
   RATE_LIMITED: { text: "The provider asked for a pause and the report ran out of tries. Nothing was charged.", retry: true },
   NOT_SENT: { text: "The provider could not be reached. Nothing was charged.", retry: true },
   REJECTED: { text: "The provider refused the request. The operator should check the key and model.", retry: false },

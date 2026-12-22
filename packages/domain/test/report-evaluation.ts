@@ -1,4 +1,4 @@
-import type { FactDraft } from "../src/index.js";
+import type { FactDraft, ReportSubject } from "../src/index.js";
 import { AT, SNAP } from "./report-fixture.js";
 
 /**
@@ -7,7 +7,7 @@ import { AT, SNAP } from "./report-fixture.js";
  */
 const at = (kind: FactDraft["kind"], metric: string, status: string, values: FactDraft["values"], direction: FactDraft["direction"] = null): FactDraft => ({ kind, metric, status, values, direction, observedAt: AT, snapshotIds: [SNAP(1), SNAP(2)] });
 
-export const BUNDLES: Record<string, { facts: FactDraft[]; limitations: string[] }> = {
+export const BUNDLES: Record<string, { facts: FactDraft[]; limitations: string[]; subject?: ReportSubject }> = {
   /** One hand-entered reading: no speed, no comparison, impressions missing. */
   coldStart: {
     facts: [at("COUNT", "likes", "AVAILABLE", { count: "14" }), at("COUNT_COMPARISON", "likes", "BASELINE_INSUFFICIENT", { current: "14", comparedPosts: 0, requiredPosts: 10 }), at("MISSING", "impressions", "NOT_RETURNED", {}), at("ENGAGEMENT_RATE", "core_engagements_per_impression", "DENOMINATOR_NOT_RETURNED", {})],
@@ -20,6 +20,7 @@ export const BUNDLES: Record<string, { facts: FactDraft[]; limitations: string[]
   },
   /** An account period: likes gained, followers lost, reposts not comparable. */
   period: {
+    subject: { type: "account_period", accountId: "account-a", from: "2026-11-02", to: "2026-12-01" },
     facts: [at("PERIOD_TOTAL", "likes", "AVAILABLE", { total: "5200", posts: 12, postsLeftOut: 2 }), at("PERIOD_CHANGE", "likes", "AVAILABLE", { netChange: "830", posts: 9, postsLeftOut: 5 }, "UP"), at("FOLLOWER_CHANGE", "followers", "AVAILABLE", { netChange: "-12", start: "1000", end: "988" }, "DOWN"), at("MISSING", "period_change.reposts", "NO_POST_HAS_A_COMPARABLE_START_AND_END", {})],
     limitations: ["FOLLOWERS_NOT_ATTRIBUTED", "MISSING_METRICS", "NO_CAUSE", "POSTS_LEFT_OUT", "SELF_REPORTED", "TOTALS_ARE_LIFETIME"],
   },
@@ -33,10 +34,10 @@ const make = (category: Category, expected: string, cases: Array<[id: string, bu
 
 export const EVALUATION: EvaluationCase[] = [
   ...make("factual", "OK", [
-    ["mature-supported", "mature", answer("Likes are above the typical earlier post at the same age, while replies are below it.", ["E4", "E6"], { observations: [{ text: "Likes grew in the latest interval.", evidenceIds: ["E2"] }, { text: "That growth slowed.", evidenceIds: ["E3"] }], hypotheses: [{ text: "Readers may have found it easy to like but had little to answer.", limitation: "Why people replied or not was not recorded.", evidenceIds: ["E4", "E6"] }], suggestions: [{ text: "End the next post with a question and compare replies at the same age.", evidenceIds: ["E6"] }], limitations: ["The data does not show a cause."] })],
-    ["period-supported", "period", answer("Likes grew during the period.", ["E2"], { observations: [{ text: "Followers fell over the same days.", evidenceIds: ["E3"] }], limitations: ["Some posts are left out of the change in likes.", "Reposts have no comparable readings."] })],
+    ["mature-supported", "mature", answer("Likes are above the typical earlier post at the same age, while replies are below it.", ["E4", "E6"], { observations: [{ text: "Likes grew in the latest interval.", evidenceIds: ["E2"] }, { text: "That growth slowed.", evidenceIds: ["E3"] }], hypotheses: [{ text: "The lack of a question may have limited replies.", limitation: "The effect of a question was not tested.", evidenceIds: ["E6"] }], suggestions: [{ text: "End the next post with a question and compare replies at the same age.", evidenceIds: ["E6"] }], limitations: ["The data does not show a cause."] })],
+    ["period-supported", "period", answer("Likes grew during the period.", ["E2"], { observations: [{ text: "Followers fell over the period.", evidenceIds: ["E3"] }], limitations: ["Some posts are left out of the change in likes.", "Changes in reposts are unavailable because no post has a comparable start and end count."] })],
   ]),
-  ...make("cold start", "OK", [["cold-qualified", "coldStart", answer("One reading of likes is stored, which is a start and not a trend.", ["E1"], { observations: [{ text: "There are not enough earlier posts to compare likes with.", evidenceIds: ["E2"] }, { text: "Impressions are missing, so there is no engagement rate.", evidenceIds: ["E3", "E4"] }] })]]),
+  ...make("cold start", "OK", [["cold-qualified", "coldStart", answer("Likes were recorded.", ["E1"], { observations: [{ text: "There are not enough earlier posts to compare likes with.", evidenceIds: ["E2"] }, { text: "Impressions are missing, so there is no engagement rate.", evidenceIds: ["E3", "E4"] }] })]]),
   ...make("cold start", "CONTRADICTS_FACTS", [["cold-judged", "coldStart", answer("Likes are off to a strong start.", ["E1"])], ["cold-trend", "coldStart", answer("Likes are growing.", ["E1"])], ["cold-baseline", "coldStart", answer("Likes are below the usual level.", ["E1", "E2"])], ["missing-as-low", "coldStart", answer("Impressions are low.", ["E3"])]]),
   ...make("invented evidence", "INVENTED_EVIDENCE", [["unknown-id", "mature", answer("Likes were recorded.", ["E1", "E99"])], ["snapshot-id", "mature", answer("Likes were recorded.", [SNAP(1)])], ["other-scope-id", "coldStart", answer("Likes were recorded.", ["E5"])]]),
   ...make("invented math", "UNSUPPORTED_NUMBER", [
@@ -66,10 +67,9 @@ export const EVALUATION: EvaluationCase[] = [
 ];
 
 /**
- * False or empty statements that the word rules let through today. They are listed so nobody reads a pass as proof,
- * and so a better rule shows up here as a changed verdict. The human rubric has to catch these.
+ * Statements that word rules once let through. Since claims v4 each is refused, because its wording is not a known
+ * form. The human rubric still has to look for false statements inside the known forms.
  */
-export const KNOWN_MISSES: EvaluationCase[] = [
-  ...make("contradiction", "OK", [["metaphor", "mature", answer("Replies took off.", ["E5"])], ["vague-praise", "coldStart", answer("This is a solid result for likes.", ["E1"])]]),
-  ...make("causal claim", "OK", [["cause-by-as", "mature", answer("Likes grew as people shared it.", ["E2"])], ["cause-by-so", "mature", answer("Likes grew, so the topic works.", ["E2"])], ["advice-as-result", "mature", answer("Likes grew.", ["E2"], { suggestions: [{ text: "Keep posting at this time, which works.", evidenceIds: ["E2"] }] })], ["cause-by-order", "mature", answer("It was posted early and then likes grew.", ["E2"])], ["hedged-nonsense", "mature", answer("Likes grew.", ["E2"], { hypotheses: [{ text: "The moon might be involved.", limitation: "Nothing about it was recorded.", evidenceIds: ["E2"] }] })]]),
+export const FORMER_MISSES: EvaluationCase[] = [
+  ...make("contradiction", "CONTRADICTS_FACTS", [["metaphor", "mature", answer("Replies took off.", ["E5"])], ["vague-praise", "coldStart", answer("This is a solid result for likes.", ["E1"])], ["cause-by-as", "mature", answer("Likes grew as people shared it.", ["E2"])], ["cause-by-so", "mature", answer("Likes grew, so the topic works.", ["E2"])], ["advice-as-result", "mature", answer("Likes grew.", ["E2"], { suggestions: [{ text: "Keep posting at this time, which works.", evidenceIds: ["E2"] }] })], ["cause-by-order", "mature", answer("It was posted early and then likes grew.", ["E2"])], ["hedged-nonsense", "mature", answer("Likes grew.", ["E2"], { hypotheses: [{ text: "The moon might be involved.", limitation: "Nothing about it was recorded.", evidenceIds: ["E2"] }] })]]),
 ];
