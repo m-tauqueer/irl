@@ -9,6 +9,7 @@ import { encryptString, randomToken, sha256, type CredentialKeyring } from "./cr
 import { openStoredSecret } from "./credentials.js";
 import { meteredIdentityCall } from "./identity-call.js";
 import { manualBinding } from "./readings.js";
+import { assertStatedNumbers, knownPosts, xNumberOf } from "./reported-posts.js";
 
 const INSTALLATION_ID = "00000000-0000-4000-8000-000000000001";
 const OAUTH_TTL_MS = 10 * 60 * 1000;
@@ -375,6 +376,7 @@ async function assertStubPosts(client: pg.PoolClient, scopeId: string, accountId
     [scopeId, accountId, posts.map((post) => post.postId)],
   );
   if (owned.rowCount !== posts.length) throw new ContractError("VALIDATION_ERROR");
+  await assertStatedNumbers(client, { scopeId, accountId, posts });
 }
 
 interface StubLogin {
@@ -746,18 +748,21 @@ export async function decideAccountReview(
       );
       if (existing.rows[0] && existing.rows[0].deletion_state !== "ACTIVE") throw new ContractError("CONFLICT");
       const lineage = { importedFrom: { accountId: stub.id, postId: declared.postId, reviewId: review.id } };
-      let targetPostId = existing.rows[0]?.id;
+      // A post of the owning account that states this number, or links to it, is the same post.
+      const stated = existing.rows[0] ? undefined : (await knownPosts(client, input.scopeId, target.id)).find((item) => item.state === "ACTIVE" && item.external === null && (item.stated ?? xNumberOf(item.url)) === declared.externalPostId);
+      let targetPostId = existing.rows[0]?.id ?? stated?.id;
       if (!targetPostId && post.manual_dedup_key !== null) {
         // The owning account may already track this post manually under the same key: merge into it,
         // never create a second active post for the same content.
-        const same = await client.query<{ id: string; external_post_id: string | null; deletion_state: string }>(
-          "SELECT id, external_post_id, deletion_state FROM posts WHERE account_id = $1 AND scope_id = $2 AND manual_dedup_key = $3 AND deletion_state = 'ACTIVE' FOR UPDATE",
+        const same = await client.query<{ id: string; external_post_id: string | null; reported_post_id: string | null; canonical_url: string | null }>(
+          "SELECT id, external_post_id, reported_post_id, canonical_url FROM posts WHERE account_id = $1 AND scope_id = $2 AND manual_dedup_key = $3 AND deletion_state = 'ACTIVE' FOR UPDATE",
           [target.id, input.scopeId, post.manual_dedup_key],
         );
         const match = same.rows[0];
         if (match) {
           // A different provider id needs a person to resolve it. A removed post gave its name up.
-          if (match.external_post_id !== null && match.external_post_id !== declared.externalPostId) throw new ContractError("CONFLICT");
+          const number = match.external_post_id ?? match.reported_post_id ?? xNumberOf(match.canonical_url);
+          if (number !== null && number !== declared.externalPostId) throw new ContractError("CONFLICT");
           targetPostId = match.id;
         }
       }
@@ -788,8 +793,11 @@ export async function decideAccountReview(
       const snapshots = await client.query<SnapshotRow>(
         `${WITHDRAWN_CHAIN("$1")} SELECT id, observation_key, source_kind, trust, supersedes_snapshot_id FROM post_snapshots
          WHERE post_id = $1 AND account_id = $2 AND scope_id = $3 AND id NOT IN (SELECT id FROM gone)
+           AND NOT EXISTS (SELECT 1 FROM post_snapshots there WHERE there.post_id = $4 AND there.observed_at = post_snapshots.observed_at AND there.trust = 'SELF_REPORTED' AND NOT there.withdrawn
+             AND NOT EXISTS (SELECT 1 FROM post_snapshots later WHERE later.supersedes_snapshot_id = there.id))
          ORDER BY observed_at, collected_at, id`,
-        [declared.postId, stub.id, input.scopeId],
+        // One self-reported reading per moment (decision 0025): the owning account's own stays, the original keeps the other.
+        [declared.postId, stub.id, input.scopeId, targetPostId],
       );
       // Copy in dependency order so every copied correction points at its copied predecessor.
       const copies = new Map<string, string>();

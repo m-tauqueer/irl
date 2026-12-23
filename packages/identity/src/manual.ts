@@ -147,17 +147,17 @@ export async function addManualObservation(
 
 export async function listScopePosts(
   pool: pg.Pool,
-  input: { actorUserId: string; scopeId: string },
-): Promise<Array<{ postId: string; accountId: string; displayHandle: string | null; publishedAt: string | null; deletionState: string; /** The name given to a post entered by hand. */ title: string | null; /** It has the platform's own id. */ onPlatform: boolean }>> {
+  input: { actorUserId: string; scopeId: string; /** Only posts typed by hand whose platform number no file has stated. */ unmatched?: boolean },
+): Promise<Array<{ postId: string; accountId: string; displayHandle: string | null; publishedAt: string | null; deletionState: string; /** The name given to a post entered by hand. */ title: string | null; /** It has the platform's own id. */ onPlatform: boolean; url: string | null }>> {
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "read");
-    const rows = await client.query<{ id: string; account_id: string; display_handle: string | null; published_at: Date | null; deletion_state: string; manual_dedup_key: string | null; on_platform: boolean }>(
-      `SELECT posts.id, posts.account_id, scope_accounts.display_handle, posts.published_at, posts.deletion_state, posts.manual_dedup_key, posts.external_post_id IS NOT NULL AS on_platform
+    const rows = await client.query<{ id: string; account_id: string; display_handle: string | null; published_at: Date | null; deletion_state: string; manual_dedup_key: string | null; on_platform: boolean; canonical_url: string | null }>(
+      `SELECT posts.canonical_url, posts.id, posts.account_id, scope_accounts.display_handle, posts.published_at, posts.deletion_state, posts.manual_dedup_key, posts.external_post_id IS NOT NULL AS on_platform
        FROM posts JOIN scope_accounts ON scope_accounts.id = posts.account_id AND scope_accounts.scope_id = posts.scope_id
-       WHERE posts.scope_id = $1
+       WHERE posts.scope_id = $1 AND (NOT $2 OR (posts.deletion_state = 'ACTIVE' AND posts.external_post_id IS NULL AND posts.reported_post_id IS NULL AND posts.manual_dedup_key IS NOT NULL))
        ORDER BY posts.published_at DESC NULLS LAST, posts.discovered_at DESC
        LIMIT 50`,
-      [input.scopeId],
+      [input.scopeId, input.unmatched ?? false],
     );
     return rows.rows.map((row) => ({
       postId: row.id,
@@ -167,6 +167,7 @@ export async function listScopePosts(
       deletionState: row.deletion_state,
       title: row.manual_dedup_key,
       onPlatform: row.on_platform,
+      url: row.canonical_url,
     }));
   });
 }

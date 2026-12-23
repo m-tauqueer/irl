@@ -177,9 +177,9 @@ export class AccountController {
   }
 
   @Get("scopes/:scopeId/posts")
-  async posts(@Param("scopeId") id: string, @Req() request: ApiRequest) {
+  async posts(@Param("scopeId") id: string, @Query("unmatched") unmatched: string | undefined, @Req() request: ApiRequest) {
     const pool = this.database.getPool();
-    return listScopePosts(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id) });
+    return listScopePosts(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), unmatched: unmatched === "true" });
   }
 
   @Get("scopes/:scopeId/posts/:postId/series")

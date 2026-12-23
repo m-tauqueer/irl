@@ -479,6 +479,7 @@ model ImportBatch {
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   expiresAt         DateTime  @map("expires_at") @db.Timestamptz(3)
   committedAt       DateTime? @map("committed_at") @db.Timestamptz(3)
+  undoneAt          DateTime? @map("undone_at") @db.Timestamptz(3)
 
   @@index([scopeId, createdAt], map: "import_batches_scope_created_idx")
   @@map("import_batches")

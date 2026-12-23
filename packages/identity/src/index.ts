@@ -156,4 +156,4 @@ export {
   type PostMetricsResult,
   type PurposeHealth,
 } from "./collection.js";
-export { ExportImportRefusal, assertExportTarget, commitExportImport, inspectExportFile, previewExportImport, type ExportCommitResult, type ExportInspection, type ExportPreview, type ExportRowSkip } from "./export-imports.js";
+export { ExportImportRefusal, assertExportTarget, commitExportImport, inspectExportFile, listImports, previewExportImport, undoImport, type ExportCommitResult, type ExportInspection, type ExportPreview, type ExportRowSkip, type ImportRecord, type UndoResult } from "./export-imports.js";
