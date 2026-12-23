@@ -5,6 +5,7 @@ import { ContractError, POST_COUNTERS, countersFor, isPostCounter, supportsMetri
 import { insertAuditEvent, withTransaction } from "@ca/database";
 import { CLOCK_SKEW_MS, comparableAges, metricColumns, parseInstant, readCounts, type MetricDraft } from "@ca/domain";
 import { authorize } from "./access.js";
+import { inEffect } from "./in-effect.js";
 
 // Decision 0025: readings entered by hand, their corrections and withdrawals. Nothing stored is ever changed: a
 // correction or withdrawal is a new row that supersedes the old one, so earlier reports can still be replayed.
@@ -13,7 +14,7 @@ const SCHEMA = "observation-manual-stub-v1";
 const EARLIEST = Date.UTC(2000, 0, 1);
 export const QUICK_UPDATE_POSTS = 50;
 
-const hashed = (parts: unknown[]): string => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+export const hashed = (parts: unknown[]): string => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 const plain = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 const refuse = (reason: string, more: Record<string, unknown> = {}): never => { throw new ContractError("VALIDATION_ERROR", { reason, ...more }); };
 
@@ -99,8 +100,8 @@ const STORED = (table: Table) => `id, observed_at, collected_at, metric_metadata
 /** The self-reported reading that counts at this moment, if any. A second one there would contradict it. */
 export async function readingAt(client: pg.PoolClient, table: Table, scopeId: string, subjectId: string, observedAt: Date): Promise<StoredRow | null> {
   const found = await client.query<StoredRow>(
-    `SELECT * FROM (SELECT ${STORED(table)} FROM ${table} WHERE ${table === "post_snapshots" ? "post_id" : "account_id"} = $1 AND scope_id = $2 AND observed_at = $3 AND trust = 'SELF_REPORTED') stored
-     WHERE NOT withdrawn AND NOT superseded ORDER BY collected_at DESC, id DESC LIMIT 1`,
+    `SELECT ${STORED(table)} FROM ${table} WHERE ${table === "post_snapshots" ? "post_id" : "account_id"} = $1 AND scope_id = $2 AND observed_at = $3 AND trust = 'SELF_REPORTED' AND ${inEffect(table)}
+     ORDER BY collected_at DESC, id DESC LIMIT 1`,
     [subjectId, scopeId, observedAt],
   );
   return found.rows[0] ?? null;
@@ -124,6 +125,8 @@ function assertCounts(platform: string, metrics: MetricDraft[]): void {
 
 export interface EntryPost { id: string; accountId: string; platform: string; publishedAt: Date | null }
 
+export const postReadingKey = (scopeId: string, accountId: string, postId: string, observationKey: string): string => hashed([scopeId, accountId, postId, observationKey]);
+
 /** Adds one reading inside the caller's transaction. The caller authorized the scope and holds the account's lock. */
 export async function addReadingWithin(client: pg.PoolClient, input: { actorUserId: string; scopeId: string; post: EntryPost; at: PlacedTime; collectedAt: Date; observationKey: string; metrics: MetricDraft[]; sourceKind?: "MANUAL" | "IMPORT" }): Promise<{ snapshotId: string; created: boolean }> {
   const { scopeId, post, at } = input;
@@ -131,7 +134,7 @@ export async function addReadingWithin(client: pg.PoolClient, input: { actorUser
   assertCounts(post.platform, input.metrics);
   if (post.publishedAt && at.observedAt < post.publishedAt) refuse("BEFORE_PUBLICATION", { publishedAt: post.publishedAt.toISOString() });
   const { metadata } = metricColumns(input.metrics, "manual", "post");
-  const key = hashed([scopeId, post.accountId, post.id, input.observationKey]);
+  const key = postReadingKey(scopeId, post.accountId, post.id, input.observationKey);
   const existing = await client.query<StoredRow>(`SELECT ${STORED("post_snapshots")} FROM post_snapshots WHERE observation_key IN ($1, $4) AND scope_id = $2 AND post_id = $3 AND trust = 'SELF_REPORTED'`, [key, scopeId, post.id, input.observationKey]);
   const same = existing.rows[0];
   if (same) {
@@ -148,10 +151,10 @@ export async function addReadingWithin(client: pg.PoolClient, input: { actorUser
 }
 
 /** Locks the account, so two entries, corrections or edits of one account never run at the same time. */
-export async function lockEntryAccount(client: pg.PoolClient, scopeId: string, accountId: string): Promise<{ platform: string; eligibleSince: Date }> {
-  const found = await client.query<{ platform: string; eligible_posts_since: Date }>("SELECT platform, eligible_posts_since FROM scope_accounts WHERE id = $1 AND scope_id = $2 FOR UPDATE", [accountId, scopeId]);
+export async function lockEntryAccount(client: pg.PoolClient, scopeId: string, accountId: string): Promise<{ platform: string }> {
+  const found = await client.query<{ platform: string }>("SELECT platform FROM scope_accounts WHERE id = $1 AND scope_id = $2 FOR UPDATE", [accountId, scopeId]);
   if (!found.rows[0]) throw new ContractError("NOT_FOUND");
-  return { platform: found.rows[0].platform, eligibleSince: found.rows[0].eligible_posts_since };
+  return found.rows[0];
 }
 
 async function entryPost(client: pg.PoolClient, scopeId: string, postId: string): Promise<EntryPost> {
@@ -304,7 +307,7 @@ export async function listQuickUpdate(pool: pg.Pool, input: { actorUserId: strin
     const now = input.now ?? new Date();
     const rows = await client.query<{ id: string; manual_dedup_key: string | null; external_post_id: string | null; published_at: Date | null; total: number; readings: Array<{ id: string; at: string; metadata: Metadata }> }>(
       `SELECT newest.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('id', s.id, 'at', s.observed_at, 'metadata', s.metric_metadata) ORDER BY s.observed_at, s.collected_at, s.id) FROM post_snapshots s
-         WHERE s.post_id = newest.id AND s.scope_id = $1 AND NOT s.withdrawn AND NOT EXISTS (SELECT 1 FROM post_snapshots later WHERE later.supersedes_snapshot_id = s.id)
+         WHERE s.post_id = newest.id AND s.scope_id = $1 AND ${inEffect("post_snapshots", "s")}
            AND jsonb_path_exists(s.metric_metadata, '$.*.availability ? (@ == "PRESENT")')), '[]'::jsonb) AS readings
        FROM (SELECT id, manual_dedup_key, external_post_id, published_at, count(*) OVER ()::int AS total FROM posts WHERE scope_id = $1 AND account_id = $2 AND deletion_state = 'ACTIVE'
              ORDER BY COALESCE(published_at, discovered_at) DESC, id DESC LIMIT ${QUICK_UPDATE_POSTS}) newest`,
@@ -355,4 +358,25 @@ export async function saveQuickUpdate(pool: pg.Pool, input: { actorUserId: strin
     if (problems.length > 0) refuse("ROWS_REFUSED", { rows: problems });
     return { observedAt: at.observedAt.toISOString(), stored: readings.filter((reading) => reading.created).length, alreadyStored: readings.filter((reading) => !reading.created).length, readings };
   });
+}
+
+/**
+ * Copies the follower counts that count on a spare hand-made account to the account that owns the same profile. The
+ * originals stay where they are, with their corrections. A time the owning account has its own typed count for is
+ * left out, because two at one moment would contradict each other. The caller holds both accounts' locks.
+ */
+export async function copyFollowerReadings(client: pg.PoolClient, input: { scopeId: string; from: string; to: string; runId: string; reviewId: string }): Promise<{ importedFollowers: number; followersLeft: number }> {
+  const { scopeId } = input;
+  const rows = await client.query<{ id: string; source_kind: "MANUAL" | "IMPORT"; observed_at: Date }>(`SELECT id, source_kind::text, observed_at FROM account_snapshots WHERE account_id = $1 AND scope_id = $2 AND trust = 'SELF_REPORTED' AND ${inEffect("account_snapshots")} ORDER BY observed_at, id`, [input.from, scopeId]);
+  let importedFollowers = 0;
+  for (const row of rows.rows) {
+    if (await readingAt(client, "account_snapshots", scopeId, input.to, row.observed_at)) continue;
+    await client.query(
+      `INSERT INTO account_snapshots (id, scope_id, account_id, binding_id, collection_run_id, observation_key, observed_at, collected_at, provider_measured_at, measurement_kind, source_kind, trust, source_version, metric_schema_version, quality, metric_metadata, followers, following, total_posts)
+       SELECT $1, scope_id, $2, $3, $4, $5, observed_at, collected_at, provider_measured_at, measurement_kind, source_kind, trust, source_version, metric_schema_version, quality, metric_metadata, followers, following, total_posts FROM account_snapshots WHERE id = $6`,
+      [randomUUID(), input.to, await manualBinding(client, scopeId, input.to, row.source_kind), input.runId, hashed(["review-followers", input.reviewId, row.id]), row.id],
+    );
+    importedFollowers += 1;
+  }
+  return { importedFollowers, followersLeft: rows.rows.length - importedFollowers };
 }

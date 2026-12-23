@@ -42,6 +42,8 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 
 - [0026 — Reading the numbers back](0026-reading-it-back.md): technical decision. One order of readings, the latest exact value per metric, growth since first reading apart from the strict change, a covered previous period, sorting, CSV and plain words. analytics-v3 and cohort-v2.
 
+- [0028 — Older posts may be entered by hand; collection keeps its cutoff](0028-older-self-reported-posts.md): product decision made for the owner. Self-reported posts may predate `eligiblePostsSince`; discovery, polling and the database still refuse collected ones.
+
 ## Change protocol
 
 Record context, decision, rejected alternatives, consequences, evidence, affected documents and implementation tasks. Supersede an old record instead of deleting the history. Changing a default must not silently migrate existing observations or invalidate historical report semantics.

@@ -2,7 +2,8 @@ import type pg from "pg";
 import { withTransaction } from "@ca/database";
 import { permitSource } from "@ca/domain";
 import { authorize } from "./access.js";
-import { EFFECTIVE, metricSql } from "./post-readings.js";
+import { inEffect } from "./in-effect.js";
+import { metricSql } from "./post-readings.js";
 import { COUNTER_COLUMNS } from "./analytics-points.js";
 
 /** Why a report cannot be asked for: the same two answers a request would get. */
@@ -30,12 +31,12 @@ export async function reportChoices(pool: pg.Pool, input: { actorUserId: string;
     const blocked = new Set(sources.rows.filter((row) => permitSource({ sourceKind: row.source_kind, trust: row.trust }) !== "ALLOW").map((row) => row.account_id));
     const exact = COUNTER_COLUMNS.map((column) => `(${metricSql("s", column, "''")}) IS NOT NULL`).join(" OR ");
     const accounts = await client.query<{ id: string; counted: boolean }>(
-      `SELECT id, EXISTS (SELECT 1 FROM post_snapshots s WHERE s.account_id = scope_accounts.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$2", "$2")} AND (${exact}))
-         OR (SELECT count(DISTINCT s.observed_at) FROM account_snapshots s WHERE s.account_id = scope_accounts.id AND s.scope_id = $1 AND s.observed_at <= $2 AND s.followers IS NOT NULL AND NOT s.withdrawn AND NOT EXISTS (SELECT 1 FROM account_snapshots later WHERE later.supersedes_snapshot_id = s.id)) > 1 AS counted
+      `SELECT id, EXISTS (SELECT 1 FROM post_snapshots s WHERE s.account_id = scope_accounts.id AND s.scope_id = $1 AND s.observed_at <= $2 AND ${inEffect("post_snapshots", "s")} AND (${exact}))
+         OR (SELECT count(DISTINCT s.observed_at) FROM account_snapshots s WHERE s.account_id = scope_accounts.id AND s.scope_id = $1 AND s.observed_at <= $2 AND s.followers IS NOT NULL AND ${inEffect("account_snapshots", "s")}) > 1 AS counted
        FROM scope_accounts WHERE scope_id = $1 AND connection_status <> 'DELETING' ORDER BY created_at, id`, [input.scopeId, now]);
     const posts = await client.query<{ id: string; account_id: string; manual_dedup_key: string | null; external_post_id: string | null; text: string | null; counted: boolean; total: number }>(
       `SELECT posts.id, posts.account_id, posts.manual_dedup_key, posts.external_post_id, posts.content_metadata ->> 'text' AS text, count(*) OVER ()::int AS total,
-              EXISTS (SELECT 1 FROM post_snapshots s WHERE s.post_id = posts.id AND s.scope_id = $1 AND ${EFFECTIVE("s", "$2", "$2")} AND (${exact})) AS counted
+              EXISTS (SELECT 1 FROM post_snapshots s WHERE s.post_id = posts.id AND s.scope_id = $1 AND s.observed_at <= $2 AND ${inEffect("post_snapshots", "s")} AND (${exact})) AS counted
        FROM posts JOIN scope_accounts accounts ON accounts.id = posts.account_id AND accounts.scope_id = posts.scope_id AND accounts.connection_status <> 'DELETING'
        WHERE posts.scope_id = $1 AND posts.deletion_state = 'ACTIVE' ORDER BY posts.account_id = ANY($3::uuid[]), posts.published_at DESC NULLS LAST, posts.id LIMIT ${MAX_REPORT_POSTS}`, [input.scopeId, now, [...blocked]]);
     const reason = (accountId: string, counted: boolean): Ineligible | null => blocked.has(accountId) ? "COLLECTED_DATA" : counted ? null : "NO_EXACT_COUNT";

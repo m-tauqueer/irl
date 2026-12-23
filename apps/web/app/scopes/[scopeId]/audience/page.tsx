@@ -35,6 +35,7 @@ export default async function AudiencePage({ params, searchParams }: { params: P
   const manages = canManage(scope.data.role);
   const endpoint = `/api/v1${base}/accounts/${account.accountId}`;
   const here = `${base}/audience?${pageQuery(selection)}`;
+  const newest = manages && !cursor ? items.findLast((item) => item.source.trust === "SELF_REPORTED" && item.observedAt === data.end?.observedAt && item.value === data.end.value) : undefined;
   const correct = typeof query.correct === "string" ? query.correct : null;
   const correcting = correct ? items.find((item) => item.snapshotId === correct && item.source.trust === "SELF_REPORTED") : undefined;
   return <div className="stack">
@@ -46,7 +47,7 @@ export default async function AudiencePage({ params, searchParams }: { params: P
       : <Notice tone="warn" title="That count is not in this list">It was corrected or withdrawn already, was not entered by hand, or lies outside the chosen range.</Notice>)}
     {account.health.stale && <Notice tone="warn" title={account.health.label}>{account.health.detail} Newest follower count: <Time at={account.status?.lastFollowerObservationAt} fallback="none" />.</Notice>}
     <div className="stats">
-      <Stat label="Latest in the range" value={data.end ? formatCount(data.end.value) : null} missing="No count" note={data.end ? <Time at={data.end.observedAt} /> : reasonText(data.reason)} />
+      <Stat label="Latest in the range" value={data.end ? formatCount(data.end.value) : null} missing="No count" note={data.end ? <><Time at={data.end.observedAt} />{newest && <> <a href={`${here}&correct=${newest.snapshotId}`}>Fix this number</a></>}</> : reasonText(data.reason)} />
       <Stat label="Net change" value={data.net === null ? null : formatSigned(data.net)} missing="Not measurable" note={data.net === null ? reasonText(data.reason) : <>from {formatCount(data.start!.value)} on <Time at={data.start!.observedAt} /></>} />
       <Stat label="Growth" value={data.growthPercent === null ? null : `${data.growthPercent > 0 ? "+" : ""}${formatRate(data.growthPercent)}%`} missing="Not measurable" note={data.net === null ? reasonText(data.reason) : data.growthPercent === null ? "the starting count was 0" : `in ${formatHours(data.elapsedHours ?? 0)}`} />
       <Stat label="Change per day" value={data.velocityPerHour === null ? null : formatRate(data.velocityPerHour * 24)} missing="Not measurable" note={data.velocityPerHour === null ? reasonText(data.reason) : "Average over the same time"} />

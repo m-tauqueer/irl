@@ -2,19 +2,22 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
-import { CLOCK_SKEW_MS, POST_NAME_MAX, POST_TEXT_MAX, cleanPostUrl, parseInstant, readPostReference, type MetricDraft } from "@ca/domain";
+import { CLOCK_SKEW_MS, POST_NAME_MAX, POST_TEXT_MAX, cleanPostUrl, earliestPublication, parseInstant, readPostReference, type MetricDraft } from "@ca/domain";
 import { authorize } from "./access.js";
-import { addPostReading, addReadingWithin, lockEntryAccount, readingTime } from "./readings.js";
+import { inEffect } from "./in-effect.js";
+import { addPostReading, addReadingWithin, hashed, lockEntryAccount, postReadingKey, readingTime } from "./readings.js";
 
 const refuse = (reason: string, more: Record<string, unknown> = {}): never => { throw new ContractError("VALIDATION_ERROR", { reason, ...more }); };
 
-/** A publication time typed by hand: a real instant, after tracking began for the account and not in the future. */
-function publicationTime(raw: string | null | undefined, eligibleSince: Date, now: Date): Date | null {
+/** A publication time typed by hand: a real instant, not in the future and not before the platform existed. It may be older than the tracking cutoff, which limits collection only (decision 0028). */
+function publicationTime(raw: string | null | undefined, platform: string, now: Date): Date | null {
   if (!raw) return null;
   const at = parseInstant(raw);
   if (!at) return refuse("INVALID_TIME");
   if (at.getTime() > now.getTime() + CLOCK_SKEW_MS) return refuse("FUTURE_PUBLICATION");
-  if (at < eligibleSince) return refuse("BEFORE_TRACKING", { trackingSince: eligibleSince.toISOString() });
+  // The same allowance as for a reading: a fast clock means now, so a post published and read just now fits together.
+  if (at.getTime() > now.getTime()) return now;
+  if (at < earliestPublication(platform)) return refuse("BEFORE_PLATFORM", { platform, earliest: earliestPublication(platform).toISOString() });
   return at;
 }
 const nameTaken = (name: string) => new ContractError("CONFLICT", { reason: "NAME_TAKEN", name });
@@ -27,6 +30,8 @@ export interface ManualPostInput {
   /** A link to the post, or its text. */
   post?: string | null;
   publishedAt?: string | null;
+  /** Names one submission. The same one sent again gives the first result instead of a name conflict. */
+  entryKey?: string | null;
   /** The first reading, stored together with the post or not at all. */
   reading?: { observedAt: string; observationKey: string; metrics: MetricDraft[] } | null;
   now?: Date;
@@ -35,17 +40,24 @@ export interface ManualPostInput {
 export async function createManualPost(pool: pg.Pool, input: ManualPostInput): Promise<{ postId: string; snapshotId: string | null }> {
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "import_metrics");
-    const { platform, eligibleSince } = await lockEntryAccount(client, input.scopeId, input.accountId);
+    const { platform } = await lockEntryAccount(client, input.scopeId, input.accountId);
     const now = input.now ?? new Date();
     const reference = input.post ? readPostReference(input.post) : null;
     const name = input.dedupKey ? tidy(input.dedupKey, "NAME_TOO_LONG", POST_NAME_MAX) : reference?.name ?? refuse("POST_MISSING");
-    const publishedAt = publicationTime(input.publishedAt, eligibleSince, now);
+    // The key covers what was asked, so a changed form is a new submission even under an old name.
+    const entryKey = input.entryKey ? hashed(["post", input.scopeId, input.accountId, input.entryKey, name, reference?.url ?? null, reference?.text ?? null, input.publishedAt ?? null, input.reading?.metrics ?? null]) : null;
+    const before = entryKey === null ? undefined : (await client.query<{ id: string }>("SELECT id FROM posts WHERE entry_key = $1 AND account_id = $2 AND scope_id = $3 AND deletion_state = 'ACTIVE'", [entryKey, input.accountId, input.scopeId])).rows[0];
+    if (before) {
+      const first = input.reading ? await client.query<{ id: string }>("SELECT id FROM post_snapshots WHERE observation_key = $1 AND post_id = $2 AND scope_id = $3", [postReadingKey(input.scopeId, input.accountId, before.id, input.reading.observationKey), before.id, input.scopeId]) : null;
+      return { postId: before.id, snapshotId: first?.rows[0]?.id ?? null };
+    }
+    const publishedAt = publicationTime(input.publishedAt, platform, now);
     const postId = randomUUID();
     const inserted = await client.query(
-      `INSERT INTO posts (id, scope_id, account_id, manual_dedup_key, canonical_url, content_metadata, published_at, discovered_at, metadata_source)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, clock_timestamp(), 'MANUAL')
+      `INSERT INTO posts (id, scope_id, account_id, manual_dedup_key, canonical_url, content_metadata, published_at, discovered_at, metadata_source, entry_key)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, clock_timestamp(), 'MANUAL', $8)
        ON CONFLICT DO NOTHING`,
-      [postId, input.scopeId, input.accountId, name, reference?.url ?? null, JSON.stringify(reference?.text ? { text: reference.text } : {}), publishedAt],
+      [postId, input.scopeId, input.accountId, name, reference?.url ?? null, JSON.stringify(reference?.text ? { text: reference.text } : {}), publishedAt, entryKey],
     );
     if (inserted.rowCount !== 1) throw nameTaken(name);
     if (!input.reading) return { postId, snapshotId: null };
@@ -62,26 +74,26 @@ async function handMadePost(client: pg.PoolClient, input: { actorUserId: string;
   await authorize(client, input.actorUserId, input.scopeId, "import_metrics");
   const owner = await client.query<{ account_id: string }>("SELECT account_id FROM posts WHERE id = $1 AND scope_id = $2", [input.postId, input.scopeId]);
   if (!owner.rows[0]) throw new ContractError("NOT_FOUND");
-  const { eligibleSince } = await lockEntryAccount(client, input.scopeId, owner.rows[0].account_id);
+  const { platform } = await lockEntryAccount(client, input.scopeId, owner.rows[0].account_id);
   const found = await client.query<{ deletion_state: string; published_at: Date | null; by_hand: boolean }>(
     "SELECT deletion_state, published_at, metadata_source IN ('MANUAL', 'IMPORT') AND external_post_id IS NULL AS by_hand FROM posts WHERE id = $1 AND scope_id = $2 FOR UPDATE", [input.postId, input.scopeId]);
   const post = found.rows[0]!;
   if (!post.by_hand) throw new ContractError("CONFLICT", { reason: "NOT_BY_HAND" });
-  return { ...post, eligibleSince };
+  return { ...post, platform };
 }
 
-export interface PostEntryView { postId: string; accountId: string; name: string | null; url: string | null; text: string | null; publishedAt: string | null; /** It can be edited and removed here. */ byHand: boolean; trackingSince: string }
+export interface PostEntryView { postId: string; accountId: string; name: string | null; url: string | null; text: string | null; publishedAt: string | null; /** It can be edited and removed here. */ byHand: boolean }
 
 /** What a person typed about a post, for its page and its edit form. */
 export async function readPostEntry(pool: pg.Pool, input: { actorUserId: string; scopeId: string; postId: string }): Promise<PostEntryView> {
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "read");
-    const found = await client.query<{ account_id: string; name: string | null; url: string | null; text: string | null; published_at: Date | null; by_hand: boolean; since: Date }>(
-      `SELECT posts.account_id, manual_dedup_key AS name, canonical_url AS url, content_metadata ->> 'text' AS text, published_at, metadata_source IN ('MANUAL', 'IMPORT') AND external_post_id IS NULL AS by_hand, eligible_posts_since AS since
+    const found = await client.query<{ account_id: string; name: string | null; url: string | null; text: string | null; published_at: Date | null; by_hand: boolean }>(
+      `SELECT posts.account_id, manual_dedup_key AS name, canonical_url AS url, content_metadata ->> 'text' AS text, published_at, metadata_source IN ('MANUAL', 'IMPORT') AND external_post_id IS NULL AS by_hand
        FROM posts JOIN scope_accounts ON scope_accounts.id = posts.account_id AND scope_accounts.scope_id = posts.scope_id WHERE posts.id = $1 AND posts.scope_id = $2 AND deletion_state = 'ACTIVE'`, [input.postId, input.scopeId]);
     const row = found.rows[0];
     if (!row) throw new ContractError("NOT_FOUND");
-    return { postId: input.postId, accountId: row.account_id, name: row.name, url: row.url, text: row.text, publishedAt: row.published_at?.toISOString() ?? null, byHand: row.by_hand, trackingSince: row.since.toISOString() };
+    return { postId: input.postId, accountId: row.account_id, name: row.name, url: row.url, text: row.text, publishedAt: row.published_at?.toISOString() ?? null, byHand: row.by_hand };
   });
 }
 
@@ -96,10 +108,10 @@ export async function editManualPost(pool: pg.Pool, input: { actorUserId: string
     const name = changes.name === undefined ? null : tidy(changes.name, changes.name.trim() ? "NAME_TOO_LONG" : "NAME_MISSING", POST_NAME_MAX);
     const url = changes.url ? cleanPostUrl(changes.url) : null;
     const text = changes.text?.trim() ? tidy(changes.text, "TEXT_TOO_LONG", POST_TEXT_MAX) : null;
-    const publishedAt = changes.publishedAt === undefined ? post.published_at : publicationTime(changes.publishedAt, post.eligibleSince, input.now ?? new Date());
+    const publishedAt = changes.publishedAt === undefined ? post.published_at : publicationTime(changes.publishedAt, post.platform, input.now ?? new Date());
     if (publishedAt && publishedAt.getTime() !== post.published_at?.getTime()) {
       const earliest = await client.query<{ at: Date | null }>(
-        `SELECT min(observed_at) AS at FROM post_snapshots s WHERE post_id = $1 AND scope_id = $2 AND NOT withdrawn AND NOT EXISTS (SELECT 1 FROM post_snapshots later WHERE later.supersedes_snapshot_id = s.id)`, [postId, scopeId]);
+        `SELECT min(observed_at) AS at FROM post_snapshots s WHERE post_id = $1 AND scope_id = $2 AND ${inEffect("post_snapshots", "s")}`, [postId, scopeId]);
       const at = earliest.rows[0]!.at;
       if (at && at < publishedAt) refuse("AFTER_A_READING", { earliestReadingAt: at.toISOString() });
     }
@@ -182,7 +194,7 @@ export async function postSeries(
     const rows = await client.query<{ observed_at: Date; likes: string | null; quality: string; availability: string | null; display: string | null }>(
       `SELECT observed_at, likes::text, COALESCE(metric_metadata -> 'likes' ->> 'quality', quality::text) AS quality, metric_metadata -> 'likes' ->> 'availability' AS availability, metric_metadata -> 'likes' ->> 'display' AS display
        FROM post_snapshots WHERE post_id = $1 AND scope_id = $2
-         AND NOT withdrawn AND NOT EXISTS (SELECT 1 FROM post_snapshots correction WHERE correction.supersedes_snapshot_id = post_snapshots.id)
+         AND ${inEffect("post_snapshots")}
        ORDER BY observed_at, collected_at, id`,
       [input.postId, input.scopeId],
     );

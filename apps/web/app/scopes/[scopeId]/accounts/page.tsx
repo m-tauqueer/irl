@@ -13,7 +13,7 @@ import { Unavailable } from "../../../unavailable";
 import { ImportPanel } from "./import-panel";
 
 interface ManualPost { postId: string; accountId: string; title: string | null; onPlatform: boolean; deletionState: string }
-interface Review { reviewId: string; accountId: string; targetAccountId: string; matchedPosts: number }
+interface Review { reviewId: string; accountId: string; targetAccountId: string; matchedPosts: number; followerReadings: number }
 
 export const metadata = { title: "Accounts" };
 const ALLOWANCE: Record<string, string> = { AVAILABLE: "Available", EXHAUSTED: "Used up", EXPIRED: "Expired", PAID_DISABLED: "Paid use is off", STOPPED: "Stopped: X asked for payment", UNSET: "Not set by the operator" };
@@ -79,7 +79,7 @@ function AccountCard({ account, scopeId, manages, connectable, checkable, matche
     {manages && account.connectionStatus !== "DELETING" && <div className="sub">
       <details className="more" open={manual && !account.lastManualEntryAt}><summary>Add a post</summary><AddPostForm endpoint={endpoint} platform={account.platform} /></details>
       {!source?.provides.includes("followers") && <details className="more"><summary>Add a follower count</summary><AddFollowersForm endpoint={endpoint} subject={account.label} correctHref={`/scopes/${scopeId}/audience?accountId=${account.accountId}&correct=`} /></details>}
-      {manual && <details className="more"><summary>Rename</summary><ActionForm endpoint={`${endpoint}/rename`} label="Save name" subject={account.label} variant="default" done="Renamed." platform={account.platform}>
+      {manual && <details className="more"><summary>Rename</summary><ActionForm endpoint={`${endpoint}/rename`} label="Save name" subject={account.label} variant="default" done="Renamed." platform={account.platform} insist={{ LIKELY_DUPLICATE: { question: "Use the same name anyway?", field: "allowDuplicate" } }}>
         <label className="field">Handle or profile address<input className="input" name="displayHandle" required maxLength={300} autoComplete="off" defaultValue={account.displayHandle ?? account.displayName ?? ""} /></label></ActionForm></details>}
     </div>}
   </section>;
@@ -109,9 +109,9 @@ export default async function AccountsPage({ params, searchParams }: { params: P
     {accounts.length > 0 && <div className="grid-cards">{accounts.map((account) => <AccountCard key={account.accountId} account={account} scopeId={id} manages={manages} connectable={collection?.connectable[account.platform] === true}
       checkable={checkable} reviewing={reviews.some((review) => review.accountId === account.accountId)} matches={byHand.filter((post) => post.accountId === account.accountId).slice(0, 5)} />)}</div>}
     {reviews.length > 0 && <Card title="Two accounts, one profile">{reviews.map((review) => <div className="stack-tight" key={review.reviewId}>
-      <p>X says the login saved on {named(review.accountId)} belongs to the profile that {named(review.targetAccountId)} already has. {review.matchedPosts === 0 ? "No posts were matched, so none would be copied." : `${review.matchedPosts} matched ${review.matchedPosts === 1 ? "post" : "posts"} can be copied over with their counts, still marked as self-reported.`} Either way the extra login is removed and nothing is deleted.</p>
+      <p>X says the login saved on {named(review.accountId)} belongs to the profile that {named(review.targetAccountId)} already has. {review.matchedPosts === 0 ? "No posts were matched, so none would be copied." : `${review.matchedPosts} matched ${review.matchedPosts === 1 ? "post" : "posts"} can be copied over with their counts, still marked as self-reported.`}{review.followerReadings > 0 && ` Its ${review.followerReadings} follower ${review.followerReadings === 1 ? "count is" : "counts are"} copied too, except for times the other account has its own count for.`} Either way the extra login is removed and nothing is deleted.</p>
       {manages ? <div className="row">
-        <ActionForm endpoint={`/api/v1/scopes/${id}/account-reviews/${review.reviewId}/decide`} label="Copy matched posts" subject={named(review.accountId)} variant="default" done="Decided. The matched posts are now on the connected account."><input type="hidden" name="decision" value="approve" /></ActionForm>
+        <ActionForm endpoint={`/api/v1/scopes/${id}/account-reviews/${review.reviewId}/decide`} label={review.followerReadings > 0 ? "Copy posts and followers" : "Copy matched posts"} subject={named(review.accountId)} variant="default" done="Decided. What was copied is now on the connected account; the originals stay on the other one."><input type="hidden" name="decision" value="approve" /></ActionForm>
         <ActionForm endpoint={`/api/v1/scopes/${id}/account-reviews/${review.reviewId}/decide`} label="Keep separate" subject={named(review.accountId)} variant="default" done="Decided. The two stay separate."><input type="hidden" name="decision" value="reject" /></ActionForm></div> : <p className="muted">An owner or admin decides this.</p>}
     </div>)}</Card>}
     {manages && <Card title="Add an account by hand" id="add-account"><p className="muted">This downloads nothing and does not claim the profile. Counts are then entered or imported.</p>

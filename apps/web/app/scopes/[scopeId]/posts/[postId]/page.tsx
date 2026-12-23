@@ -78,6 +78,9 @@ export default async function PostPage({ params, searchParams }: { params: Promi
     };
   });
   const latest = items.at(-1);
+  // The reading behind the count shown, when a person entered it.
+  const newest = items.findLast((item) => item.metrics[metric].value !== null) ?? items.findLast((item) => item.metrics[metric].display !== null);
+  const fix = manages && newest?.source.trust === "SELF_REPORTED" ? <> <a href={`${here}&correct=${newest.snapshotId}`}>Fix this number</a></> : null;
   const adding = manages ? <Card title="Add a reading" id="add-reading"><p className="muted">Enter what the post showed. Leave a count blank if you did not see it: blank is missing, not 0. A value such as 1.2K stays approximate. Readings by hand are marked self-reported.</p>
     <AddReadingForm endpoint={`/api/v1${path}`} platform={post.platform} correctHref={`${here}&correct=`} />
     <p className="muted small">For CSV imports this post&apos;s <code>post_id</code> is <code>{postId}</code></p></Card> : <p className="muted">Owners and admins can add readings.</p>;
@@ -93,7 +96,7 @@ export default async function PostPage({ params, searchParams }: { params: Promi
     {post.platform === "linkedin" && <LinkedInMetricHelp />}
     {items.length === 0 ? <Empty title="No readings yet">A chart starts with the first reading. Until then no value is assumed, not even 0.</Empty> : <>
       {!facts ? <Notice tone="warn" title="Calculated values are unavailable">The stored readings below are complete. Reload to try again.</Notice> : <div className="stats">
-        <Stat label={label} value={facts.value === null ? null : formatCount(facts.value)} missing="No exact value" note={facts.value === null ? facts.latestObservation?.display ? `Latest is about ${facts.latestObservation.display}` : reasonText(facts.reason) : <>Read <Time at={facts.observedAt} /></>} />
+        <Stat label={label} value={facts.value === null ? null : formatCount(facts.value)} missing="No exact value" note={<>{facts.value === null ? facts.latestObservation?.display ? `Latest is about ${facts.latestObservation.display}` : reasonText(facts.reason) : <>Read <Time at={facts.observedAt} /></>}{fix}</>} />
         <Stat label="Change per hour" value={facts.velocity.perHour === null ? null : formatRate(facts.velocity.perHour)} missing="Not measurable" note={facts.velocity.perHour === null ? reasonText(facts.velocity.reason) : `Over the last ${formatHours(facts.velocity.intervalHours ?? 0)} interval${facts.velocity.status === "COUNTER_DECREASE" ? "; the count went down" : ""}`} />
         <Stat label="Change in that rate" value={facts.acceleration.perHourSquared === null ? null : `${formatRate(facts.acceleration.perHourSquared)}/h each hour`} missing="Not measurable" note={facts.acceleration.perHourSquared === null ? reasonText(facts.acceleration.reason ?? facts.acceleration.status) : "Between the last two intervals"} />
         <Stat label="Engagement rate" value={engagement?.percent == null ? null : `${formatRate(engagement.percent)}%`} missing="Unavailable" note={engagement?.percent == null ? reasonText(engagement?.reason) : <>{formatCount(engagement.numerator!)} engagements ÷ {formatCount(engagement.denominatorValue!)} impressions{engagement.usesOlderReading && <>, read <Time at={engagement.observedAt} /></>}</>} />

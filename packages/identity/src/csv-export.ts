@@ -76,7 +76,7 @@ export async function* exportCsv(pool: pg.Pool, input: { actorUserId: string; sc
          FROM (SELECT ${SNAPSHOT_COLUMNS} FROM post_snapshots WHERE scope_id = $1 AND ($2::uuid IS NULL OR account_id = $2) AND NOT withdrawn AND id > $3
            AND EXISTS (SELECT 1 FROM posts WHERE posts.id = post_snapshots.post_id AND posts.deletion_state = 'ACTIVE') ORDER BY id LIMIT ${PAGE}) reading
          JOIN (${POST_SQL} WHERE posts.scope_id = $1) post ON post.id = reading.post_id
-         LEFT JOIN LATERAL (SELECT id, withdrawn FROM post_snapshots later WHERE later.supersedes_snapshot_id = reading.id ORDER BY collected_at DESC, id DESC LIMIT 1) later ON true ORDER BY reading.id`, [input.scopeId, accountId, after]);
+         LEFT JOIN post_snapshots later ON later.supersedes_snapshot_id = reading.id ORDER BY reading.id`, [input.scopeId, accountId, after]);
       return { size: rows.length, last: rows.at(-1)?.reading_id, text: rows.map((row) => line([...postCells(row), row.reading_id, iso(row.observed_at), iso(row.collected_at), row.source_kind.toLowerCase(), ...COUNTER_COLUMNS.map((column): Cell => ({ count: exactCounter(row, column) })), notes(row, row.platform), row.replaced_by === null ? "current" : row.taken_back ? "withdrawn" : "corrected", row.supersedes_snapshot_id, row.taken_back ? null : row.replaced_by])).join("") };
     });
     if (page.text) yield page.text;

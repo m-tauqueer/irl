@@ -2,6 +2,7 @@ import type pg from "pg";
 import { ContractError, isOptionalMetric, metricsFor } from "@ca/contracts";
 import { COHORT_VERSION, buildEvidenceBundle, contentHash, type BundleResult, type Direction, type FactDraft, type LineageRecord, type ReportSubject } from "@ca/domain";
 import { postAnalyticsWithin } from "./analytics.js";
+import { inEffect } from "./in-effect.js";
 import { overviewWithin, type OverviewEvidence } from "./overview.js";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -163,13 +164,14 @@ export async function loadReportEvidence(client: pg.PoolClient, input: { scopeId
   const from = subject.type === "account_period" ? new Date(`${subject.from}T00:00:00.000Z`) : null;
   let boundary = input.boundary;
   if (!boundary) {
+    // "As of" is the newest reading that counts. The knowledge cutoff also covers corrections and withdrawals: they are what was learned last.
     const until = subject.type === "account_period" ? new Date(Math.min(Date.parse(`${subject.to}T00:00:00.000Z`) + 86_400_000 - 1, now.getTime())) : now;
     const newest = await client.query<{ as_of: Date | null; cutoff: Date | null }>(
       subject.type === "post"
-        ? `SELECT (SELECT max(observed_at) FROM post_snapshots WHERE post_id = $4 AND scope_id = $2 AND observed_at <= $3) AS as_of,
+        ? `SELECT (SELECT max(observed_at) FROM post_snapshots WHERE post_id = $4 AND scope_id = $2 AND observed_at <= $3 AND ${inEffect("post_snapshots")}) AS as_of,
                   GREATEST((SELECT max(collected_at) FROM post_snapshots WHERE account_id = $1 AND scope_id = $2), (SELECT max(discovered_at) FROM posts WHERE account_id = $1 AND scope_id = $2)) AS cutoff`
-        : `SELECT GREATEST((SELECT max(observed_at) FROM post_snapshots WHERE account_id = $1 AND scope_id = $2 AND observed_at <= $3),
-                           (SELECT max(observed_at) FROM account_snapshots WHERE account_id = $1 AND scope_id = $2 AND observed_at <= $3),
+        : `SELECT GREATEST((SELECT max(observed_at) FROM post_snapshots WHERE account_id = $1 AND scope_id = $2 AND observed_at <= $3 AND ${inEffect("post_snapshots")}),
+                           (SELECT max(observed_at) FROM account_snapshots WHERE account_id = $1 AND scope_id = $2 AND observed_at <= $3 AND ${inEffect("account_snapshots")}),
                            (SELECT max(published_at) FROM posts WHERE account_id = $1 AND scope_id = $2 AND published_at <= $3)) AS as_of,
                   GREATEST((SELECT max(collected_at) FROM post_snapshots WHERE account_id = $1 AND scope_id = $2), (SELECT max(collected_at) FROM account_snapshots WHERE account_id = $1 AND scope_id = $2),
                            (SELECT max(discovered_at) FROM posts WHERE account_id = $1 AND scope_id = $2)) AS cutoff`,

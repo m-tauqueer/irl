@@ -119,6 +119,43 @@ test("a post whose only reading in the range was withdrawn was not read in the r
   assert.deepEqual([before.previous.value, before.changePercent], ["100", null], "only the first post has a value there");
 });
 
+test("a post from years ago, typed in today, brings its count and nothing invented", async () => {
+  const s = await setup("years-ago");
+  // Published in 2023; collection for this account starts in 2026. Every other post is from the range.
+  const make = async (title: string, publishedAt: string) => (await createManualPost(pool, { ...s.who, accountId: s.own.id, dedupKey: title, publishedAt })).postId;
+  const old = await make("from 2023", "2023-03-01T12:00:00Z");
+  for (let index = 0; index < 11; index += 1) { const id = await s.make(`recent ${index}`); await s.read(id, day(9), { likes: String(10 + index) }); }
+  await s.read(old, day(10), { likes: "5000", replies: "10", reposts: "5", impressions: "90000" });
+  const post = async () => (await loadPostAnalytics(pool, { ...s.who, postId: old, asOf: day(20), knowledgeCutoffAt: new Date() })).metrics.likes;
+  let overview = await scopeOverview(pool, s.window());
+  // One reading is a count: 5,000 is no growth, no speed, and no part of the totals of posts published in the range.
+  assert.deepEqual([likes(overview.growthSinceFirst[0]!.metrics).netChange, likes(overview.growthSinceFirst[0]!.metrics).excluded, overview.growthSeries], [null, { ONE_READING: 12 }, null]);
+  assert.deepEqual([likes(overview.lifetime[0]!.metrics).total, overview.lifetime[0]!.posts], ["165", 11], "10 + 11 + ... + 20");
+  assert.equal(likes(overview.windowChange[0]!.metrics).netChange, null);
+  // It has no earlier posts to be compared with, and no recent post is compared with it.
+  let facts = await post();
+  assert.deepEqual([facts.velocity.perHour, facts.cohort.candidateCount, facts.cohort.relativeMultiplier], [null, 0, null]);
+  const recent = await loadPostAnalytics(pool, { ...s.who, postId: (await listPostFacts(pool, { ...s.window(), limit: 1 })).items[0]!.postId, asOf: day(20), knowledgeCutoffAt: new Date() });
+  assert.equal(recent.metrics.likes.cohort.references.some((reference) => reference.postId === old), false);
+  // A second reading four days later: +20, and 20 / 96 h.
+  await s.read(old, day(14), { likes: "5020", replies: "10", reposts: "5", impressions: "90100" });
+  overview = await scopeOverview(pool, { ...s.window(), chart: { metric: "likes" } });
+  facts = await post();
+  assert.deepEqual([likes(overview.growthSinceFirst[0]!.metrics).netChange, overview.growthSeries!.points.map((point) => point.change), facts.velocity.perHour], ["20", ["0", "20"], 0.2083]);
+  // Read before the next range: the strict change takes over, and since-first leaves it out.
+  await s.read(old, day(18), { likes: "5050" });
+  const next = await scopeOverview(pool, { ...s.window(), from: day(15) });
+  assert.deepEqual([likes(next.windowChange[0]!.metrics).netChange, likes(next.growthSinceFirst[0]!.metrics).netChange, likes(next.growthSinceFirst[0]!.metrics).postsReadBeforeRange], ["30", null, 1]);
+  // It is listed in the range it was published in, not among this range's posts, and it can be exported and explained.
+  assert.equal((await s.list()).some((item) => item.postId === old), false);
+  const then = await listPostFacts(pool, { ...s.who, from: new Date("2023-02-01T00:00:00Z"), to: new Date("2023-04-01T00:00:00Z"), knowledgeCutoffAt: new Date() });
+  assert.deepEqual(then.items.map((item) => [item.postId, item.metrics.likes.value, item.metrics.likes.reason]), [[old, null, "NO_OBSERVATION"]], "nobody had read it in 2023");
+  let text = "";
+  for await (const part of exportCsv(pool, { ...s.who, file: "posts" })) text += part;
+  assert.match(text, new RegExp(`"${old}".*"2023-03-01T12:00:00.000Z"`));
+  assert.equal((await reportChoices(pool, s.who)).posts.find((choice) => choice.id === old)!.reason, null);
+});
+
 test("a removed post is in no list, total, ranking or CSV file; an edited one is found by its new name, link and text", async () => {
   const s = await setup("removed");
   const kept = await s.make("first name"), gone = await s.make("to be removed");

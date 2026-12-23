@@ -41,7 +41,7 @@ test("manual observations keep real times and imports do not duplicate or cross 
     (error: unknown) => error instanceof ContractError && error.code === "INSUFFICIENT_ROLE",
   );
   await assert.rejects(
-    () => createManualPost(pool, { actorUserId: owner, scopeId, accountId, dedupKey: "early", publishedAt: "2026-10-06T00:00:00.000Z" }),
+    () => createManualPost(pool, { actorUserId: owner, scopeId, accountId, dedupKey: "early", publishedAt: "2006-03-20T00:00:00.000Z" }),
     (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR",
   );
   const post = await createManualPost(pool, { actorUserId: owner, scopeId, accountId, dedupKey: "local-1", publishedAt: "2026-10-07T09:00:00.000Z" });
@@ -56,7 +56,7 @@ test("manual observations keep real times and imports do not duplicate or cross 
   const profiles = await pool.query("SELECT count(*)::int AS count FROM social_profiles");
   assert.equal(profiles.rows[0].count, 0);
   // An offset timestamp must be compared as an instant, not lexically.
-  await assert.rejects(() => createManualPost(pool, { actorUserId: owner, scopeId, accountId, dedupKey: "offset-before", publishedAt: "2026-10-07T01:00:00+02:00" }), (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR");
+  await assert.rejects(() => createManualPost(pool, { actorUserId: owner, scopeId, accountId, dedupKey: "offset-before", publishedAt: "2006-03-21T01:00:00+02:00" }), (error: unknown) => error instanceof ContractError && error.code === "VALIDATION_ERROR");
   const detailedPost = await createManualPost(pool, { actorUserId: owner, scopeId, accountId, dedupKey: "details", publishedAt: "2026-10-07T09:00:00Z" });
   const detail = { actorUserId: owner, scopeId, accountId, postId: detailedPost.postId, observedAt: "2026-10-07T13:00:00Z", collectedAt: "2026-10-07T13:00:01Z", observationKey: "obs-1000", metrics: ["likes", "replies", "reposts", "impressions"].map((name, index) => ({ name, availability: "PRESENT" as const, quality: "EXACT" as const, value: String([10, 2, 3, 100][index]) })) };
   const detailSaved = await addManualObservation(pool, detail);

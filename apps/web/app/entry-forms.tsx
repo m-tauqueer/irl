@@ -8,7 +8,7 @@ import "./entry.css";
 export function AddPostForm({ endpoint, platform }: { endpoint: string; platform: string }) {
   return <ActionForm endpoint={`${endpoint}/posts`} label="Add post" platform={platform}>
     <label className="field">Link or text<textarea className="input entry-text" name="post" rows={2} required maxLength={4000} autoComplete="off" /><span className="hint">Paste the address of the post, or what it says. Nothing is downloaded.</span></label>
-    <div className="fields"><LocalTime name="publishedAt" label="Published at" hint="Leave blank if unknown. You can add it later." />
+    <div className="fields"><LocalTime name="publishedAt" label="Published at" hint="Leave blank if unknown. An older post is fine: its history starts with your first reading." />
       <label className="field">Your name for it (optional)<input className="input" name="dedupKey" maxLength={120} autoComplete="off" /><span className="hint">Otherwise the link or the first words</span></label></div>
     <fieldset className="entry-group"><legend>First counts (optional)</legend><p className="hint">Leave a count blank if you did not see it. Blank means missing, not 0.</p>
       <div className="quick-fields"><CountFields platform={platform} /></div><div className="time-field"><LocalTime name="observedAt" label="Read at" now /></div></fieldset>
