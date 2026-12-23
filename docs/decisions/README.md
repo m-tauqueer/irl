@@ -38,6 +38,8 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 
 - [0023 — The gate for reading X](0023-live-x-read-gate.md): owner statement on free credits; technical gate. Two read requests, a separate switch, a proven free allowance and a ceiling in the code. Nothing has been read yet.
 
+- [0025 — Entering, correcting and withdrawing data by hand](0025-entry-by-hand.md): technical decision. One list of counts per platform; corrections and withdrawals supersede and never change a reading; one self-reported reading per instant; removing a post is not erasure; import format v2.
+
 - [0027 — Importing the files platforms give to creators](0027-platform-export-files.md): technical decision. X's Content export is imported after a confirmed download time; Instagram and LinkedIn files are read but not stored yet; a post number from a file is a claim, never an official id.
 
 ## Change protocol

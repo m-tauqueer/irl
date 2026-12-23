@@ -1,8 +1,12 @@
-import { SchemaError, parseMetricValue, type Availability, type Quality } from "@ca/contracts";
+import { POST_COUNTERS, SchemaError, parseMetricValue, type Availability, type Quality } from "@ca/contracts";
 
-const POST_FIELDS = ["impressions", "likes", "replies", "reposts"] as const;
+/** The counts a collector may store. Entry by hand and import take every counter of the platform (decision 0025). */
+const OFFICIAL_POST_FIELDS = ["impressions", "likes", "replies", "reposts"] as const;
 const ACCOUNT_FIELDS = ["followers", "following", "totalPosts"] as const;
 const EXACT_INTEGER = /^-?(?:0|[1-9]\d*)$/;
+
+/** A time this far ahead comes from a fast clock, not from the future. */
+export const CLOCK_SKEW_MS = 60 * 1000;
 
 export interface MetricDraft {
   name: string;
@@ -50,7 +54,7 @@ export function assertSourceAttribution(writer: "official" | "manual", sourceKin
 }
 
 export function metricColumns(metrics: MetricDraft[], writer: "official" | "manual", kind: "post" | "account"): { columns: Record<string, string | null>; metadata: Record<string, unknown> } {
-  const allowed = new Set<string>(kind === "post" ? POST_FIELDS : ACCOUNT_FIELDS);
+  const allowed = new Set<string>(kind === "account" ? ACCOUNT_FIELDS : writer === "official" ? OFFICIAL_POST_FIELDS : POST_COUNTERS);
   const columns: Record<string, string | null> = {};
   const metadata: Record<string, unknown> = {};
   for (const metric of metrics) {

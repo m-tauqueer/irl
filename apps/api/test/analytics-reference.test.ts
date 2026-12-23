@@ -344,7 +344,7 @@ test("API refuses forged scopes and subjects, excessive ranges, future boundarie
   await expect(`/scopes/${ids.scope}/overview?knowledgeCutoffAt=2999-01-01T00:00:00Z`, 400, "VALIDATION_ERROR");
   await expect(`/scopes/${ids.scope}/posts/${ids.A}/analytics?asOf=not-a-date`, 400, "VALIDATION_ERROR");
   await expect(`/scopes/${ids.scope}/posts/${ids.A}/analytics?asOf=2026-11-20T00:00:00Z&asOf=2026-11-21T00:00:00Z`, 400, "VALIDATION_ERROR");
-  await expect(`/scopes/${ids.scope}/posts/${ids.A}/cohort?metric=reach`, 400, "VALIDATION_ERROR");
+  await expect(`/scopes/${ids.scope}/posts/${ids.A}/cohort?metric=plays`, 400, "VALIDATION_ERROR");
   for (const limit of ["0", "101", "abc", "1e1"]) await expect(`/scopes/${ids.scope}/analytics/posts?limit=${limit}`, 400, "VALIDATION_ERROR");
   await expect(`/scopes/${ids.scope}/analytics/posts?cursor=garbage`, 400, "VALIDATION_ERROR");
   await expect(`/scopes/${ids.scope}/audience?accountId=${ids.golden}&cursor=${Buffer.from(JSON.stringify({ version: 1, id: "x", sort: "2026-11-15T00:00:00Z" })).toString("base64url")}`, 400, "VALIDATION_ERROR");

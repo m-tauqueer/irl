@@ -20,7 +20,7 @@ const SCREENS = () => {
     posts: app.scope("northwind", "posts"), "posts-manual": only("posts", "fieldNotes"), "posts-empty": app.scope("blank", "posts"),
     "post-ready": post("northwind2"), "post-cold": post("cold"), "post-approximate": post("approximate"), "post-corrected": post("corrected"), "post-gap": post("gap"), "post-none": post("unobserved"), "post-zero": post("zero", "impressions"),
     audience: only("audience", "northwind", 90), "audience-stale": only("audience", "labs"), "audience-none": only("audience", "fieldNotes"),
-    accounts: app.scope("northwind", "accounts"), "accounts-empty": app.scope("blank", "accounts"), settings: app.scope("northwind", "settings"), "settings-personal": app.scope("alicePersonal", "settings"), analyst: app.scope("northwind", "analyst"), scopes: "/scopes",
+    accounts: app.scope("northwind", "accounts"), "accounts-empty": app.scope("blank", "accounts"), update: `${app.scope("northwind", "update")}?accountId=${app.ids.accounts.fieldNotes}`, "update-empty": app.scope("blank", "update"), "post-correct": `${post("approximate")}&correct=${app.ids.snapshots.approximate}`, settings: app.scope("northwind", "settings"), "settings-personal": app.scope("alicePersonal", "settings"), analyst: app.scope("northwind", "analyst"), scopes: "/scopes",
     denied: app.scope("cleoPersonal"), "bad-range": `${app.scope("northwind")}?range=custom&from=2020-01-01&to=2026-01-01`,
   };
 };

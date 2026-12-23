@@ -7,6 +7,10 @@
     ".": {
       "types": "./src/index.ts",
       "import": "./dist/index.js"
+    },
+    "./post-metrics": {
+      "types": "./src/post-metrics.ts",
+      "import": "./dist/post-metrics.js"
     }
   },
   "scripts": {

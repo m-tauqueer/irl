@@ -60,7 +60,7 @@ export {
   type XTransport,
   type XRawResponse,
 } from "./x-read.js";
-export { assertObservationTime, assertSourceAttribution, metricColumns, normalizeMetric, type MetricDraft, type NormalizedMetric } from "./observations.js";
+export { CLOCK_SKEW_MS, assertObservationTime, assertSourceAttribution, metricColumns, normalizeMetric, type MetricDraft, type NormalizedMetric } from "./observations.js";
 export { classifyProviderFailure, type ClassifiedFailure, type ProviderFailureKind } from "./failures.js";
 export { DEFAULT_POLLING_POLICY, X_READ_ADAPTER, discoverEligiblePage, duePosts, planPoll, postCadenceMs, purposeCadenceMs, type DiscoveredPost, type PollingPolicy } from "./discovery.js";
 export {
@@ -109,6 +109,8 @@ export interface ActorContext {
   role: WorkspaceRole | "PERSONAL_OWNER";
 }
 
+export * from "./comparable-ages.js";
+export * from "./entry.js";
 export * from "./linkedin.js";
 export * from "./report-evidence.js";
 export * from "./reports.js";

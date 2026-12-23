@@ -6,10 +6,10 @@ import { PLATFORM_LABEL, PURPOSE_LABEL, failureText } from "../../../../lib/heal
 import { LINKEDIN_HANDLE_HINT, linkedInCollectionText, linkedInKindText } from "../../../../lib/linkedin";
 import { LinkedInMetricHelp } from "../../../linkedin-help";
 import { ActionForm } from "../../../action-form";
+import { AddFollowersForm, AddPostForm } from "../../../entry-forms";
 import { ObservationKey } from "../../../observation-key";
 import { Badge, Card, Empty, Notice, PageHead, Time } from "../../../ui";
 import { Unavailable } from "../../../unavailable";
-import { UtcInput } from "../../../utc-input";
 import { ExportPanel } from "./export-panel";
 
 interface ManualPost { postId: string; accountId: string; title: string | null; onPlatform: boolean; deletionState: string }
@@ -76,8 +76,12 @@ function AccountCard({ account, scopeId, manages, connectable, checkable, matche
       : <p className="muted">The login is saved. Checking whose it is stays off until the operator allows reading X.</p>)}
     {manages && ended && !account.loginPending && !connectable && <p className="muted">Connecting {PLATFORM_LABEL[account.platform] ?? account.platform} is not set up on this installation. History stays readable.</p>}
     {!manages && (account.connectionStatus === "REAUTH_REQUIRED" || account.connectionStatus === "DISCONNECTED") && <p className="muted">An owner or admin manages this connection.</p>}
-    {manages && <details className="more sub"><summary>Add a post by hand</summary><ActionForm endpoint={`${endpoint}/posts`} label="Add post" messages={{ VALIDATION_ERROR: "Not added. The post must be published after tracking began for this account.", CONFLICT: "A post with this name already exists on this account." }}>
-      <div className="fields"><label className="field">Your name for it<input className="input" name="dedupKey" required maxLength={120} autoComplete="off" /><span className="hint">Unique within this account</span></label><UtcInput name="publishedAt" label="Published at" hint="Leave blank if unknown" /></div></ActionForm></details>}
+    {manages && account.connectionStatus !== "DELETING" && <div className="sub">
+      <details className="more" open={manual && !account.lastManualEntryAt}><summary>Add a post</summary><AddPostForm endpoint={endpoint} platform={account.platform} /></details>
+      {!source?.provides.includes("followers") && <details className="more"><summary>Add a follower count</summary><AddFollowersForm endpoint={endpoint} subject={account.label} correctHref={`/scopes/${scopeId}/audience?accountId=${account.accountId}&correct=`} /></details>}
+      {manual && <details className="more"><summary>Rename</summary><ActionForm endpoint={`${endpoint}/rename`} label="Save name" subject={account.label} variant="default" done="Renamed." platform={account.platform}>
+        <label className="field">Handle or profile address<input className="input" name="displayHandle" required maxLength={300} autoComplete="off" defaultValue={account.displayHandle ?? account.displayName ?? ""} /></label></ActionForm></details>}
+    </div>}
   </section>;
 }
 
@@ -99,7 +103,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   const byHand = listed?.ok ? listed.data.filter((post) => post.title !== null && !post.onPlatform && post.deletionState === "ACTIVE") : [];
   const named = (accountId: string) => accounts.find((account) => account.accountId === accountId)?.label ?? "an account";
   return <div className="stack">
-    <PageHead title="Accounts" actions={manages && accounts.length > 0 ? <a className="btn btn-primary" href="#add-account">Add account</a> : undefined}>{manages ? "Connections, collection health and manual entry for this scope." : "Members see account health and can ask for a refresh. Owners and admins manage connections and manual entry."}</PageHead>
+    <PageHead title="Accounts" actions={manages && accounts.length > 0 ? <div className="row"><a className="btn btn-primary" href={`/scopes/${id}/update`}>Update counts</a><a className="btn" href="#add-account">Add account</a></div> : undefined}>{manages ? "Connections, collection health and manual entry for this scope." : "Members see account health and can ask for a refresh. Owners and admins manage connections and manual entry."}</PageHead>
     {x === "pending" && <Notice tone="good" title="X login saved">The profile has not been read and no posts were downloaded. {checkable ? "Use “Check this login” on the account to finish." : "Manual entry still works."}</Notice>}
     {accounts.length === 0 && <Empty title="No accounts yet">{manages ? "Add one by hand below. You can enter counts right away; connecting X is a separate step." : "An owner or admin can add the first one."}</Empty>}
     {accounts.length > 0 && <div className="grid-cards">{accounts.map((account) => <AccountCard key={account.accountId} account={account} scopeId={id} manages={manages} connectable={collection?.connectable[account.platform] === true}
@@ -110,15 +114,15 @@ export default async function AccountsPage({ params, searchParams }: { params: P
         <ActionForm endpoint={`/api/v1/scopes/${id}/account-reviews/${review.reviewId}/decide`} label="Copy matched posts" subject={named(review.accountId)} variant="default" done="Decided. The matched posts are now on the connected account."><input type="hidden" name="decision" value="approve" /></ActionForm>
         <ActionForm endpoint={`/api/v1/scopes/${id}/account-reviews/${review.reviewId}/decide`} label="Keep separate" subject={named(review.accountId)} variant="default" done="Decided. The two stay separate."><input type="hidden" name="decision" value="reject" /></ActionForm></div> : <p className="muted">An owner or admin decides this.</p>}
     </div>)}</Card>}
+    {manages && <Card title="Add an account by hand" id="add-account"><p className="muted">This downloads nothing and does not claim the profile. Counts are then entered or imported.</p>
+      <ActionForm endpoint={`/api/v1/scopes/${id}/accounts`} label="Add account" done="Account added." resetOnDone insist={{ LIKELY_DUPLICATE: { question: "Add another one?", field: "allowDuplicate" } }}><div className="fields">
+        <label className="field">Platform<select className="input" name="platform" defaultValue="x">{Object.entries(PLATFORM_LABEL).filter(([value]) => value !== "reddit").map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="field">Handle or profile address<input className="input" name="displayHandle" required maxLength={300} autoComplete="off" aria-describedby="handle-hint" /></label></div><p id="handle-hint" className="muted small">Type a handle or paste the address of the profile. {LINKEDIN_HANDLE_HINT}</p></ActionForm></Card>}
+    {manages && accounts.length > 0 && <ExportPanel scopeId={id} accounts={accounts.map(({ accountId, label, platform }) => ({ accountId, label, platform }))} />}
     {collection && accounts.length > 0 && <Card title="Provider usage in this scope"><dl className="facts">
       <div><dt>X allowance for this installation</dt><dd>{ALLOWANCE[collection.allowance.x ?? ""] ?? "Unknown"}</dd></div>
       <div><dt>Estimated units used</dt><dd className="num">{formatCount(collection.usage.confirmedEstimatedUnits)}</dd></div>
       <div><dt>Units the provider reported</dt><dd className="num">{collection.usage.confirmedWithoutProviderReport > 0 ? `${formatCount(collection.usage.providerReportedUnits)}; ${collection.usage.confirmedWithoutProviderReport} calls not reported` : formatCount(collection.usage.providerReportedUnits)}</dd></div>
       <div><dt>Reserved or uncertain</dt><dd className="num">{formatCount(collection.usage.pendingUnits)} reserved, {formatCount(collection.usage.uncertainUnits)} uncertain</dd></div></dl></Card>}
-    {manages && accounts.length > 0 && <ExportPanel scopeId={id} accounts={accounts.map(({ accountId, label, platform }) => ({ accountId, label, platform }))} />}
-    {manages && <Card title="Add an account by hand" id="add-account"><p className="muted">This downloads nothing and does not claim the profile. Counts are then entered or imported.</p>
-      <ActionForm endpoint={`/api/v1/scopes/${id}/accounts`} label="Add account" done="Account added." resetOnDone><div className="fields">
-        <label className="field">Platform<select className="input" name="platform" defaultValue="x">{Object.entries(PLATFORM_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label className="field">Handle<input className="input" name="displayHandle" required maxLength={80} autoComplete="off" aria-describedby="handle-hint" /></label></div><p id="handle-hint" className="hint">{LINKEDIN_HANDLE_HINT}</p></ActionForm></Card>}
   </div>;
 }

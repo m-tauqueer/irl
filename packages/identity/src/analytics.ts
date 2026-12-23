@@ -185,8 +185,8 @@ async function postRows(client: pg.PoolClient, scopeId: string, postId: string) 
     [postId, scopeId],
   );
   if (!post.rows[0]) throw new ContractError("NOT_FOUND");
-  const rows = await client.query<{ id: string; observed_at: Date; collected_at: Date; likes: string | null; replies: string | null; reposts: string | null; impressions: string | null; quality: string; metric_metadata: Record<string, { quality?: string }>; source_version: string; metric_schema_version: string; supersedes_snapshot_id: string | null; trust: "API_VERIFIED" | "SELF_REPORTED" }>(
-    `SELECT id, observed_at, collected_at, likes::text, replies::text, reposts::text, impressions::text, quality, metric_metadata, source_version, metric_schema_version, supersedes_snapshot_id, trust
+  const rows = await client.query<{ id: string; observed_at: Date; collected_at: Date; likes: string | null; replies: string | null; reposts: string | null; impressions: string | null; quality: string; metric_metadata: Record<string, { quality?: string }>; source_version: string; metric_schema_version: string; supersedes_snapshot_id: string | null; withdrawn: boolean; trust: "API_VERIFIED" | "SELF_REPORTED" }>(
+    `SELECT id, observed_at, collected_at, withdrawn, likes::text, replies::text, reposts::text, impressions::text, quality, metric_metadata, source_version, metric_schema_version, supersedes_snapshot_id, trust
      FROM post_snapshots WHERE post_id = $1 AND scope_id = $2`,
     [postId, scopeId],
   );
@@ -220,7 +220,7 @@ export async function postAnalyticsWithin(client: pg.PoolClient, input: Omit<Pos
   }));
   const visible = loaded.rows.filter((row) => row.observed_at <= input.asOf && row.collected_at <= input.knowledgeCutoffAt);
   const superseded = new Set(visible.map((row) => row.supersedes_snapshot_id));
-  const latest = visible.filter((row) => !superseded.has(row.id)).sort((left, right) => left.observed_at.getTime() - right.observed_at.getTime() || left.collected_at.getTime() - right.collected_at.getTime() || left.id.localeCompare(right.id)).at(-1);
+  const latest = visible.filter((row) => !superseded.has(row.id) && !row.withdrawn).sort((left, right) => left.observed_at.getTime() - right.observed_at.getTime() || left.collected_at.getTime() - right.collected_at.getTime() || left.id.localeCompare(right.id)).at(-1);
   const exactLatest = visiblePoints(points, input.asOf, input.knowledgeCutoffAt).at(-1);
   const engagement = loaded.platform === "x" ? [numberOrNull(latest?.likes ?? null), numberOrNull(latest?.replies ?? null), numberOrNull(latest?.reposts ?? null)] : [null];
   const impressions = numberOrNull(latest?.impressions ?? null);

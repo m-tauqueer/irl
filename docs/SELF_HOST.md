@@ -48,7 +48,13 @@ curl -s http://localhost:3001/api/v1/ready
 
 ## Use it at no cost
 
-On the Accounts page, use "Add an account by hand". Then add posts and counts by hand, or load a CSV file (columns `post_id,observed_at,observation_key,likes,replies,reposts,impressions`, at most 1,000 rows). Such counts are marked as self-reported. Two readings of a post give a speed; ten earlier posts at the same age give a comparison.
+On the Accounts page, use "Add an account by hand". Then "Add a post": paste a link or the text, give the publish time in your own time zone, and add the first counts if you have them. "Update counts" takes new counts for many posts at once and marks the posts that are due for a comparable reading. Follower counts go in on the Audience or Accounts page.
+
+A mistyped number can be corrected on the page of the post; the first value stays on record. A reading entered by mistake can be withdrawn. Removing a post takes it out of every list and total, but its record stays until the whole scope is erased.
+
+You can also load a CSV file of at most 1,000 rows. Its first line names `post_id,observed_at,observation_key` and at least one count: `likes`, `replies`, `reposts`, `impressions`, `quotes` and `bookmarks` for X, the first four for LinkedIn, and `likes`, `replies` (comments), `reposts`, `views`, `reach`, `shares` and `saves` for Instagram. Older files still work.
+
+All of these counts are marked as self-reported. Two readings of a post give a speed; ten earlier posts at the same age give a comparison.
 
 ## Optional parts
 

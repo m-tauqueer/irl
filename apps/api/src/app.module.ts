@@ -6,13 +6,14 @@ import { ApiDatabase } from "./database.service.js";
 import { AccountController } from "./account.controller.js";
 import { AnalyticsController } from "./analytics.controller.js";
 import { AuthController } from "./auth.controller.js";
+import { EntryController } from "./entry.controller.js";
 import { ExportFileController } from "./export-file.controller.js";
 import { HealthController } from "./health.controller.js";
 import { ImportController } from "./import.controller.js";
 import { REPORT_RUNTIME } from "./report-runtime.js";
 import { WorkspaceController } from "./workspace.controller.js";
 
-export const CONTROLLERS = [HealthController, AuthController, WorkspaceController, AccountController, ImportController, ExportFileController, AnalyticsController];
+export const CONTROLLERS = [HealthController, AuthController, WorkspaceController, AccountController, EntryController, ImportController, ExportFileController, AnalyticsController];
 
 @Module({
   // Without X_LIVE_READS=true the X collector refuses every call and no login is checked (decision 0023). With it, the
