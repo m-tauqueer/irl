@@ -5,7 +5,7 @@ import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
 import { REPORT_OUTPUT_TOKENS, evidenceFingerprint, fixtureReportRuntime, productionReportRuntime, type AiProvider, type PreparedReportRequest, type ProviderRaw, type EvidenceBundle, type ReportRuntime, type ReportSubject } from "@ca/domain";
-import { beginReportAttempt, disconnectVerifiedAccount, finishReportAttempt, listScopeReports, readScopeReport, removeMember, saveAnalysisReport } from "@ca/identity";
+import { beginReportAttempt, deleteScopeReport, disconnectVerifiedAccount, finishReportAttempt, listScopeReports, readScopeReport, removeMember, saveAnalysisReport } from "@ca/identity";
 import { TransientJobError, reportFailures, reportHandlers, requestReport, settleLostReports, startCommandWorker, startQueueSender, startReportSweeper, type JobCommand, type QueueSender } from "../src/index.js";
 import { countRows, freshDatabase, insertUser, insertWorkspace, waitFor } from "./helpers.js";
 
@@ -590,4 +590,143 @@ test("a calculation saved for a removed post is withheld too", async () => {
   assert.equal(await read(), "FACTS");
   await pool.query("UPDATE posts SET deletion_state = 'DELETED' WHERE id = $1", [w.posts[0]]);
   assert.equal(await read(), "WITHDRAWN");
+});
+
+/** Everything that counts towards a limit, and the ledger behind it. */
+const usageOf = async (w: World) => (await pool.query(
+  `SELECT (SELECT json_agg(r ORDER BY r.id) FROM budget_reservations r WHERE r.scope_id = $1) AS reservations, (SELECT json_agg(u ORDER BY u.id) FROM usage_ledger_entries u WHERE u.scope_id = $1) AS ledger`, [w.scopeId])).rows[0];
+const remove = (w: World, user: string, reportId: string, scopeId = w.scopeId) => deleteScopeReport(pool, { actorUserId: user, scopeId, reportId, now: NOW });
+const deletions = async (w: World) => (await pool.query("SELECT actor_user_id, target_ids FROM audit_events WHERE scope_id = $1 AND action = 'report.delete'", [w.scopeId])).rows;
+async function written(w: World, runtime: ReportRuntime, extra: Parameters<typeof ask>[2] = {}): Promise<{ requestId: string; reportId: string }> {
+  const requestId = (await ask(w, runtime, extra)).requestId!;
+  await deliver(requestId, runtime);
+  return { requestId, reportId: (await pool.query("SELECT report_id FROM report_requests WHERE id = $1", [requestId])).rows[0].report_id };
+}
+
+test("the person who asked, an admin and an owner may delete a report; another member and other scopes may not", async () => {
+  await open();
+  const w = await world(3), other = await world();
+  const admin = await insertUser(pool, randomUUID()), colleague = await insertUser(pool, randomUUID());
+  for (const [user, role] of [[admin, "ADMIN"], [colleague, "MEMBER"]]) await pool.query("INSERT INTO memberships (scope_id, user_id, role, status) VALUES ($1, $2, $3, 'ACTIVE')", [w.scopeId, user, role]);
+  const { runtime } = runtimeOf();
+  const offered = async (user: string, reportId: string) => (await readScopeReport(pool, { actorUserId: user, scopeId: w.scopeId, reportId, now: NOW })).mayDelete;
+  const reports = [];
+  for (let index = 0; index < 3; index += 1) reports.push((await written(w, runtime, { subject: postSubject(w, index) })).reportId);
+  for (const [user, may] of [[w.member, true], [admin, true], [w.owner, true], [colleague, false]] as const) assert.equal(await offered(user, reports[0]!), may);
+  await assert.rejects(remove(w, colleague, reports[0]!), code("INSUFFICIENT_ROLE"));
+  await assert.rejects(remove(w, other.owner, reports[0]!), code("FORBIDDEN_SCOPE"));
+  await assert.rejects(remove(w, other.owner, reports[0]!, other.scopeId), code("NOT_FOUND"));
+  assert.deepEqual([await reportsIn(w), await deletions(w)], [3, []], "a refusal changes and records nothing");
+  for (const [index, user] of [w.member, admin, w.owner].entries()) assert.deepEqual(await remove(w, user, reports[index]!), { status: "DELETED" });
+  assert.equal(await reportsIn(w), 0);
+  // An owner's own report is not a member's to delete, and a member who left has no right left.
+  const owners = await written(w, runtime, { user: w.owner });
+  await assert.rejects(remove(w, w.member, owners.reportId), code("INSUFFICIENT_ROLE"));
+  const mine = await written(w, runtime, { subject: postSubject(w, 1) });
+  await removeMember(pool, { actorUserId: w.owner, scopeId: w.scopeId, memberUserId: w.member });
+  await assert.rejects(remove(w, w.member, mine.reportId), code("FORBIDDEN_SCOPE"));
+});
+
+test("a deletion removes text and evidence, gives no allowance back, is recorded once, and the question can be asked again", async () => {
+  await open();
+  const w = await world();
+  const { runtime, calls } = runtimeOf();
+  await limits({ scopeId: w.scopeId, requests: 2 });
+  const key = randomUUID();
+  const { requestId, reportId } = await written(w, runtime, { key });
+  const before = await usageOf(w);
+  assert.ok(before.reservations.length === 2 && before.ledger.length === 1);
+  const results = await Promise.all([remove(w, w.member, reportId), remove(w, w.owner, reportId), remove(w, w.member, reportId)]);
+  assert.deepEqual(results.map((item) => item.status).sort(), ["ALREADY_GONE", "ALREADY_GONE", "DELETED"]);
+  assert.equal((await remove(w, w.member, reportId)).status, "ALREADY_GONE");
+  assert.deepEqual(await usageOf(w), before, "usage and cost records are unchanged");
+  const events = await deletions(w);
+  assert.deepEqual([events.length, events[0].target_ids], [1, [reportId, requestId]]);
+  const kept = (await pool.query("SELECT state, report_id, evidence, evidence_hash, cache_key FROM report_requests WHERE id = $1", [requestId])).rows[0];
+  assert.deepEqual(kept, { state: "DELETED", report_id: null, evidence: null, evidence_hash: null, cache_key: null });
+  await assert.rejects(readScopeReport(pool, { actorUserId: w.owner, scopeId: w.scopeId, reportId, now: NOW }), code("NOT_FOUND"));
+  const list = await listScopeReports(pool, { actorUserId: w.member, scopeId: w.scopeId, runtime, now: NOW });
+  assert.deepEqual([list.reports, list.requests, list.availability], [[], [], { status: "ON" }]);
+  // A late repeat of the first request is not a new question, so it cannot bring the report back or cost anything.
+  assert.deepEqual(await ask(w, runtime, { key }), { requestId, reportId: null, status: "REPLAYED", dispatched: false });
+  await deliver(requestId, runtime);
+  assert.equal(calls.length, 1);
+  const again = await ask(w, runtime);
+  assert.equal(again.status, "QUEUED");
+  await deliver(again.requestId!, runtime);
+  assert.deepEqual([await stateOf(again.requestId!), await reportsIn(w), calls.length], ["READY", 1, 2]);
+  // Both requests count: the limit of two is used up, and a second deletion does not change that.
+  await remove(w, w.owner, (await listScopeReports(pool, { actorUserId: w.owner, scopeId: w.scopeId, runtime, now: NOW })).reports[0]!.reportId);
+  assert.deepEqual((await listScopeReports(pool, { actorUserId: w.owner, scopeId: w.scopeId, runtime, now: NOW })).availability, { status: "OFF", reason: "LIMIT_REACHED" });
+  await assert.rejects(ask(w, runtime), code("BUDGET_EXHAUSTED"));
+});
+
+test("a deletion while another report about the same post is being written leaves that one alone", async () => {
+  await open();
+  const w = await world();
+  let release = () => {};
+  const { runtime, calls } = runtimeOf(async (request) => { if (calls.length === 2) await new Promise<void>((resolve) => { release = resolve; }); return answer(request); });
+  const first = await written(w, runtime);
+  await observe(w, w.posts[0]!, 5, "41");
+  const second = (await ask(w, runtime)).requestId!;
+  const running = deliver(second, runtime);
+  await waitFor(async () => calls.length === 2);
+  assert.equal((await remove(w, w.member, first.reportId)).status, "DELETED");
+  assert.equal(await stateOf(second), "RUNNING");
+  assert.equal((await ask(w, runtime)).status, "COALESCED");
+  release();
+  await running;
+  assert.deepEqual([await stateOf(second), await reportsIn(w), (await attempts(second))[0]!.state], ["READY", 1, "CONFIRMED"]);
+});
+
+test("a deletion that races the same question never leaves an answer half there", async () => {
+  await open();
+  for (let round = 0; round < 6; round += 1) {
+    const w = await world();
+    const { runtime, calls } = runtimeOf();
+    const { reportId } = await written(w, runtime);
+    const [asked, removed] = await Promise.all([ask(w, runtime), remove(w, w.owner, reportId)]);
+    assert.equal(removed.status, "DELETED");
+    assert.ok(asked.status === "CACHED" || asked.status === "QUEUED", asked.status);
+    const next = asked.status === "QUEUED" ? asked : await ask(w, runtime);
+    await deliver(next.requestId!, runtime);
+    assert.deepEqual([await reportsIn(w), calls.length], [1, 2]);
+  }
+});
+
+test("only a deletion can clear a request's evidence, and it is final", async () => {
+  await open();
+  const w = await world();
+  const { runtime } = runtimeOf();
+  const { requestId, reportId } = await written(w, runtime);
+  const cleared = "state = 'DELETED', report_id = NULL, evidence = NULL, evidence_hash = NULL, cache_key = NULL";
+  const update = (set: string) => pool.query(`UPDATE report_requests SET ${set} WHERE id = $1`, [requestId]);
+  await assert.rejects(update(`${cleared}, model = 'x'`), /immutable/);
+  await assert.rejects(update("evidence = NULL"), /immutable/);
+  await assert.rejects(update("state = 'DELETED', report_id = NULL"), /report_requests_deleted_check/);
+  await remove(w, w.owner, reportId);
+  await assert.rejects(update("state = 'FAILED', failure_code = 'WORKER_FAILED'"), /report_requests_deleted_check/);
+  await assert.rejects(update("evidence = '{}'"), /immutable/);
+});
+
+test("withdrawn reports and calculations saved before AI reports can be deleted too", async () => {
+  const w = await world();
+  const { reportId } = await saveAnalysisReport(pool, { actorUserId: w.owner, scopeId: w.scopeId, postId: w.posts[0]!, asOf: NOW, knowledgeCutoffAt: NOW });
+  await pool.query("UPDATE posts SET deletion_state = 'DELETED' WHERE id = $1", [w.posts[0]]);
+  await assert.rejects(remove(w, w.member, reportId), code("INSUFFICIENT_ROLE"));
+  assert.equal((await remove(w, w.owner, reportId)).status, "DELETED");
+  assert.equal(await reportsIn(w), 0);
+});
+
+test("one scope sees whether a report fits, never what another scope used", async () => {
+  await open();
+  const w = await world(), other = await world();
+  const { runtime } = runtimeOf();
+  const seen = async () => { const { availability } = await listScopeReports(pool, { actorUserId: other.member, scopeId: other.scopeId, runtime, now: NOW }); return availability; };
+  const before = await seen();
+  await written(w, runtime);
+  assert.deepEqual([before, await seen()], [{ status: "ON" }, { status: "ON" }]);
+  const view = await readScopeReport(pool, { actorUserId: other.owner, scopeId: other.scopeId, reportId: (await written(other, runtime)).reportId, now: NOW });
+  assert.ok(view.kind === "REPORT");
+  assert.deepEqual(Object.keys(view.usage).sort(), ["costMicros", "inputTokens", "outputTokens", "rateCardVersion"], "only what this report used");
 });

@@ -77,6 +77,14 @@ class FixtureController {
   reports(@Query("mode") mode = "ok") { return writer.run(mode); }
   @Post("fixture/reports/release")
   releaseReport() { return writer.release(); }
+  /** Sets the installation's AI ceilings: requests in all, and calls at one time. */
+  @Post("fixture/ai-limit")
+  async aiLimit(@Query("requests") requests = "100", @Query("active") active = "5") {
+    await pool.query(
+      `INSERT INTO usage_policies (id, enabled_collectors, manual_cooldown, refresh_request_limit, provider_unit_limit, ai_request_limit, ai_token_limit, ai_concurrency_limit, ai_cost_limit_micros, ai_rate_card_version, effective_version)
+       SELECT $1, '[]', '15 minutes', 100, 1000, $2, 10000000, $3, 100000000, 'fixture-price-1', max(effective_version) + 1 FROM usage_policies`, [randomUUID(), Number(requests), Number(active)]);
+    return { ok: true };
+  }
   @Get("fixture/reports/calls")
   reportCalls() { return writer.calls(); }
 }

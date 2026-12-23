@@ -12,7 +12,7 @@ import { NestFactory } from "@nestjs/core";
 import pg from "pg";
 import { API_PREFIX } from "@ca/contracts";
 import { fixtureReportRuntime } from "@ca/domain";
-import { addManualObservation, createManualPost, createManualStub, createSession, createWorkspace, sessionCookie } from "@ca/identity";
+import { addManualObservation, createManualPost, createManualStub, createSession, createWorkspace, saveAnalysisReport, sessionCookie } from "@ca/identity";
 import { requestReport, startQueueSender } from "@ca/queue";
 
 // P07.S03.T03: the production API module and the built worker process with real operator settings. The key is invented,
@@ -64,7 +64,7 @@ const limits = (money: number, version: number) => pool.query("INSERT INTO usage
 const stored = async () => (await pool.query("SELECT ((SELECT count(*) FROM report_requests) + (SELECT count(*) FROM budget_reservations))::int AS count")).rows[0].count as number;
 
 /** The production module with this environment. Returns the answers and every address the process tried to reach. */
-async function withApi<T>(env: Record<string, string>, use: (send: (path: string, body?: unknown) => Promise<{ status: number; body: Record<string, never> }>) => Promise<T>): Promise<{ result: T; reached: string[] }> {
+async function withApi<T>(env: Record<string, string>, use: (send: (path: string, body?: unknown, headers?: Record<string, string>) => Promise<{ status: number; body: Record<string, never> }>) => Promise<T>): Promise<{ result: T; reached: string[] }> {
   for (const key of AI_KEYS) delete process.env[key];
   Object.assign(process.env, env);
   const { AppModule } = await import("../src/app.module.js");
@@ -77,8 +77,8 @@ async function withApi<T>(env: Record<string, string>, use: (send: (path: string
   const reached: string[] = [];
   globalThis.fetch = async (url, init) => { if (!String(url).startsWith(base)) { reached.push(String(url)); throw new Error("blocked"); } return network(url, init); };
   try {
-    const result = await use(async (path, body) => {
-      const response = await fetch(`${base}/${API_PREFIX.replace(/^\//, "")}/scopes/${scopeId}${path}`, { headers: { cookie, origin: "https://irl.example", "content-type": "application/json" }, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
+    const result = await use(async (path, body, headers = {}) => {
+      const response = await fetch(`${base}/${API_PREFIX.replace(/^\//, "")}/scopes/${scopeId}${path}`, { headers: { cookie, origin: "https://irl.example", "content-type": "application/json", ...headers }, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
       return { status: response.status, body: await response.json() as Record<string, never> };
     });
     return { result, reached };
@@ -108,6 +108,33 @@ test("an existing AI_ENABLED=true setup refuses in the API, with open ceilings, 
   });
   assert.deepEqual(reached, []);
   assert.equal(await stored(), 0);
+});
+
+test("a stored report is deleted through the API while AI is off, by those who may, and a repeat is harmless", async () => {
+  const { reportId } = await saveAnalysisReport(pool, { actorUserId: userId, scopeId, postId: posts[0]!, asOf: new Date("2026-06-02T00:00:00Z"), knowledgeCutoffAt: new Date() });
+  const sign = async (name: string, member: boolean) => {
+    const id = randomUUID(), client = await pool.connect();
+    try {
+      await client.query("INSERT INTO users (id, google_issuer, google_subject, email, hosted_domain) VALUES ($1, 'https://accounts.google.com', $2, $2 || '@example.com', 'example.com')", [id, name]);
+      if (member) await client.query("INSERT INTO memberships (scope_id, user_id, role, status) VALUES ($1, $2, 'MEMBER', 'ACTIVE')", [scopeId, id]);
+      return { cookie: sessionCookie((await createSession(client, { userId: id, authenticationDomain: "example.com" })).token, false).split(";")[0]! };
+    } finally { client.release(); }
+  };
+  const member = await sign("member", true), stranger = await sign("stranger", false);
+  const { reached } = await withApi(NO_AI, async (send) => {
+    const remove = async (headers: Record<string, string> = {}, id = reportId) => { const { status, body } = await send(`/reports/${id}/delete`, {}, headers); return [status, (body as { code?: string; status?: string }).code ?? (body as { status?: string }).status]; };
+    assert.deepEqual(await remove(stranger), [403, "FORBIDDEN_SCOPE"]);
+    assert.deepEqual(await remove(member), [403, "INSUFFICIENT_ROLE"]);
+    assert.deepEqual(await remove({ cookie: "none=1" }), [401, "UNAUTHENTICATED"]);
+    assert.ok(Number((await remove({ origin: "https://elsewhere.example" }))[0]) >= 400, "another site cannot send it");
+    assert.deepEqual(await remove({}, randomUUID()), [404, "NOT_FOUND"]);
+    assert.deepEqual(await remove({}, "not-an-id"), [400, "VALIDATION_ERROR"]);
+    assert.equal((await send(`/reports/${reportId}`, undefined, member)).status, 200, "nothing was removed so far");
+    assert.deepEqual((await remove())[1], "DELETED");
+    assert.deepEqual((await remove())[1], "ALREADY_GONE");
+    assert.equal((await send(`/reports/${reportId}`)).status, 404);
+  });
+  assert.deepEqual(reached, []);
 });
 
 /** Runs the built worker with this environment until the request ends. Before any code loads, the recorder replaces

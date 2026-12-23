@@ -18,4 +18,5 @@ export const REQUIRED_MIGRATIONS = [
   "20261222120000_recovery_and_erasure",
   "20261222140000_live_x_reads",
   "20261223100000_manual_entry",
+  "20261225100000_report_handling",
 ] as const;

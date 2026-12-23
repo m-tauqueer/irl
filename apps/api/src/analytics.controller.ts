@@ -3,7 +3,7 @@ import type { ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ContractError } from "@ca/contracts";
-import { audienceChange, exportScope, listPostFacts, listPostObservations, parseAnalyticsInstant, listScopeReports, loadPostAnalytics, loadPostCohort, parsePostMetric, parseReportSubject, readScopeReport, scopeOverview } from "@ca/identity";
+import { audienceChange, deleteScopeReport, exportScope, listPostFacts, listPostObservations, parseAnalyticsInstant, listScopeReports, loadPostAnalytics, loadPostCohort, parsePostMetric, parseReportSubject, readScopeReport, scopeOverview } from "@ca/identity";
 import type { ReportRuntime } from "@ca/domain";
 import { requestReport } from "@ca/queue";
 import { ApiDatabase } from "./database.service.js";
@@ -143,5 +143,12 @@ export class AnalyticsController {
   async report(@Param("scopeId") id: string, @Param("reportId") reportId: string, @Req() request: ApiRequest) {
     const pool = this.database.getPool();
     return readScopeReport(pool, { actorUserId: await authenticatedUser(pool, request), scopeId: uuid(id), reportId: uuid(reportId) });
+  }
+
+  /** Removes one stored report. Works while AI is off; a repeated request answers ALREADY_GONE. */
+  @Post("scopes/:scopeId/reports/:reportId/delete")
+  async deleteReport(@Param("scopeId") id: string, @Param("reportId") reportId: string, @Req() request: ApiRequest) {
+    const pool = this.database.getPool();
+    return deleteScopeReport(pool, { actorUserId: await authenticatedUser(pool, request, true), scopeId: uuid(id), reportId: uuid(reportId) });
   }
 }

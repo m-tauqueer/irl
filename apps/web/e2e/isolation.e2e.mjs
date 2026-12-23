@@ -40,6 +40,7 @@ const BODIES = {
   "scopes/:scopeId/accounts/:accountId/followers/:readingId/withdraw": () => ({}),
   "scopes/:scopeId/accounts/:accountId/quick-update": (ids) => ({ observedAt: minute(), observationKey: "probe", posts: [{ postId: ids.post, likes: "1" }] }),
   "scopes/:scopeId/reports": (ids) => ({ postId: ids.post, requestIdentity: "probe" }),
+  "scopes/:scopeId/reports/:reportId/delete": () => ({}),
   "scopes/:scopeId/imports/preview": (ids) => ({ accountId: ids.account, format: "irl-import-csv-v1", content: `post_id,observed_at,observation_key,likes,replies,reposts,impressions\n${ids.post},${minute()},probe,1,,,\n` }),
   "scopes/:scopeId/imports/:importId/commit": () => ({ expectedAdditions: 1 }),
   "scopes/:scopeId/refresh": () => ({}),

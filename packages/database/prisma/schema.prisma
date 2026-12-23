@@ -725,9 +725,9 @@ model ReportRequest {
   accountGeneration Int      @map("account_generation")
   asOf              DateTime @map("as_of") @db.Timestamptz(3)
   knowledgeCutoffAt DateTime @map("knowledge_cutoff_at") @db.Timestamptz(3)
-  evidence          Json     @db.JsonB
-  evidenceHash      String   @map("evidence_hash")
-  cacheKey          String   @map("cache_key")
+  evidence          Json?    @db.JsonB
+  evidenceHash      String?  @map("evidence_hash")
+  cacheKey          String?  @map("cache_key")
   provider          String
   model             String
   state             String

@@ -28,7 +28,7 @@ export { loadPostAnalytics, loadPostCohort, readAnalysisReport, saveAnalysisRepo
 export { EARLIEST_ANALYTICS_INSTANT, MAX_ANALYTICS_RANGE_MS, MAX_OVERVIEW_POSTS, assertAnalyticsRange, parseAnalyticsInstant, audienceChange, listPostFacts, listPostObservations, scopeOverview, type LifetimeMetric, type Range, type WindowMetric } from "./overview.js";
 export { POST_METRICS, parsePostMetric, type PostMetric } from "./analytics-points.js";
 export {
-  abandonReportRequest, acceptReportRequest, beginReportAttempt, finishReportAttempt, listScopeReports, readScopeReport,
+  abandonReportRequest, acceptReportRequest, beginReportAttempt, deleteScopeReport, finishReportAttempt, listScopeReports, readScopeReport,
   type AcceptInput, type Accepted, type AttemptStart, type ReportAvailability, type ReportOverview, type ReportTicket, type ReportView, type RequestFailure,
 } from "./reports.js";
 export { MAX_REPORT_ATTEMPTS, lockReports, recoverReportAttempts, reportCeilings, type CeilingState, type ReportUsage } from "./report-budget.js";

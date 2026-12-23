@@ -6,14 +6,16 @@ import {
   ANALYTICS_ALGORITHM, ANALYTICS_SCHEMA, REPORT_POLICY_VERSION, REPORT_PROMPT_VERSION, REPORT_SCHEMA_VERSION, canDispatch, prepareReportRequest, readReport, reportCacheKey, sameEvidence,
   type ActiveReportRuntime, type BundleRefusal, type DecodedResult, type EvidenceBundle, type PreparedReportRequest, type ReportDocument, type ReportFailure, type ReportRuntime, type ReportSubject,
 } from "@ca/domain";
-import { authorize } from "./access.js";
+import { authorize, roleAllows, type ActorAccess } from "./access.js";
 import { assertOutboundAllowed, outboundHold } from "./outbound.js";
 import { MAX_REPORT_ATTEMPTS, admitReportAttempt, closeReportAllowance, lockReports, markReportAttempt, recoverReportAttempts, reportCeilings, settleReportAttempt, type CeilingState, type ReportUsage } from "./report-budget.js";
 import { loadReportEvidence } from "./report-evidence.js";
 
 /** Why a request ended without a report. Nothing shaped like a report is stored for any of them. */
 export type RequestFailure = ReportFailure | "ACCESS_LOST" | "SOURCE_REMOVED" | "EVIDENCE_CHANGED" | "POLICY_BLOCKED" | "SETTINGS_CHANGED" | "AI_OFF" | "LIMIT_REACHED" | "WORKER_FAILED";
-export type RequestState = "QUEUED" | "RUNNING" | "READY" | "FAILED";
+/** DELETED: the report was removed by a person. The request stays without its evidence, for the usage rows. */
+export type RequestState = "QUEUED" | "RUNNING" | "READY" | "FAILED" | "DELETED";
+const ended = (state: RequestState): boolean => state !== "QUEUED" && state !== "RUNNING";
 export interface ReportTicket { requestId: string | null; reportId: string | null; status: "QUEUED" | "COALESCED" | "CACHED" | "REPLAYED" }
 
 /** A provider may ask for a pause up to this long; a longer one ends the report instead. */
@@ -70,7 +72,7 @@ export async function acceptReportRequest(client: pg.PoolClient, input: AcceptIn
   return { requestId, reportId: null, status: "QUEUED", job: { accountId, generation, cacheKey } };
 }
 
-interface RequestRow { id: string; scope_id: string; account_id: string; requested_by_user_id: string; subject: ReportSubject; account_generation: number; as_of: Date; knowledge_cutoff_at: Date; evidence_hash: string; cache_key: string; provider: string; model: string; state: RequestState; not_before: Date | null }
+interface RequestRow { id: string; scope_id: string; account_id: string; requested_by_user_id: string; subject: ReportSubject; account_generation: number; as_of: Date; knowledge_cutoff_at: Date; evidence_hash: string | null; cache_key: string | null; provider: string; model: string; state: RequestState; not_before: Date | null }
 
 async function lockedRequest(client: pg.PoolClient, requestId: string, scopeId: string): Promise<RequestRow | undefined> {
   const found = await client.query<RequestRow>("SELECT id, scope_id, account_id, requested_by_user_id, subject, account_generation, as_of, knowledge_cutoff_at, evidence_hash, cache_key, provider, model, state, not_before FROM report_requests WHERE id = $1 AND scope_id = $2 FOR UPDATE", [requestId, scopeId]);
@@ -114,7 +116,7 @@ export async function beginReportAttempt(pool: pg.Pool, input: AttemptInput): Pr
     await lockReports(client);
     await recoverReportAttempts(client, input.now);
     const row = await lockedRequest(client, input.requestId, input.scopeId);
-    if (!row || row.state === "READY" || row.state === "FAILED") return { action: "DONE" as const };
+    if (!row || ended(row.state)) return { action: "DONE" as const };
     const last = (await client.query<{ id: string; state: string; dispatched_at: Date | null }>("SELECT id, state, dispatched_at FROM budget_reservations WHERE allowance_type = 'ai_attempt' AND report_request_id = $1 ORDER BY attempt DESC LIMIT 1", [row.id])).rows[0];
     if (last?.state === "PENDING" && last.dispatched_at) return { action: "WAIT" as const };
     if (row.not_before && row.not_before > input.now) return { action: "WAIT" as const };
@@ -178,7 +180,7 @@ export async function finishReportAttempt(pool: pg.Pool, input: AttemptInput & {
 /** Closes a request whose job ended without running it. A call in flight is left to its own answer or lease. */
 export async function abandonReportRequest(client: pg.PoolClient, input: { requestId: string; scopeId: string; code: RequestFailure; now: Date }): Promise<void> {
   const row = await lockedRequest(client, input.requestId, input.scopeId);
-  if (!row || row.state === "READY" || row.state === "FAILED") return;
+  if (!row || ended(row.state)) return;
   const calling = await client.query("SELECT 1 FROM budget_reservations WHERE allowance_type = 'ai_attempt' AND report_request_id = $1 AND state = 'PENDING' AND dispatched_at IS NOT NULL", [row.id]);
   if (calling.rowCount === 0) await fail(client, row, input.code, input.now);
 }
@@ -208,7 +210,7 @@ function subjectView(subject: ReportSubject, row: SubjectRow): SubjectView {
 }
 
 export interface ReportListItem { reportId: string; subject: SubjectView | null; asOf: string; generatedAt: string; provider: string | null; model: string | null }
-export interface RequestListItem { requestId: string; state: Exclude<RequestState, "READY">; failure: RequestFailure | null; subject: SubjectView; requestedAt: string; updatedAt: string; mine: boolean }
+export interface RequestListItem { requestId: string; state: Exclude<RequestState, "READY" | "DELETED">; failure: RequestFailure | null; subject: SubjectView; requestedAt: string; updatedAt: string; mine: boolean }
 export interface ReportOverview {
   availability: ReportAvailability;
   /** The provider and model reports would go to; null while no model can be called. */
@@ -223,9 +225,9 @@ export async function listScopeReports(pool: pg.Pool, input: { actorUserId: stri
   const now = input.now ?? new Date();
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "read");
-    const requests = await client.query<SubjectRow & { id: string; state: Exclude<RequestState, "READY">; failure_code: RequestFailure | null; subject: ReportSubject; created_at: Date; updated_at: Date; requested_by_user_id: string }>(
+    const requests = await client.query<SubjectRow & { id: string; state: RequestListItem["state"]; failure_code: RequestFailure | null; subject: ReportSubject; created_at: Date; updated_at: Date; requested_by_user_id: string }>(
       `SELECT id, state, failure_code, subject, created_at, updated_at, requested_by_user_id, ${SUBJECT_COLUMNS("report_requests")} FROM report_requests
-       WHERE scope_id = $1 AND state <> 'READY' AND (state <> 'FAILED' OR updated_at > $2::timestamptz - interval '7 days')
+       WHERE scope_id = $1 AND state IN ('QUEUED', 'RUNNING', 'FAILED') AND (state <> 'FAILED' OR updated_at > $2::timestamptz - interval '7 days')
          AND (state <> 'FAILED' OR NOT EXISTS (SELECT 1 FROM report_requests later WHERE later.scope_id = report_requests.scope_id AND later.subject = report_requests.subject AND later.created_at > report_requests.created_at))
        ORDER BY created_at DESC, id LIMIT ${LISTED}`, [input.scopeId, now]);
     const reports = await client.query<SubjectRow & { id: string; subject: ReportSubject | null; as_of: Date; created_at: Date; provider: string | null; model: string | null }>(
@@ -242,7 +244,7 @@ export async function listScopeReports(pool: pg.Pool, input: { actorUserId: stri
 
 /** NEWER_DATA and SOURCES_CHANGED mean the text describes older evidence. CURRENT says only that nothing newer is stored. */
 export type ReportFreshness = "CURRENT" | "NEWER_DATA" | "SOURCES_CHANGED";
-export type ReportView =
+export type ReportView = { /** Whether this reader may delete it. */ mayDelete: boolean } & (
   | { kind: "FACTS"; reportId: string; facts: unknown }
   | { kind: "WITHDRAWN"; reportId: string; subject: SubjectView; generatedAt: string }
   | {
@@ -253,30 +255,59 @@ export type ReportView =
     /** When the text was written. The three times below it are about the data. */
     generatedAt: string; asOf: string; latestObservedAt: string | null; knowledgeCutoffAt: string;
     freshness: ReportFreshness; lastCollectionFailedAt: string | null; provider: string; model: string; usage: Partial<ReportUsage>;
-  };
+  });
+
+const mayDelete = (access: ActorAccess, requestedBy: string): boolean => roleAllows(access.role, requestedBy === access.userId ? "delete_own_report" : "delete_report");
 
 /** One stored report for a current reader of the scope. A report about a removed post or account shows no content. */
 export async function readScopeReport(pool: pg.Pool, input: { actorUserId: string; scopeId: string; reportId: string; now?: Date }): Promise<ReportView> {
   const now = input.now ?? new Date();
   return withTransaction(pool, async (client) => {
-    await authorize(client, input.actorUserId, input.scopeId, "read");
-    const found = await client.query<SubjectRow & { account_platform: string | null; subject_id: string; evidence: EvidenceBundle | null; evidence_hash: string | null; validated_output: unknown; created_at: Date; provider: string; model: string; template_version: string; usage: Partial<ReportUsage> }>(
-      `SELECT subject_id, evidence, evidence_hash, validated_output, created_at, provider, model, template_version, usage, (SELECT platform::text FROM scope_accounts WHERE scope_accounts.scope_id = analysis_reports.scope_id AND scope_accounts.id::text = analysis_reports.evidence ->> 'accountId') AS account_platform, ${SUBJECT_COLUMNS("analysis_reports")} FROM analysis_reports WHERE id = $1 AND scope_id = $2 AND state = 'READY'`, [input.reportId, input.scopeId]);
+    const access = await authorize(client, input.actorUserId, input.scopeId, "read");
+    const found = await client.query<SubjectRow & { account_platform: string | null; subject_id: string; requested_by_user_id: string; evidence: EvidenceBundle | null; evidence_hash: string | null; validated_output: unknown; created_at: Date; provider: string; model: string; template_version: string; usage: Partial<ReportUsage> }>(
+      `SELECT subject_id, requested_by_user_id, evidence, evidence_hash, validated_output, created_at, provider, model, template_version, usage, (SELECT platform::text FROM scope_accounts WHERE scope_accounts.scope_id = analysis_reports.scope_id AND scope_accounts.id::text = analysis_reports.evidence ->> 'accountId') AS account_platform, ${SUBJECT_COLUMNS("analysis_reports")} FROM analysis_reports WHERE id = $1 AND scope_id = $2 AND state = 'READY'`, [input.reportId, input.scopeId]);
     const row = found.rows[0];
     if (!row) throw new ContractError("NOT_FOUND");
     // Calculations saved before AI reports are always about one post.
     const subject = subjectView(row.evidence?.subject ?? { type: "post", postId: row.subject_id }, row);
-    const generatedAt = row.created_at.toISOString();
-    if (subject.removed) return { kind: "WITHDRAWN", reportId: input.reportId, subject, generatedAt };
-    if (!row.evidence) return { kind: "FACTS", reportId: input.reportId, facts: row.validated_output };
+    const generatedAt = row.created_at.toISOString(), shared = { reportId: input.reportId, mayDelete: mayDelete(access, row.requested_by_user_id) };
+    if (subject.removed) return { kind: "WITHDRAWN", ...shared, subject, generatedAt };
+    if (!row.evidence) return { kind: "FACTS", ...shared, facts: row.validated_output };
     const bundle = row.evidence;
     const { result } = await loadReportEvidence(client, { scopeId: input.scopeId, subject: bundle.subject, now });
     const runs = await client.query<{ failed_at: Date | null }>("SELECT CASE WHEN state = 'FAILED' THEN COALESCE(finished_at, started_at, created_at) END AS failed_at FROM collection_runs WHERE account_id = $1 AND scope_id = $2 AND purpose IS NOT NULL ORDER BY created_at DESC, id LIMIT 1", [bundle.accountId, input.scopeId]);
     return {
-      kind: "REPORT", reportId: input.reportId, subject, platform: bundle.platform ?? row.account_platform, report: row.validated_output as ReportDocument, facts: bundle.facts, limitations: bundle.limitations, sources: bundle.sources, analysis: bundle.analysis, policyVersion: bundle.policyVersion, template: row.template_version,
+      kind: "REPORT", ...shared, subject, platform: bundle.platform ?? row.account_platform, report: row.validated_output as ReportDocument, facts: bundle.facts, limitations: bundle.limitations, sources: bundle.sources, analysis: bundle.analysis, policyVersion: bundle.policyVersion, template: row.template_version,
       generatedAt, asOf: bundle.asOf, latestObservedAt: bundle.latestObservedAt, knowledgeCutoffAt: bundle.knowledgeCutoffAt,
       freshness: !result.ok ? "SOURCES_CHANGED" : sameEvidence(result.bundle, bundle, row.evidence_hash ?? "") ? "CURRENT" : "NEWER_DATA",
       lastCollectionFailedAt: runs.rows[0]?.failed_at?.toISOString() ?? null, provider: row.provider, model: row.model, usage: row.usage,
     };
+  });
+}
+
+/**
+ * Removes one stored report for good: its text, its evidence, and the evidence kept with its request. The person who
+ * asked for it may do this, and whoever manages the scope. Usage rows are not touched, so no allowance comes back. A
+ * report deleted here before answers ALREADY_GONE, so a repeated click is harmless.
+ */
+export async function deleteScopeReport(pool: pg.Pool, input: { actorUserId: string; scopeId: string; reportId: string; now?: Date }): Promise<{ status: "DELETED" | "ALREADY_GONE" }> {
+  const now = input.now ?? new Date();
+  return withTransaction(pool, async (client) => {
+    // The same lock as accepting and finishing a report, so nobody is answered with a report that is being removed.
+    await lockReports(client);
+    const access = await authorize(client, input.actorUserId, input.scopeId, "delete_own_report");
+    const found = await client.query<{ requested_by_user_id: string }>("SELECT requested_by_user_id FROM analysis_reports WHERE id = $1 AND scope_id = $2 FOR UPDATE", [input.reportId, input.scopeId]);
+    if (!found.rows[0]) {
+      const before = await client.query("SELECT 1 FROM audit_events WHERE scope_id = $1 AND action = 'report.delete' AND target_ids ->> 0 = $2 LIMIT 1", [input.scopeId, input.reportId]);
+      if (before.rowCount === 0) throw new ContractError("NOT_FOUND");
+      return { status: "ALREADY_GONE" as const };
+    }
+    if (!mayDelete(access, found.rows[0].requested_by_user_id)) throw new ContractError("INSUFFICIENT_ROLE");
+    const requests = await client.query<{ id: string }>(
+      "UPDATE report_requests SET state = 'DELETED', report_id = NULL, evidence = NULL, evidence_hash = NULL, cache_key = NULL, updated_at = $3 WHERE report_id = $1 AND scope_id = $2 RETURNING id",
+      [input.reportId, input.scopeId, now]);
+    await client.query("DELETE FROM analysis_reports WHERE id = $1 AND scope_id = $2", [input.reportId, input.scopeId]);
+    await audit(client, input.scopeId, input.actorUserId, "report.delete", [input.reportId, ...requests.rows.map((row) => row.id)]);
+    return { status: "DELETED" as const };
   });
 }

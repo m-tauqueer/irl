@@ -4,12 +4,15 @@ import { ContractError, type ApiErrorCode } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
 import { randomToken, sha256 } from "./crypto.js";
 
-export type ScopeAction = "read" | "refresh" | "generate_ai" | "manage_connector" | "import_metrics" | "invite_member" | "invite_admin" | "remove_member" | "transfer_owner" | "leave" | "erase_scope";
+export type ScopeAction = "read" | "refresh" | "generate_ai" | "manage_connector" | "import_metrics" | "delete_own_report" | "delete_report" | "invite_member" | "invite_admin" | "remove_member" | "transfer_owner" | "leave" | "erase_scope";
 export interface ActorAccess { userId: string; scopeId: string; role: "PERSONAL_OWNER" | "OWNER" | "ADMIN" | "MEMBER" }
-const MEMBER_ACTIONS = new Set<ScopeAction>(["read", "refresh", "generate_ai", "leave"]);
-const ADMIN_ACTIONS = new Set<ScopeAction>([...MEMBER_ACTIONS, "manage_connector", "import_metrics", "invite_member", "remove_member"]);
+const MEMBER_ACTIONS = new Set<ScopeAction>(["read", "refresh", "generate_ai", "delete_own_report", "leave"]);
+const ADMIN_ACTIONS = new Set<ScopeAction>([...MEMBER_ACTIONS, "manage_connector", "import_metrics", "delete_report", "invite_member", "remove_member"]);
 const OWNER_ACTIONS = new Set<ScopeAction>([...ADMIN_ACTIONS, "invite_admin", "transfer_owner", "erase_scope"]);
-const PERSONAL_ACTIONS = new Set<ScopeAction>(["read", "refresh", "generate_ai", "manage_connector", "import_metrics", "erase_scope"]);
+const PERSONAL_ACTIONS = new Set<ScopeAction>(["read", "refresh", "generate_ai", "delete_own_report", "delete_report", "manage_connector", "import_metrics", "erase_scope"]);
+const ROLE_ACTIONS: Record<ActorAccess["role"], Set<ScopeAction>> = { PERSONAL_OWNER: PERSONAL_ACTIONS, OWNER: OWNER_ACTIONS, ADMIN: ADMIN_ACTIONS, MEMBER: MEMBER_ACTIONS };
+/** For what an authorized reader is offered. A change itself still needs authorize. */
+export const roleAllows = (role: ActorAccess["role"], action: ScopeAction): boolean => ROLE_ACTIONS[role].has(action);
 
 async function activeUser(client: pg.PoolClient, userId: string): Promise<{ email: string; hosted_domain: string }> {
   const result = await client.query<{ email: string; hosted_domain: string }>("SELECT email, hosted_domain FROM users WHERE id = $1 AND status = 'ACTIVE' FOR SHARE", [userId]);
@@ -62,8 +65,7 @@ export async function authorizeWith(client: pg.PoolClient, userId: string, scope
   );
   const member = membership.rows[0];
   if (!member || member.status !== "ACTIVE") throw new ContractError("FORBIDDEN_SCOPE");
-  const allowed = member.role === "OWNER" ? OWNER_ACTIONS : member.role === "ADMIN" ? ADMIN_ACTIONS : MEMBER_ACTIONS;
-  if (!allowed.has(action)) throw new ContractError("INSUFFICIENT_ROLE");
+  if (!roleAllows(member.role, action)) throw new ContractError("INSUFFICIENT_ROLE");
   return { userId, scopeId, role: member.role };
 }
 
