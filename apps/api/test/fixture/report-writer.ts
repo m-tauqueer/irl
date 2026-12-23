@@ -1,22 +1,21 @@
 import type pg from "pg";
-import { fixtureReportRuntime, type PreparedReportRequest, type ProviderRaw } from "@ca/domain";
+import { fixtureReportRuntime, type OfferedSentences, type PreparedReportRequest, type ProviderRaw } from "@ca/domain";
 import { reportHandlers } from "@ca/queue";
 
 type Fact = { evidenceId: string; kind: string; metric: string; status: string; direction: string | null };
 const NAME: Record<string, string> = { likes: "Likes", replies: "Replies", reposts: "Reposts", impressions: "Impressions", core_engagements: "Core engagements" };
 const answered = (report: unknown): ProviderRaw => ({ delivery: "ANSWERED", httpStatus: 200, requestId: "req_fixture", body: { type: "message", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(report) }], usage: { input_tokens: 1800, output_tokens: 240 } } });
 
-/** Writes a short, true report from the facts in the request, as a well-behaved model would. No model is involved. */
+type Offered = { text: string; evidenceIds: string[] };
+/** Builds a report from the sentences in the request, as a model that follows the instructions would. No model is involved. */
 function write(request: PreparedReportRequest): ProviderRaw {
-  const { facts } = JSON.parse((request.body as { messages: Array<{ content: string }> }).messages[0]!.content) as { facts: Fact[] };
+  const { facts, sentences } = JSON.parse((request.body as { messages: Array<{ content: string }> }).messages[0]!.content) as { facts: Fact[]; sentences: OfferedSentences };
   const first = facts.find((fact) => fact.status === "AVAILABLE" && NAME[fact.metric])!;
-  const rising = facts.find((fact) => fact.status === "AVAILABLE" && (fact.kind === "SPEED" || fact.kind === "PERIOD_CHANGE") && fact.direction === "UP" && NAME[fact.metric]);
+  const rest: Offered[] = [...sentences.findings, ...sentences.gaps];
   return answered({
     summary: { text: `${NAME[first.metric]} are stored here.`, evidenceIds: [first.evidenceId] },
-    observations: [rising ? { text: `${NAME[rising.metric]} grew between readings.`, evidenceIds: [rising.evidenceId] } : { text: "There is a stored reading to start from.", evidenceIds: [first.evidenceId] }],
-    hypotheses: [{ text: "The time of posting may have played a part.", limitation: "Other posting times were not tried.", evidenceIds: [first.evidenceId] }],
-    suggestions: [{ text: "Post something similar at another hour and record it at the same age.", evidenceIds: [first.evidenceId] }],
-    limitations: ["The posting time was not compared with other times."],
+    observations: rest.slice(0, 6), hypotheses: sentences.hypotheses.length > 0 ? sentences.hypotheses : [{ text: "The time of posting may have played a part.", limitation: "The effect of the time of posting was not measured.", evidenceIds: [first.evidenceId] }],
+    suggestions: sentences.suggestions.slice(0, 3), limitations: sentences.limitations,
   });
 }
 

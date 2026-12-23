@@ -67,11 +67,11 @@ test("a reason for a missing value must be the recorded reason", () => {
     ["mixed", "summary", "The engagement rate is unavailable because impressions were not recorded.", ["rate", "impressions"]],
     ["mixed", "summary", "The engagement rate cannot be calculated due to missing impressions.", ["rate"]],
     ["mixed", "summary", "Because impressions were not recorded, the engagement rate is unavailable.", ["rate"]],
-    ["mixed", "summary", "A comparison for replies is unavailable because there are too few earlier posts.", ["repliesBase"]],
+    ["mixed", "summary", "A comparison for replies is unavailable because there are too few comparable earlier posts.", ["repliesBase"]],
     ["part", "summary", "Core engagements and the engagement rate per impression are unavailable because replies were not returned.", ["engagements", "rate"]],
     ["zero", "summary", "The engagement rate is unavailable because impressions were zero.", ["rate"]],
     ["period", "summary", "Changes in likes and replies were not recorded because posts lacked comparable start and end counts.", ["likesEnds", "repliesEnds"]],
-    ["period", "summary", "A follower change is unavailable because there was no observation.", ["followers"]],
+    ["period", "summary", "A follower change is unavailable because no follower count was recorded within the period.", ["followers"]],
     ["mixed", "limitation", "There is no engagement rate because impressions were not recorded."],
     ["mixed", "limitation", "The data cannot show whether likes grew because of the topic."], ["mixed", "limitation", "The data cannot show that likes grew because of the topic."],
     ["mixed", "limitation", "Because the counts are self-reported, they cannot be verified here."], ["mixed", "limitation", "A cause cannot be identified because only counts were recorded."], ["mixed", "limitation", "What caused the change is unknown."],
@@ -79,6 +79,7 @@ test("a reason for a missing value must be the recorded reason", () => {
   ]);
   refused([
     // Wrong measure, wrong kind of reason, a reason that is not true.
+    ["period", "summary", "A follower change is unavailable because there was no observation.", ["followers"]], ["mixed", "summary", "A comparison for replies is unavailable because there are too few earlier posts.", ["repliesBase"]],
     ["mixed", "summary", "The engagement rate is unavailable because the likes count is absent.", ["rate"]], ["mixed", "summary", "The engagement rate is unavailable because there are too few earlier posts.", ["rate", "likesBase"]],
     ["mixed", "summary", "The engagement rate is unavailable because impressions were zero.", ["rate"]], ["zero", "summary", "The engagement rate is unavailable because impressions were not recorded.", ["rate"]],
     ["part", "summary", "The engagement rate is unavailable because impressions were not returned.", ["rate"]], ["part", "summary", "The engagement rate is unavailable because replies and reposts were not returned.", ["rate"]],
@@ -150,12 +151,11 @@ test("the reply count has its platform's name", () => {
   assert.equal(validateReport(GOOD, old as EvidenceBundle).ok, true);
 });
 
-test("specific experiments pass, and the instructions ask for them", () => {
+test("specific experiments pass, and the instructions prefer the weakest finding", () => {
   accepted([
     ["full", "suggestion", "Keep the topic and change only the opening line, then check whether likes are above the median of earlier posts at the same age.", ["likesOver"]],
     ["full", "suggestion", "End the next post with a question and compare its replies with this post's at the same age.", ["repliesUnder"]],
     ["mixed", "suggestion", "Record impressions together with likes on the next post, so the engagement rate can be calculated.", ["rate"]],
   ]);
-  const { system } = reportPrompt(bundle());
-  assert.match(system, /one thing to change/); assert.match(system, /compare it with/);
+  assert.match(reportPrompt(bundle()).system, /The first ones answer the weakest finding/);
 });

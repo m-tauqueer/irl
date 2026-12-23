@@ -30,7 +30,7 @@ export function bundle(extra: Partial<Parameters<typeof buildEvidenceBundle>[0]>
 
 export const GOOD = {
   summary: { text: "Likes on this post are above the typical earlier post at the same age.", evidenceIds: ["E4"] },
-  observations: [{ text: "Likes grew over the latest measured interval.", evidenceIds: ["E2"] }, { text: "That growth slowed from one interval to the next.", evidenceIds: ["E3"] }],
+  observations: [{ text: "Likes grew over the latest measured interval.", evidenceIds: ["E2"] }, { text: "Growth in likes slowed from one interval to the next.", evidenceIds: ["E3"] }],
   hypotheses: [{ text: "The topic may have affected likes.", limitation: "The topic of the post was not measured.", evidenceIds: ["E4"] }],
   suggestions: [{ text: "Try the same format at another time of day and compare the results at the same age.", evidenceIds: ["E4"] }],
   limitations: ["Impressions were not recorded, so there is no engagement rate."],

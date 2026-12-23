@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { callsRepliesComments, gapReason } from "./report-reasons.js";
+import { callsRepliesComments } from "./report-reasons.js";
 
 /**
  * AI input policy. One entry per acquisition source; anything that is not listed exactly is denied. A source that is
@@ -113,7 +113,7 @@ export function modelInput(bundle: EvidenceBundle): Record<string, unknown> {
     period: bundle.subject.type === "post" ? null : { from: bundle.subject.from, to: bundle.subject.to },
     dataObservedUntil: bundle.latestObservedAt,
     dataOrigin: "self-reported",
-    facts: bundle.facts.map(({ evidenceId, kind, metric, status, values, direction, observedAt }) => ({ evidenceId, kind, metric: word(metric), status: word(status), direction, observedAt, values, ...(status === "AVAILABLE" || status === "COUNTER_DECREASE" ? {} : { reason: gapReason(status, bundle.platform) }) })),
+    facts: bundle.facts.map(({ evidenceId, kind, metric, status, values, direction, observedAt }) => ({ evidenceId, kind, metric: word(metric), status: word(status), direction, observedAt, values })),
     knownLimitations: bundle.limitations,
   };
 }

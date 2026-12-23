@@ -83,7 +83,7 @@ test("sentences from live reports: known forms pass, unknown wording and false o
     ["OK", "summary", "The period totals are lifetime counts on posts published during the period, not amounts gained during the period.", [TOTAL]],
     ["CONTRADICTS_FACTS", "summary", "The change figures cover only the tracked post, with other posts left out.", [CHANGE]],
     ["CONTRADICTS_FACTS", "limitation", "There is not enough comparison data to tell whether these results are usual, strong, or weak.", []],
-    ["OK", "summary", "A comparison for replies is unavailable because there are not enough earlier posts.", ["E5"]],
+    ["OK", "summary", "A comparison for replies is unavailable because there are not enough earlier posts to compare with.", ["E5"]],
     ["CONTRADICTS_FACTS", "summary", "It is unclear whether this counts, the post performed strongly.", ["E1"]],
     ["OK", "summary", "A comparison for replies is unavailable because the baseline was insufficient.", ["E5"]],
     ["UNSUPPORTED_CLAIM", "summary", "A comparison for replies is unavailable because impressions were not returned.", ["E5"]],

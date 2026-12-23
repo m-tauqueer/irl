@@ -115,6 +115,7 @@ export * from "./linkedin.js";
 export * from "./report-evidence.js";
 export * from "./report-grammar.js";
 export * from "./report-reasons.js";
+export * from "./report-sentences.js";
 export * from "./reports.js";
 export * from "./report-runtime.js";
 

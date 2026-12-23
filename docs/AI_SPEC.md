@@ -33,7 +33,7 @@ Include both measurement asOf and ingestion knowledgeCutoffAt in evidence and it
 - The bundle holds facts from one deterministic analysis: kind, metric, status, exact values, direction, observation time and the exact snapshot ids. It also holds the analysis versions and result hash, account generation, platform, policy version, asOf, knowledgeCutoffAt, and the limitations the engine found. It is frozen and has a content fingerprint.
 - Without a requested boundary, asOf and knowledgeCutoffAt are the newest stored instants, not the time of asking. The same data gives the same bundle; new data gives a new one.
 - Bounds: 40 facts, 6,000 distinct cited snapshots, 16 KiB of model input. A bundle over a bound is refused, never trimmed.
-- The model sees evidence ids (`E1`…), engine codes, numbers, directions and times, and for each unavailable fact its reason in fixed words. The platform is not sent; it only decides whether the reply count is called comments. Scope, account, post, snapshot and user ids, names, handles, post text and approximate display text are not sent. The bundle has no field for free text.
+- The model sees evidence ids (`E1`…), engine codes, numbers, directions and times, and a list of ready sentences that are true of these facts. The platform is not sent; it only decides whether the reply count is called comments. Scope, account, post, snapshot and user ids, names, handles, post text and approximate display text are not sent. The bundle has no field for free text.
 
 ## Output contract
 
@@ -51,7 +51,7 @@ All objects reject unexpected keys; string lengths and array counts are bounded.
 
 Validation is all or nothing. Word lists refuse links, numbers, forecasts, ranking claims and feelings first. Then every sentence must be a form that the claim rules know, and the facts must prove it (next section). Limitations cite nothing and are held to the whole bundle. The rules do not prove that prose is useful or complete, and a human rubric is still required before AI beta.
 
-### Implemented claim rules (`report-claims-v4`, 2026-12-23)
+### Implemented claim rules (`report-claims-v5`, 2026-12-23)
 
 The rules are an allow-list (`packages/domain/src/report-grammar.ts`). A sentence that is not recognised is refused, however harmless. A new wording therefore costs a refused report, not a false one.
 
@@ -59,13 +59,17 @@ The rules are an allow-list (`packages/domain/src/report-grammar.ts`). A sentenc
 - A sentence is split at plain connecting words. Each clause must be a known form in full and must be proven alone. A chain of more than eight joins is refused.
 - A named measure needs its own cited fact. "The counts" or "all measures" speaks of every measure, so each must be proven. "All" also counts the missing ones unless the sentence says "recorded".
 - **Direction** needs a change fact, **pace** a change-of-speed fact, **above, below and matched** an available comparison of the same kind.
-- **Zero** needs an exact current count of zero that did not just go down. For an account period it needs the word "total", no post left out and no change in the period.
-- **A reason for a missing value** must match the recorded status of that value. Every status has fixed words, which the model receives beside the fact. "Not recorded" is refused when a value exists but is approximate, invalid or older.
-- **Guesses** name something the writer chose, such as the topic or the time of posting, and an effect the facts show.
-- **Suggestions** use closed word lists for what to change, what to record and what to compare. An aim may only be about better data.
+- **Time frames** are not exchanged. "Over the latest interval" needs the last two readings of a post, "over the period" a change in an account period.
+- **Zero** needs an exact count of zero from the newest reading. For an account period it needs no post left out, and either the word "total" or an unchanged period.
+- Views, reach and impressions are three measures. A sentence about one is never proven by another.
+- **A reason for a missing value** must match the recorded status of that value. Every status has fixed words that are true for every way it can arise. "Not recorded" is refused when a value exists but is approximate, invalid or older.
+- **Guesses** name something every post has, such as the topic or the time of posting, and an effect the facts show. They never name a picture, a link or a question, which may not be there, nor a change in followers.
+- **Suggestions** use closed word lists for what to change, what to record and what to compare. An aim may only be about better data. "This post" is refused in a report about a period, and the engagement rate may only be promised when the step records what it lacks.
 - On Instagram and LinkedIn the stored `replies` count is called comments, in the evidence a model reads, in its text and on the report page. "Replies" is refused there, and "comments" is refused on X.
 
-The prompt lists sentence patterns. A test proves that each one passes, and that each status code has an accepted sentence. The sentences written to defeat the rules are in `packages/domain/test/report-corpus.ts`.
+**Offered sentences** (`report-prompt-v6`). `report-sentences.ts` writes sentences from the facts of one bundle: findings in order of use, gaps, guesses, suggestions that start with the weakest measure, and limitations. Each passes the checker before it is sent. They travel in the data message, so the instructions are the same for every report. The model chooses, orders and joins them. Tests cover every status, three platforms, both subjects and 600 random bundles. If a model writes a measure in capitals, only the case is changed.
+
+The sentences written to defeat the rules are in `packages/domain/test/report-corpus.ts`.
 
 ## Adapter contract and configuration
 

@@ -53,7 +53,7 @@ A count of another platform is refused, never stored as something else. Reach co
 ## Consequences
 
 - An Instagram post with every count uses 37 of the 40 facts a report may hold. Another Instagram count needs that limit reviewed first; a test measures it.
-- The claim checker does not know the names views, reach, shares, saves, quotes and bookmarks yet, so a sentence naming them is not checked against its evidence by name.
+- The claim checker knows views, reach, shares, saves, quotes and bookmarks since `report-claims-v5`. Each is proven only by its own facts.
 - The export format is `irl-scope-export-v3`: readings have `withdrawn`, and follower readings also `replaces`. Whoever adds up readings from the file must skip withdrawn and replaced ones.
 - An official publish time later than a withdrawn reading does not replace the typed one, because discovery looks at every stored reading.
 - The forms need JavaScript, as before.
