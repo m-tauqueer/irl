@@ -55,6 +55,7 @@ jobs:
       - run: pnpm verify --browser
         env:
           VERIFY_LOG_DIR: ${{ runner.temp }}
+          VERIFY_JOBS: 4
       - name: Print the full logs of a failed run
         if: failure()
         run: tail -n +1 "$RUNNER_TEMP"/irl-verify-*/*.log

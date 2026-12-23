@@ -3,6 +3,8 @@
 Planning baseline: 2026-10-07. Project root: /home/tauqueer/Desktop/Work/irl.  
 Status: implementation in progress as of 2026-12-22. See [progress](progress.md). The specification set remains the contract.
 
+**Work in progress moved to another computer on 2026-12-23. Start with the [handoff](HANDOFF.md).**
+
 This documentation is self-contained context for a human or another model. It records the owner's decisions, target behavior, technical contracts, task dependencies and unresolved external-access gates.
 
 ## 1. Read in this order

@@ -35,7 +35,7 @@ pnpm fixture:app                         # the whole app with invented data, no 
 pnpm verify --browser
 ~~~
 
-`fixture:app` and `verify` create and drop databases named `irl_*`. Point `TEST_ADMIN_DATABASE_URL` at a disposable PostgreSQL server only. The checks also use the PostgreSQL command-line tools and GnuPG.
+`fixture:app` and `verify` create and drop databases named `irl_*`. Point `TEST_ADMIN_DATABASE_URL` at a disposable PostgreSQL server only. The checks also use the PostgreSQL command-line tools and GnuPG. `verify` runs two commands at a time, so the machine stays usable; `VERIFY_JOBS=6 pnpm verify --browser` is faster on a computer with free cores and memory.
 
 ## Origins
 

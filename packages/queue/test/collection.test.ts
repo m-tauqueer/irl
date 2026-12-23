@@ -435,6 +435,8 @@ test("a real worker crash after dispatch is recovered once its lease expires, an
   // The first worker hangs inside the provider call (its deadline is far away, as in a dead process) and is killed.
   state.next = () => new Promise(() => undefined);
   const first = await startCommandWorker(url, { handlers: collectionHandlers({ ...options, callTimeoutMs: 600_000 }) });
+  // Also after a failure, or the worker keeps polling and the test process never ends. It stops only once.
+  context.after(() => first.shutdown({ graceful: false }).catch(() => undefined));
   await waitFor(async () => state.calls.length === 1);
   await first.shutdown({ graceful: false });
   state.next = null;
