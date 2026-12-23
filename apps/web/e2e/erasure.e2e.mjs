@@ -31,6 +31,9 @@ test("an owner sees what goes, types the name, and the workspace is gone for eve
   for (const [name, size] of Object.entries(SIZES)) for (const colorScheme of ["light", "dark"]) {
     await page.setViewportSize(size);
     await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), colorScheme === "dark");
+    // Every button on the page is a full target, wherever the page is scrolled to.
+    const small = await page.locator("#content .btn").evaluateAll((buttons) => buttons.map((button) => ({ name: button.textContent, box: button.getBoundingClientRect() })).filter(({ box }) => box.height > 0 && (box.height < 44 || box.width < 44)).map((item) => item.name));
+    assert.deepEqual(small, [], `erase ${name}: buttons under 44px`);
     // A resize keeps the old scroll position, which can leave an unrelated button half under the sticky bar.
     await heading.evaluate((element) => element.scrollIntoView());
     await axe(page, `erase ${name} ${colorScheme}`);
