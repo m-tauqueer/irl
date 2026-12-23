@@ -108,6 +108,8 @@ Cache by scope, subject/range, exact evidence fingerprint, analytics/definition/
 - **Retries.** Only a call that was certainly not charged (never connected, or HTTP 429) is tried again, with a new reservation, at most three calls per report. A timeout, a crash after sending, HTTP 400 or a 5xx stays reserved in full as `UNCERTAIN` and ends the report as failed.
 - **Stored reports.** The key covers scope, subject and range, asOf, knowledge cutoff, account generation, every fact and snapshot, analysis and policy versions, provider, model, prompt, output and validator versions. Reading checks current access. The reader sees when the text was written, when the data was last observed, whether newer data is stored, and whether the last collection failed. No report is called fresh.
 - **Records.** `report_requests` holds the evidence and outcome, `budget_reservations` one row per call, `usage_ledger_entries` the settlement with the provider request id. Evidence and text are immutable in the database.
+- **Deletion** ([decision 0029](decisions/0029-report-handling.md)). Deleting a report removes its text and evidence, and the evidence, fingerprint and cache key of its request, which becomes `DELETED`. Reservations and ledger rows stay as they are. The same question is then a new request with a new call. A late repeat of the old request identity is only acknowledged.
+- **Allowance shown.** Every reader of the scope sees one of three states: room, room after a running report ends, or limit reached. Limits and amounts are never sent to a page.
 
 Live calls also need the separate opt-in of [decision 0019](decisions/0019-live-ai-dispatch-gate.md).
 

@@ -100,14 +100,15 @@ test("a post page and the overview print readably too", async () => {
   await context.close();
 });
 
-test("without scripts there is no print button, and the report still reads", async () => {
+test("the page the server sends has the report but no print button, so nothing dead is shown without scripts", async () => {
   const { page, context } = await app.as("alice");
   const address = await written(page, "northwind", "corrected", /press-quote/);
   const plain = await app.browser.newContext({ baseURL: app.base, javaScriptEnabled: false, storageState: await context.storageState() });
   const still = await plain.newPage();
-  await still.goto(address);
+  const html = await (await still.goto(address)).text();
+  assert.match(html, /What was measured/);
+  assert.doesNotMatch(html, /Print or save as PDF/);
   assert.equal(await still.getByRole("button", { name: "Print or save as PDF" }).count(), 0);
-  assert.match(await still.locator("main").innerText(), /What was measured/);
   await plain.close();
   await context.close();
 });
@@ -135,7 +136,7 @@ test("the person who asked deletes a report by keyboard, and may ask the same qu
     for (const item of await group.getByRole("button").all()) assert.ok((await item.boundingBox()).height >= 44);
     await noSidewaysScroll(page, "delete question");
     await axe(page, `delete question ${colorScheme}`);
-    await shot(page, `report-delete-question-390-${colorScheme}`);
+    if (process.env.IRL_E2E_SHOTS) { mkdirSync(process.env.IRL_E2E_SHOTS, { recursive: true }); await yes.scrollIntoViewIfNeeded(); await page.screenshot({ path: join(process.env.IRL_E2E_SHOTS, `report-delete-question-390-${colorScheme}.png`) }); }
   }
   // Cancel keeps the report and gives the focus back.
   await page.getByRole("button", { name: "Cancel" }).click();

@@ -193,7 +193,7 @@ GET    /scopes/:scopeId/collection-runs/:runId
 
 All users can manage resources in their own personal scope. Workspace members can read analytics/reports and request metered refreshes/AI. Owners/admins manage account connections, credential changes, manual-account creation, imports/manual metric writes, collection configuration, and scope limits bounded by installation policy.
 
-Members' refresh requests enqueue approved collectors; they do not let members change sources, credentials, account ownership, observation values, or polling settings. Saved report deletion and retention configuration are management actions.
+Members' refresh requests enqueue approved collectors; they do not let members change sources, credentials, account ownership, observation values, or polling settings. A member may delete a saved report that they asked for; owners and admins may delete any report in the workspace ([decision 0029](decisions/0029-report-handling.md)). Retention configuration is a management action.
 
 Authorize scope/action first, then query resources with both resourceId and scopeId. Prefer a generic 404 for foreign scoped resources; a requested scope without membership returns 403. Never fall back to personal scope for an unauthorized explicit scope.
 

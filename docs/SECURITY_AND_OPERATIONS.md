@@ -76,7 +76,8 @@ Refresh recovery must also handle uncertain provider outcomes: a timeout may hav
 - **Disconnect:** stops collection and revokes the saved login here. History stays. The platform is not told.
 - **A connecting admin who leaves:** loses access. The workspace keeps its data and its connection, also after that person erases themselves.
 - **Hourly sweep in the worker:** sign-in and connection attempts one day after they expire; sessions and invitations 30 days after they end; unconfirmed import previews when they expire; raw rows of committed imports after 30 days; provider answers left by failed runs after one day.
-- **Kept until the scope is erased:** counts, posts, reports and audit records. There is no automatic age limit for them.
+- **Delete a report:** the person who asked for it, or an owner or admin. Its text and evidence go; its request without evidence, the usage rows and one audit record stay ([decision 0029](decisions/0029-report-handling.md)). A restore of an older backup brings the report back: delete it again. The audit records written after that backup are lost with it, so note such deletions if they matter.
+- **Kept until the scope is erased:** counts, posts, reports nobody deleted, and audit records. There is no automatic age limit for them.
 - **Finished queue jobs** hold ids only and are deleted by pg-boss after its own period, 7 days by default.
 - **Not available:** erasing one account or one post, an automatic answer to a platform's removal request, and age limits per platform. X asks for removal within 24 hours of a written request; today that means erasing the scope. LinkedIn's limits are open and its collection is off.
 

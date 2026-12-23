@@ -42,6 +42,8 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 
 - [0028 — Older posts may be entered by hand; collection keeps its cutoff](0028-older-self-reported-posts.md): product decision made for the owner. Self-reported posts may predate `eligiblePostsSince`; discovery, polling and the database still refuse collected ones.
 
+- [0029 — Printing, deleting and allowance of AI reports](0029-report-handling.md): product decision made for the owner. Browser printing only; the requester or an owner/admin deletes one report; usage stays counted; everybody sees whether another report fits, nobody sees an amount.
+
 ## Change protocol
 
 Record context, decision, rejected alternatives, consequences, evidence, affected documents and implementation tasks. Supersede an old record instead of deleting the history. Changing a default must not silently migrate existing observations or invalidate historical report semantics.

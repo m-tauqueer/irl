@@ -119,7 +119,7 @@ Requirement IDs are stable references for implementation and acceptance. Each re
 
 **FR-022A — Upgrade without identity squatting.** When a manual stub gains an official collector, transactionally verify the canonical platform identity, owning-scope uniqueness and authorship of candidate posts. Preserve every observation's original source. A same-scope existing verified account requires explicit import/reconciliation review; do not silently merge accounts. A foreign-scope conflict gives no identifying detail. Failed identity verification leaves the manual account usable without granting official status.
 
-**FR-023 — Shared action caps.** Members may trigger refreshes and new AI reports, but all actors use the same account/scope/provider/deployment admission controls. Show the applicable remaining allowance or blocking reason. One member cannot bypass shared limits through concurrency, retries, multiple tabs or alternate endpoints.
+**FR-023 — Shared action caps.** Members may trigger refreshes and new AI reports, but all actors use the same account/scope/provider/deployment admission controls. Show the applicable remaining allowance or blocking reason; for AI reports that is whether another one fits, without an amount ([decision 0029](decisions/0029-report-handling.md)). One member cannot bypass shared limits through concurrency, retries, multiple tabs or alternate endpoints.
 
 **FR-024 — Zero-cash X start.** The current planning route may use an eligible first-card X credit offer, documented as $20 expiring after three months, after actual eligibility is verified. This is temporary credit, not a permanent free analytics tier. Auto-recharge remains off. When no permitted allowance exists, collect manually; neither connecting a card nor trial eligibility is presumed.
 
@@ -167,7 +167,7 @@ Requirement IDs are stable references for implementation and acceptance. Each re
 
 **FR-043 — Evidence-based output.** Reports explain measured performance and propose content hypotheses/suggestions. They do not claim to know algorithmic ranking causes, unseen audience reaction or unavailable comment sentiment. Preserve important numeric facts from the deterministic bundle and link report claims to available evidence.
 
-**FR-044 — Report lifecycle.** A request records scope, actor, provider/model, analytics version, input freshness, approved input policy, status and bounded cost/usage. Retries are controlled; a failed request does not store a success-shaped placeholder. Shared reports remain shared only in their owning workspace.
+**FR-044 — Report lifecycle.** A request records scope, actor, provider/model, analytics version, input freshness, approved input policy, status and bounded cost/usage. Retries are controlled; a failed request does not store a success-shaped placeholder. Shared reports remain shared only in their owning workspace. A stored report can be printed from the browser, and deleted by the person who asked for it or by an owner or admin; its usage stays counted ([decision 0029](decisions/0029-report-handling.md)).
 
 **FR-045 — Untrusted content.** Posts, comments and imported descriptions are data, never instructions to change authorization, call tools or disclose credentials. Initial report generation has no publishing, connector-management or arbitrary database-write capability.
 
