@@ -234,6 +234,8 @@ Show latest observedAt, collection state, source and approximation. Stale data i
 
 Expose account/post tracking start and publication cutoff. Earlier content or history is not silently included.
 
+A self-reported post may be older than the cutoff ([decision 0028](decisions/0028-older-self-reported-posts.md)). Its history starts at its first reading: no growth is stated before it, and same-age comparison still needs readings at that age.
+
 ## 12. Result contract
 
 ~~~json

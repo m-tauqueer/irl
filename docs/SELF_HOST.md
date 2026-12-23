@@ -48,7 +48,7 @@ curl -s http://localhost:3001/api/v1/ready
 
 ## Use it at no cost
 
-On the Accounts page, use "Add an account by hand". Then "Add a post": paste a link or the text, give the publish time in your own time zone, and add the first counts if you have them. "Update counts" takes new counts for many posts at once and marks the posts that are due for a comparable reading. Follower counts go in on the Audience or Accounts page.
+On the Accounts page, use "Add an account by hand". Then "Add a post": paste a link or the text, give the publish time in your own time zone (older posts are fine), and add the first counts if you have them. "Update counts" takes new counts for many posts at once and marks the posts that are due for a comparable reading. Follower counts go in on the Audience or Accounts page.
 
 A mistyped number can be corrected on the page of the post; the first value stays on record. A reading entered by mistake can be withdrawn. Removing a post takes it out of every list and total, but its record stays until the whole scope is erased.
 
@@ -94,6 +94,23 @@ Try a restore before you need one.
 4. Check `ready` and one page.
 
 There is no way back by starting the old version: it may not understand the new tables. Going back means restoring the backup with the old version. 
+
+### When an upgrade stops
+
+"reading(s) have more than one correction": two rows claim to replace the same reading. irl never writes this; it can only come from SQL. Nothing was changed, and irl does not choose for you. List them:
+
+~~~sql
+SELECT supersedes_snapshot_id AS reading, id AS correction, collected_at, likes, impressions FROM post_snapshots
+WHERE supersedes_snapshot_id IN (SELECT supersedes_snapshot_id FROM post_snapshots GROUP BY 1 HAVING count(*) > 1) ORDER BY 1, 3;
+~~~
+
+Decide which correction is right. Make it follow the other one, so both stay on record and yours counts: `UPDATE post_snapshots SET supersedes_snapshot_id = '<other correction>' WHERE id = '<right correction>';`. Then let the step run again:
+
+~~~sh
+docker compose run --rm migrate pnpm --filter @ca/database exec prisma migrate resolve --rolled-back 20261223100000_manual_entry
+docker compose up -d
+~~~
+
 **Once, for an installation made with Compose before 2026-12-22:**
 
 - The project name was not fixed then. Without this step a new, empty database is started and yours only looks lost. Find the volume with `docker volume ls | grep irl-postgres`. The part before `_irl-postgres` is your project name, usually `deploy`. Before the upgrade, run `docker compose -p deploy down` with that name (never with `-v`), and add `COMPOSE_PROJECT_NAME=deploy` to `deploy/.env`.
