@@ -1,10 +1,9 @@
 import type pg from "pg";
 import { ContractError, SchemaError, encodeCursor, parsePageRequest, supportsMetric } from "@ca/contracts";
 import { ANALYTICS_ALGORITHM, ANALYTICS_FORMULAS, ANALYTICS_SCHEMA, roundFact } from "@ca/domain";
-import { withTransaction } from "@ca/database";
 import { authorize } from "./access.js";
 import { POST_METRICS, exactMetric, metricReason, type PostMetric } from "./analytics-points.js";
-import { MAX_OVERVIEW_POSTS, accountsIn, assertAnalyticsRange, consistentRead, cursorInstant, cursorParts, displayOf, prefixed, rowFrom } from "./overview.js";
+import { MAX_OVERVIEW_POSTS, accountsIn, assertAnalyticsRange, boundedRead, cursorInstant, cursorParts, displayOf, prefixed, rowFrom } from "./overview.js";
 import { EFFECTIVE, completeRateSql, metricSql, postRates, postReadings, readingLaterals } from "./post-readings.js";
 
 /** Posts without a publication time returned beside a page (the total is always given). */
@@ -25,16 +24,19 @@ export interface PostListInput {
   accountId?: string | null; platform?: string | null; search?: string | null; sort?: PostSort; order?: SortOrder; limit?: number; cursor?: string;
 }
 
-/** A pasted link matches however it was copied: without its scheme, "www.", query or trailing slash. */
+/**
+ * PostgreSQL lowercases both sides, because its rules and JavaScript's differ for some letters (İ, Σ).
+ * A pasted link matches however it was copied: without its scheme, "www.", query or trailing slash.
+ */
 export function searchNeedle(value: string | null | undefined): string | null {
-  const text = value?.trim().toLowerCase() ?? "";
+  const text = value?.trim() ?? "";
   if (text === "") return null;
   if (text.length > MAX_SEARCH_LENGTH) throw new ContractError("VALIDATION_ERROR");
-  return /^(https?:\/\/|www\.)/.test(text) ? text.replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[?#].*$/, "").replace(/\/+$/, "") || null : text;
+  return /^(https?:\/\/|www\.)/i.test(text) ? text.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/[?#].*$/, "").replace(/\/+$/, "") || null : text;
 }
 
 /** The post's name, text, link or platform id contains the needle. strpos has no wildcards, so % and _ are plain text. */
-const MATCHES = (needle: string) => `(${needle}::text IS NULL OR strpos(lower(concat_ws(E'\\n', posts.manual_dedup_key, posts.canonical_url, posts.external_post_id, posts.content_metadata ->> 'text')), ${needle}) > 0
+const MATCHES = (needle: string) => `(${needle}::text IS NULL OR strpos(lower(concat_ws(E'\\n', posts.manual_dedup_key, posts.canonical_url, posts.external_post_id, posts.content_metadata ->> 'text')), lower(${needle})) > 0
   OR (posts.external_post_id IS NOT NULL AND length(posts.external_post_id) >= 5 AND strpos(${needle}, posts.external_post_id) > 0))`;
 
 interface Key { value: string | null; publishedAt: Date; id: string }
@@ -81,8 +83,7 @@ export async function listPostFacts(pool: pg.Pool, input: PostListInput) {
   } catch {
     throw new ContractError("VALIDATION_ERROR");
   }
-  return withTransaction(pool, async (client) => {
-    await consistentRead(client);
+  return boundedRead(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "read");
     await accountsIn(client, input.scopeId, input.accountId ?? null);
     const key = sortKey(sort);

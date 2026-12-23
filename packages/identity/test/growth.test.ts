@@ -51,20 +51,91 @@ test("growth since first reading covers only posts the strict change cannot, and
   assert.deepEqual([strictLikes.netChange, strictLikes.postsWithChange], ["60", 1]);
   const first = likesOf(overview.growthSinceFirst[0]!);
   assert.deepEqual([first.netChange, first.postsWithChange, first.postsDecreased, first.postsReadBeforeRange], ["28", 2, 1, 1], "30 - 2; the strict post is not counted again");
-  assert.deepEqual(first.excluded, { ONE_READING: 1, INCOMPATIBLE_SOURCE: 1, NO_EXACT_OBSERVATION: 1 });
+  assert.deepEqual(first.excluded, { ONE_READING: 1, INCOMPATIBLE_SOURCE: 1, END_APPROXIMATE: 1 });
   assert.deepEqual([first.firstObservedRange, first.lastObservedRange], [{ min: day(9).toISOString(), max: day(10).toISOString() }, { min: day(12).toISOString(), max: day(13).toISOString() }]);
   assert.deepEqual(overview.tracked, { posts: 6, postsWithReading: 6 });
 
-  // The default line is the one most posts support: two posts since first reading against one over the range.
-  assert.deepEqual([overview.growthSeries!.basis, overview.growthSeries!.metric, overview.growthSeries!.posts], ["sinceFirst", "likes", 2]);
+  // The change over the range is the figure, so it is the default line, although more posts have only a first reading.
+  assert.deepEqual([overview.growthSeries!.basis, overview.growthSeries!.metric, overview.growthSeries!.posts], ["window", "likes", 1]);
+  const apart = (await scopeOverview(pool, { actorUserId: owner, scopeId, ...range, chart: { basis: "sinceFirst" } })).growthSeries!;
   // 9th 0; 10th 0; 11th +15; 12th +13; 13th +28.
-  assert.deepEqual(overview.growthSeries!.points.map((point) => [point.at.slice(8, 10), point.change]), [["09", "0"], ["10", "0"], ["11", "15"], ["12", "13"], ["13", "28"]]);
+  assert.deepEqual(apart.points.map((point) => [point.at.slice(8, 10), point.change]), [["09", "0"], ["10", "0"], ["11", "15"], ["12", "13"], ["13", "28"]]);
   const line = (await scopeOverview(pool, { actorUserId: owner, scopeId, ...range, chart: { platform: "x", metric: "likes", basis: "window" } })).growthSeries!;
   // From the reading at the range start (7th): +30 on the 10th, +60 on the 14th. The reading on the 3rd plays no part.
   assert.deepEqual([line.basis, line.points.map((point) => [point.at.slice(8, 10), point.change])], ["window", [["07", "0"], ["10", "30"], ["14", "60"]]]);
   // A knowledge cutoff before the last readings were learned leaves them out.
   const earlier = await scopeOverview(pool, { actorUserId: owner, scopeId, ...range, knowledgeCutoffAt: day(11) });
   assert.equal(likesOf(earlier.growthSinceFirst[0]!).netChange, "15");
+});
+
+test("a rounded reading on either side leaves the exact one before it in use, and the reason given is the true one", async () => {
+  const { scopeId, own } = await setup("rounded");
+  // Exact on both sides; the newest reading is rounded: 600 - 100. It is not in "since first reading" as well.
+  const late = await post(pool, own, day(1));
+  await snapshot(pool, own, late, day(2), { likes: "100" });
+  await snapshot(pool, own, late, day(10), { likes: "600" });
+  await snapshot(pool, own, late, day(14), { likes: { approx: "1.2K" } });
+  // An exact start, then a rounded one, both before the range: 250 - 200.
+  const early = await post(pool, own, day(1));
+  await snapshot(pool, own, early, day(3), { likes: "200" });
+  await snapshot(pool, own, early, day(6), { likes: { approx: "0.2K" } });
+  await snapshot(pool, own, early, day(12), { likes: "250" });
+  // Only rounded inside the range, and only rounded before it.
+  const noEnd = await post(pool, own, day(1));
+  await snapshot(pool, own, noEnd, day(3), { likes: "7" });
+  await snapshot(pool, own, noEnd, day(12), { likes: { approx: "3K" } });
+  const noStart = await post(pool, own, day(1));
+  await snapshot(pool, own, noStart, day(3), { likes: { approx: "2K" } });
+  await snapshot(pool, own, noStart, day(12), { likes: "2100" });
+  const overview = await scopeOverview(pool, { actorUserId: owner, scopeId, ...range, chart: { metric: "likes" } });
+  const strict = likesOf(overview.windowChange[0]!), first = likesOf(overview.growthSinceFirst[0]!);
+  assert.deepEqual([strict.netChange, strict.postsWithChange, strict.postsUsingOlderReading, strict.excluded], ["550", 2, 2, { END_APPROXIMATE: 1, START_APPROXIMATE: 1 }]);
+  assert.deepEqual([first.netChange, first.postsReadBeforeRange, first.excluded], [null, 2, { END_APPROXIMATE: 1, ONE_READING: 1 }]);
+  assert.deepEqual([overview.growthSeries!.points.at(-1)!.change, overview.growthSeries!.posts], ["550", 2], "the line ends at the figure");
+});
+
+test("a change that starts long before the range says so, with the time of its start", async () => {
+  const { scopeId, own } = await setup("long-start");
+  const strict = async (from: Date, to = day(28)) => likesOf((await scopeOverview(pool, { actorUserId: owner, scopeId, from, to, knowledgeCutoffAt: day(29) })).windowChange[0]!);
+  const old = await post(pool, own, new Date("2026-09-01T00:00:00Z"));
+  await snapshot(pool, own, old, new Date("2026-09-18T00:00:00Z"), { likes: "100" });
+  await snapshot(pool, own, old, day(27), { likes: "9100" });
+  // A 7-day range: the start is 64 days before it.
+  let change = await strict(day(21));
+  assert.deepEqual([change.netChange, change.startObservedRange.min, change.postsStartedLongBefore], ["9000", "2026-09-18T00:00:00.000Z", 1]);
+  // Seven days early is still allowed for a 7-day range; an hour more is not. A 2-day range allows two days.
+  const near = await post(pool, own, day(1));
+  await snapshot(pool, own, near, day(14), { likes: "1" });
+  await snapshot(pool, own, near, day(27, 1), { likes: "2" });
+  assert.equal((await strict(day(21))).postsStartedLongBefore, 1);
+  assert.equal((await strict(day(21, 1), day(28, 1))).postsStartedLongBefore, 2);
+  assert.equal((await strict(day(26), day(28))).postsStartedLongBefore, 2);
+  // Nothing compares this change with the period before: totals are read inside their own period, followers too.
+  const { previousPeriod } = await scopeOverview(pool, { actorUserId: owner, scopeId, from: day(21), to: day(28), knowledgeCutoffAt: day(29) });
+  assert.deepEqual(Object.keys(previousPeriod).sort(), ["followers", "minimumCoverage", "totals", "window"]);
+});
+
+test("top posts are ranked by what they gained in the range, whatever their age, and marked when only a first reading exists", async () => {
+  const { scopeId, own } = await setup("ranking");
+  const make = async (published: Date, readings: Array<[Date, string]>) => { const id = await post(pool, own, published); for (const [at, impressions] of readings) await snapshot(pool, own, id, at, { impressions, likes: "10" }); return id; };
+  const from2024 = await make(new Date("2026-01-02T00:00:00Z"), [[day(7), "90000"], [day(14), "400000"]]); // +310,000
+  const older = await make(day(1), [[day(7, 12), "3000"], [day(14), "150000"]]); // +147,000
+  const fresh = await make(day(9), [[day(10), "100"], [day(14), "1000"]]); // +900 since first reading
+  const long = await make(day(1), [[new Date("2026-11-01T00:00:00Z"), "0"], [day(9), "500"]]); // +500, start inside the allowance
+  await make(day(1), [[day(7), "800"], [day(14), "800"]]); // no gain
+  await make(day(1), [[day(7), "800"], [day(14), "700"]]); // went down
+  const read = (extra = {}) => scopeOverview(pool, { actorUserId: owner, scopeId, ...range, ...extra });
+  const overview = await read();
+  // Likes never moved, so impressions are the count shown; the headline is the change over the range.
+  assert.deepEqual([overview.topGrowth!.metric, overview.growthSeries!.basis], ["impressions", "window"]);
+  assert.deepEqual(overview.topGrowth!.items.map((item) => [item.postId, item.change, item.value, item.basis, item.startedLongBefore]), [
+    [from2024, "310000", "400000", "window", false], [older, "147000", "150000", "window", false], [fresh, "900", "1000", "sinceFirst", false], [long, "500", "500", "window", false]]);
+  assert.equal(overview.topGrowth!.items[0]!.publishedAt, "2026-01-02T00:00:00.000Z");
+  // 310,000 + 147,000 + 500 - 100 = 457,400: the ranked gains are parts of the headline, and 900 is the other figure.
+  const of = <T extends { metric: string }>(group: { metrics: T[] }) => group.metrics.find((item) => item.metric === "impressions")!;
+  assert.deepEqual([of(overview.windowChange[0]!).netChange, of(overview.growthSinceFirst[0]!).netChange], ["457400", "900"]);
+  // Asked for a count that stayed flat, the ranking is empty and names that count.
+  assert.deepEqual((await read({ chart: { metric: "likes" } })).topGrowth, { platform: "x", metric: "likes", items: [] });
 });
 
 test("a chart line is thinned without losing its end, and uses one reading per instant", async () => {
@@ -199,6 +270,10 @@ test("search finds a name, text, link or platform id literally, and filters by p
   assert.deepEqual(await found({ search: "https://twitter.com/i/web/status/1234567890" }), [sale], "the platform id is enough");
   assert.deepEqual(await found({ search: "http://linkedin.com/posts/me_hiring-1/" }), [linked]);
   assert.deepEqual(await found({ search: "'; DROP TABLE posts; --" }), []);
+  // Letters that JavaScript and PostgreSQL lowercase differently still find their own text, in either case.
+  const turkish = await named(own, 5, { name: "İstanbul stüdyo", text: "ΣΊΣΥΦΟΣ rolls on" });
+  for (const search of ["İstanbul", "ΣΊΣΥΦΟΣ", "stüdyo", "STÜDYO"]) assert.deepEqual(await found({ search }), [turkish], search);
+  assert.deepEqual(await found({ search: "HTTPS://WWW.LinkedIn.com/posts/me_hiring-1" }), [linked]);
   assert.deepEqual(await found({ platform: "linkedin" }), [linked]);
   assert.deepEqual(await found({ accountId: own.id, search: "hiring" }), []);
   assert.deepEqual((await listPostFacts(pool, { actorUserId: owner, scopeId, ...range, search: "summer" })).undated.items.map((item) => item.postId), [undated]);

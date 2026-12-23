@@ -102,6 +102,8 @@ function periodFacts(overview: Overview, evidence: OverviewEvidence): { facts: F
     const leftOut = Object.values(change.excluded).reduce((sum, count) => sum + count, 0);
     if (leftOut > 0) limits.add("POSTS_LEFT_OUT");
     if (change.postsDecreased > 0) limits.add("COUNT_WENT_DOWN");
+    if (change.postsUsingOlderReading > 0) limits.add("LATEST_READING_NOT_EXACT");
+    if (change.postsStartedLongBefore > 0) limits.add("CHANGE_COVERS_LONGER_TIME");
     facts.push(change.netChange === null
       ? { kind: "MISSING", metric: `period_change.${change.metric}`, status: change.reason ?? "NO_OBSERVATION", values: {}, direction: null, observedAt: null, snapshotIds: [] }
       : { kind: "PERIOD_CHANGE", metric: change.metric, status: "AVAILABLE", values: { netChange: change.netChange, posts: change.postsWithChange, postsLeftOut: leftOut }, direction: sign(change.netChange), observedAt: change.endObservedRange.max, snapshotIds: evidence.window[change.metric] ?? [] });

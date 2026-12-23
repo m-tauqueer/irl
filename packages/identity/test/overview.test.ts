@@ -124,7 +124,8 @@ test("overview counts each post once, keeps missing distinct from zero, respects
   assert.deepEqual(changeBy.likes!.startObservedRange, { min: "2026-11-06T12:00:00.000Z", max: "2026-11-07T12:00:00.000Z" });
   assert.deepEqual(changeBy.likes!.endObservedRange, { min: "2026-11-13T00:00:00.000Z", max: "2026-11-14T06:00:00.000Z" });
   assert.equal(changeBy.impressions!.netChange, "2000");
-  assert.deepEqual(changeBy.impressions!.excluded, { END_PERMISSION_DENIED: 1, PUBLISHED_IN_WINDOW_NO_START: 4, END_NOT_RETURNED: 3, END_NOT_ENTERED: 3 });
+  // P2's newest reading lacks impressions, but its 13:00 one has them, so it is left out for its missing start instead.
+  assert.deepEqual(changeBy.impressions!.excluded, { PUBLISHED_IN_WINDOW_NO_START: 5, END_NOT_RETURNED: 3, END_NOT_ENTERED: 3 });
   assert.equal(changeBy.core_engagements!.netChange, "115");
   assert.equal(overview.score, null);
   assert.equal(overview.projection, null);

@@ -56,6 +56,15 @@ test("filters work without JavaScript, with a button", async () => {
   assert.ok(await still.locator(".post-link").last().isVisible());
   await noSidewaysScroll(still, "posts without JavaScript");
   await shot(still, "posts-without-javascript");
+  // Dates can be chosen as well: the fields come with the answer to "Choose dates".
+  await still.getByLabel("Range").selectOption("custom");
+  await still.getByRole("button", { name: "Apply" }).click();
+  await still.getByLabel("From (UTC)").fill(new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 10));
+  await still.getByLabel("To (UTC)").fill(new Date().toISOString().slice(0, 10));
+  await still.getByRole("button", { name: "Apply" }).click();
+  await still.waitForURL(/range=custom&from=2/);
+  assert.ok(await still.locator(".post-link").first().isVisible());
+  assert.doesNotMatch(await still.locator("#content").innerText(), /Showing the default range/);
   await plain.close();
 });
 
@@ -67,7 +76,7 @@ test("growth is shown for posts first read inside the range, apart from the stri
     // Nothing was read before the range: the strict change says so once instead of filling a card with it.
     assert.equal(text.match(/not measurable/gi).length, 1);
     // Likes since first reading: 240 - 100, 75 - 30, and 500 above 2^53 = 685. The kiln post has one exact count.
-    assert.match(text, /Growth since first reading[\s\S]*Likes\s+\+685\s+3 posts/);
+    assert.match(text, /Since first reading[\s\S]*Likes\s+\+685\s+3 posts/);
     // Impressions: 6,500 - 2,000, 1,500 - 700 and 21,000 - 900 = 25,400.
     assert.match(text, /Impressions\s+\+25,400\s+3 posts/);
     const facts = await (await dana.context.request.get(`/api/v1/scopes/${app.ids.scopes.danaPersonal}/overview?from=${new Date(Date.now() - 90 * 86_400_000).toISOString()}`)).json();
@@ -131,6 +140,50 @@ test("posts sort, search and filter, pages keep the order, and missing values co
   const second = await page.locator(".post-link").allInnerTexts();
   const stored = (await api(`/scopes/${app.ids.scopes.northwind}/analytics/posts?limit=100&from=${new Date(Date.now() - 90 * 86_400_000).toISOString()}&accountId=${app.ids.accounts.northwind}&sort=growth.likes`)).items.map((item) => item.manualKey ?? `Post ${item.externalPostId}`);
   assert.deepEqual([...first, ...second].slice(0, 40), stored.slice(0, 40));
+});
+
+/** Three posts of very different ages; the oldest gained most. */
+async function rankedPosts(bo) {
+  const scope = `/api/v1/scopes/${app.ids.scopes.boPersonal}`;
+  const send = async (path, data) => { const response = await bo.context.request.post(scope + path, { headers: { origin: app.base }, data }); assert.ok(response.ok(), `${path} ${response.status()} ${await response.text()}`); return response.json(); };
+  const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const { accountId } = await send("/accounts", { platform: "x", displayHandle: "bo_makes" });
+  for (const [name, published, readings] of [
+    ["The 2024 thread", "2024-03-01T12:00:00.000Z", [[9, "90000"], [1, "400000"]]],
+    ["Seventy-five days old", ago(75), [[70, "3000"], [1, "150000"]]],
+    ["Posted this week", ago(5), [[4, "100"], [1, "1000"]]],
+  ]) {
+    const { postId } = await send(`/accounts/${accountId}/posts`, { dedupKey: name, publishedAt: published });
+    for (const [days, impressions] of readings) await send(`/posts/${postId}/observations`, { observedAt: ago(days), observationKey: `${name}-${days}`, impressions, likes: "10" });
+  }
+}
+
+test("top posts lead with what gained most, whatever its age, and a start long before the range is said", async () => {
+  const bo = await app.as("bo");
+  await rankedPosts(bo);
+  await open(bo.page, `${app.scope("boPersonal")}?range=7`);
+  const ranked = await bo.page.locator(".ranked li").allInnerTexts();
+  assert.deepEqual(ranked.map((text) => /\+[\d,]+/.exec(text)[0]), ["+310,000", "+147,000", "+900"]);
+  assert.match(ranked[0], /The 2024 thread[\s\S]*published 1 Mar 2024/);
+  assert.match(ranked[1], /longer than the range/);
+  assert.match(ranked[2], /since first reading/);
+  const text = await content(bo.page);
+  // 310,000 + 147,000 is the figure; the 900 is said apart from it.
+  assert.match(text, /Change over the range\s+Impressions\s+\+457,000\s+2 posts\s+since/);
+  assert.match(text, /This covers a longer time than the range[\s\S]*For 1 of 2 posts/);
+  assert.match(text, /Apart from that: \+900 impressions/);
+  // Another count is named when it did not move.
+  await open(bo.page, `${app.scope("boPersonal")}?range=7&chart=x:likes:window`);
+  assert.match(await content(bo.page), /No post gained likes in this range/);
+  for (const [name, viewport] of [["1440", { width: 1440, height: 900 }], ["390", SIZES.narrow]]) for (const colorScheme of ["light", "dark"]) {
+    await bo.page.setViewportSize(viewport);
+    await bo.page.emulateMedia({ colorScheme });
+    await open(bo.page, `${app.scope("boPersonal")}?range=7`);
+    await noSidewaysScroll(bo.page, `ranked ${name}`);
+    await axe(bo.page, `ranked ${name} ${colorScheme}`);
+    await shot(bo.page, `ranked-overview-${name}-${colorScheme}`);
+  }
+  await bo.context.close();
 });
 
 test("an Instagram post shows its views in the list and the overview, and no impressions", async () => {

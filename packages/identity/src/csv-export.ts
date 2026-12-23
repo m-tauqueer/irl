@@ -1,8 +1,8 @@
 import type pg from "pg";
 import { ContractError, countersFor, isOptionalMetric } from "@ca/contracts";
-import { withTransaction } from "@ca/database";
 import { authorize } from "./access.js";
 import { COUNTER_COLUMNS, SNAPSHOT_COLUMNS, exactCounter, metricReason, type SnapshotRow } from "./analytics-points.js";
+import { boundedRead } from "./overview.js";
 import { postReadings } from "./post-readings.js";
 
 const PAGE = 1000;
@@ -14,7 +14,7 @@ type Cell = string | null | Count;
 
 /**
  * One CSV cell. A missing value is an empty cell, never 0. Text is always quoted, and text a spreadsheet could run as a
- * formula gets a leading apostrophe: the first character decides, also after spaces, control characters or a line break,
+ * formula gets a leading apostrophe: the first character decides, also after spaces, invisible or control characters or a line break,
  * and the full-width forms some spreadsheets accept count too.
  */
 export function csvCell(value: Cell): string {
@@ -25,7 +25,7 @@ export function csvCell(value: Cell): string {
     return value.count;
   }
   const text = value.replaceAll("\u0000", "");
-  const risky = /(^|[\r\n])[\s\p{Cc}\u200b\ufeff]*[=+\-@\uff1d\uff0b\uff0d\uff20]/u.test(text) || /^[\t\r\n]/.test(text);
+  const risky = /(^|[\r\n])[\s\p{Cc}\p{Cf}]*[=+\-@\uff1d\uff0b\uff0d\uff20]/u.test(text) || /^[\t\r\n]/.test(text);
   return `"${(risky ? `'${text}` : text).replaceAll("\"", "\"\"")}"`;
 }
 const line = (cells: Cell[]): string => `${cells.map(csvCell).join(",")}\r\n`;
@@ -54,7 +54,7 @@ function notes(row: SnapshotRow, platform: string): string | null {
 export async function* exportCsv(pool: pg.Pool, input: { actorUserId: string; scopeId: string; file: CsvFile; accountId?: string | null; now?: Date }): AsyncGenerator<string> {
   const now = input.now ?? new Date();
   const accountId = input.accountId ?? null;
-  const read = <T>(work: (client: pg.PoolClient) => Promise<T>) => withTransaction(pool, async (client) => {
+  const read = <T>(work: (client: pg.PoolClient) => Promise<T>) => boundedRead(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "read");
     if (accountId && (await client.query("SELECT 1 FROM scope_accounts WHERE id = $1 AND scope_id = $2", [accountId, input.scopeId])).rowCount !== 1) throw new ContractError("NOT_FOUND");
     return work(client);

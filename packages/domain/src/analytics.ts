@@ -418,10 +418,10 @@ export const ANALYTICS_FORMULAS = {
     velocityCohort: "Both interval endpoint ages matched with the same tolerance; the historical interval may differ from the current one by at most 20%; intervals containing a counter decrease are excluded.",
     comparison: "baseline = median; relative multiplier = current / baseline; change = 100 * (current - baseline) / baseline; percentile = 100 * (less + 0.5 * equal) / n. A zero baseline returns BASELINE_ZERO.",
     lifetimeTotals: "Sum over posts published in the window of each post's latest exact value at or before the window end, once per post and separately for each metric. When the newest reading of a metric is approximate or missing, an older exact one is used, and the posts this applies to are counted. A post without any exact value is counted as missing with its reason, never as zero. These are lifetime totals, not activity received in the window.",
-    windowChange: "Per post: the value at its latest observation at or before the window end minus the value at its latest observation at or before the window start, both exact and from the same source segment (the cohort rule: official by source and schema version, self-reported by schema version). Posts without a start observation are excluded, not treated as zero.",
+    windowChange: "Per post and metric: the latest exact value in the window minus the latest exact value at or before the window start, both from the same source segment (the cohort rule: official by source and schema version, self-reported by schema version). Posts without an exact value on either side are excluded with the reason, not treated as zero. The start can be older than the window: startObservedRange says when it was read, and postsStartedLongBefore counts the posts whose start is earlier than the window start by more than one window length or 7 days, whichever is smaller.",
     weightedEngagementRate: "Sum of core engagements / sum of impressions, each post at its latest observation at or before the window end that has likes, replies, reposts and impressions exact, with impressions above 0; other posts are excluded and counted.",
     growthSinceFirst: "Per post and metric: the latest exact value at or before the window end minus the first exact value, both from the same source segment. The overview adds this up only for posts whose first exact reading is inside the window, so it never includes a post already covered by a reading at the window start, and it is never added to windowChange. Posts with one exact reading are excluded, not treated as zero.",
-    previousPeriod: "The window of equal length that ends where this one starts, measured as of its own end, so posts are compared at similar ages. A percentage is given only when both periods have exact values for at least 80% of their posts (or follower readings spanning at least 80% of the period) and the earlier figure is above 0.",
+    previousPeriod: "The window of equal length that ends where this one starts, measured as of its own end, so posts are compared at similar ages. A percentage is given only when both periods have exact values for at least 80% of their posts (or follower readings spanning at least 80% of the period) and both figures are above 0.",
     followerChange: "followers(t2) - followers(t1): t2 is the last exact observation in the window, t1 the first exact observation in the window from the same source segment. Same-instant duplicates count once. Growth percent needs a positive start. Net change only; it does not attribute follows to any post.",
   },
   notCalculated: ["score", "projection", "followerConversion", "uniqueReach"],
@@ -430,10 +430,10 @@ export const ANALYTICS_FORMULAS = {
 /** Share of posts, or of the period, that must be measured on both sides before two periods are compared. */
 export const PERIOD_MIN_COVERAGE = 0.8;
 
-export type PeriodStatus = "AVAILABLE" | "NO_CURRENT_VALUE" | "NO_PREVIOUS_VALUE" | "CURRENT_COVERAGE_TOO_LOW" | "PREVIOUS_COVERAGE_TOO_LOW" | "PREVIOUS_NOT_ABOVE_ZERO";
+export type PeriodStatus = "AVAILABLE" | "NO_CURRENT_VALUE" | "NO_PREVIOUS_VALUE" | "CURRENT_COVERAGE_TOO_LOW" | "PREVIOUS_COVERAGE_TOO_LOW" | "CURRENT_NOT_ABOVE_ZERO" | "PREVIOUS_NOT_ABOVE_ZERO";
 export interface PeriodSide { value: string | null; /** 0 to 1. */ coverage: number }
 
-/** Relative change between two periods, or the reason there is none. Counts stay exact until the final ratio. */
+/** Relative change between two periods, or the reason there is none. A ratio across 0 or a change of sign says nothing. Counts stay exact until the final ratio. */
 export function comparePeriods(current: PeriodSide, previous: PeriodSide): { status: PeriodStatus; changePercent: number | null } {
   const none = (status: PeriodStatus) => ({ status, changePercent: null });
   if (current.value === null) return none("NO_CURRENT_VALUE");
@@ -442,5 +442,6 @@ export function comparePeriods(current: PeriodSide, previous: PeriodSide): { sta
   if (previous.coverage < PERIOD_MIN_COVERAGE) return none("PREVIOUS_COVERAGE_TOO_LOW");
   const before = BigInt(previous.value);
   if (before <= 0n) return none("PREVIOUS_NOT_ABOVE_ZERO");
+  if (BigInt(current.value) <= 0n) return none("CURRENT_NOT_ABOVE_ZERO");
   return { status: "AVAILABLE", changePercent: roundFact(100 * Number(BigInt(current.value) - before) / Number(before)) };
 }

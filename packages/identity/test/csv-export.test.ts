@@ -8,7 +8,7 @@ const base = new Date("2026-10-05T08:00:00.000Z");
 const denied = (code: string) => (error: unknown) => error instanceof ContractError && error.code === code;
 
 test("a text cell can never start a formula, and a count stays a number", () => {
-  for (const text of ["=1+1", "+1", "-1", "@SUM(A1)", "\t=1", "\r=1", "\n=1", "  =1", "\u00a0=1", "\ufeff=1", "ok\n=HYPERLINK(\"http://evil\")", "＝1+1", "＋1", "－1", "＠x", "\tplain"]) {
+  for (const text of ["=1+1", "+1", "-1", "@SUM(A1)", "\t=1", "\r=1", "\n=1", "  =1", "\u00a0=1", "\ufeff=1", "\u2060=1", "\u061c=1", "\u200e+1", "\u202e@x", "ok\n=HYPERLINK(\"http://evil\")", "＝1+1", "＋1", "－1", "＠x", "\tplain"]) {
     assert.match(csvCell(text), /^"'/, JSON.stringify(text));
   }
   for (const text of ["plain", "a=b", "1.2K", "me@example.com", "https://x.com/a?b=c", "it's"]) assert.equal(csvCell(text), `"${text}"`);

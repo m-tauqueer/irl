@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { acceleration, compareCountWithCohort, compareWithCohort, coreEngagement, engagementRate, followerChange, netVelocity, portfolioSum, selectSameAgeCohort, selectSameAgeVelocityCohort, visiblePoints, type CohortPost, type CountPoint } from "../src/index.js";
+import { acceleration, compareCountWithCohort, compareWithCohort, comparePeriods, coreEngagement, engagementRate, followerChange, netVelocity, portfolioSum, selectSameAgeCohort, selectSameAgeVelocityCohort, visiblePoints, type CohortPost, type CountPoint } from "../src/index.js";
 
 function point(id: string, iso: string, value: number | null, collected = iso, extra: Partial<CountPoint> = {}): CountPoint {
   return { id, observedAt: new Date(iso), collectedAt: new Date(collected), value, exactValue: extra.exactValue ?? (value === null ? null : String(value)), sourceVersion: extra.sourceVersion ?? "official:v1", exact: extra.exact ?? value !== null, trust: extra.trust ?? "API_VERIFIED", supersedesId: extra.supersedesId ?? null };
@@ -209,6 +209,16 @@ test("large exact counter subtraction preserves a one-count increase and source 
   const end = { ...start, id: "large-b", observedAt: new Date("2026-10-07T11:00:00Z"), value: Number("9007199254740993"), exactValue: "9007199254740993" };
   assert.equal(netVelocity([start, end]).value, 1);
   assert.equal(netVelocity([start, { ...end, trust: "API_VERIFIED" }]).status, "UNAVAILABLE");
+});
+
+test("periods are compared only when both figures are above 0 and covered", () => {
+  const side = (value: string | null, coverage = 1) => ({ value, coverage });
+  assert.deepEqual(comparePeriods(side("60"), side("40")), { status: "AVAILABLE", changePercent: 50 });
+  assert.deepEqual(comparePeriods(side("-50"), side("100")), { status: "CURRENT_NOT_ABOVE_ZERO", changePercent: null });
+  assert.equal(comparePeriods(side("0"), side("100")).status, "CURRENT_NOT_ABOVE_ZERO");
+  for (const before of ["-100", "0"]) for (const now of ["50", "-50", "0"]) assert.equal(comparePeriods(side(now), side(before)).status, "PREVIOUS_NOT_ABOVE_ZERO");
+  assert.equal(comparePeriods(side("5", 0.79), side("4")).status, "CURRENT_COVERAGE_TOO_LOW");
+  assert.equal(comparePeriods(side("5", 0.8), side("4", 0.79)).status, "PREVIOUS_COVERAGE_TOO_LOW");
 });
 
 test("two readings at one instant have one order: observed, then collected, then id; the last one is used", () => {

@@ -1,5 +1,5 @@
 import type { Compared, Overview } from "../../../../lib/analytics";
-import { counted, formatCount, formatRate, formatDay, reasonCounts, reasonText } from "../../../../lib/format";
+import { counted, formatCount, formatRate, formatSigned, formatDay, reasonCounts, reasonText } from "../../../../lib/format";
 import { metricLabel } from "../../../../lib/instagram";
 import { LinkedInMetricHelp } from "../../../linkedin-help";
 import { Card, Stat } from "../../../ui";
@@ -9,8 +9,9 @@ const share = (value: number): string => `${Math.floor(value * 100)}%`;
 /** The earlier period in words. Without enough coverage it gives the reason and no percentage. */
 export function comparedWords(item: Compared, previous: string, unit: "posts" | "days"): string {
   if (item.status === "AVAILABLE") return `${item.changePercent! > 0 ? "+" : ""}${formatRate(item.changePercent!)}%, was ${formatCount(item.previous.value!)}`;
+  const signed = (value: string | null) => (unit === "days" ? formatSigned : formatCount)(value ?? "0");
   const why: Record<string, string> = {
-    NO_CURRENT_VALUE: "nothing to compare", NO_PREVIOUS_VALUE: "it has no counts", PREVIOUS_NOT_ABOVE_ZERO: `it was ${formatCount(item.previous.value ?? "0")}`, PREVIOUS_NOT_TRACKED: "collection started later",
+    NO_CURRENT_VALUE: "nothing to compare", NO_PREVIOUS_VALUE: "it has no counts", PREVIOUS_NOT_ABOVE_ZERO: `which was ${signed(item.previous.value)}`, CURRENT_NOT_ABOVE_ZERO: `which was ${signed(item.previous.value)}`, PREVIOUS_NOT_TRACKED: "collection started later",
     CURRENT_COVERAGE_TOO_LOW: unit === "posts" ? `only ${share(item.current.coverage)} of these posts have a count` : `readings cover ${share(item.current.coverage)} of this range`,
     PREVIOUS_COVERAGE_TOO_LOW: unit === "posts" ? `only ${share(item.previous.coverage)} of its posts had a count` : `readings cover ${share(item.previous.coverage)} of it`,
   };

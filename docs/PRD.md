@@ -147,7 +147,7 @@ Requirement IDs are stable references for implementation and acceptance. Each re
 
 ### Dashboard and visualizations
 
-**FR-035 — Overview.** Lead with what grew: the change over the range, growth since first reading (separate, with its coverage), a growth line, top posts by one named count, and follower change. Then give the totals of posts published in the range beside the previous period, and account status. Provide account filters and a useful reporting range. An account without posts shows one next step. A disconnected account retains permitted historical visibility with its true status.
+**FR-035 — Overview.** Lead with what grew: the change over the range as the figure, with the time of its starting readings; growth since first reading apart from it; a growth line; the posts that gained most of one named count in the range, whatever their age; and follower change. Then give the totals of posts published in the range beside the previous period, and account status. Provide account filters and a useful reporting range. An account without posts shows one next step. A disconnected account retains permitted historical visibility with its true status.
 
 **FR-036 — Post exploration.** List posts with source/account, publication time, available counters and approved comparative results. Sort by each counter, its growth, engagement rate or publication time, with missing values last; search by name, text or link; filter by account and platform; download posts and readings as CSV. Open detail pages with growth charts, actual observation tooltips, metric components, comparison explanation and an AI report action.
 

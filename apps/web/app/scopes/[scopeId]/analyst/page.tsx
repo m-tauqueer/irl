@@ -14,7 +14,7 @@ export const metadata = { title: "AI Analyst" };
 const DONE = { QUEUED: "Report requested. It appears below when it is ready.", COALESCED: "This report is already being written. No extra request was counted.", CACHED: "This report is already stored below. Nothing new was requested.", REPLAYED: "This request was already accepted." };
 const REFUSED = {
   AI_POLICY_BLOCKED: "Not requested. This account holds data collected from the platform, which may not be sent to a model. Accounts with only hand-entered or imported counts can have reports.",
-  AI_NO_EVIDENCE: "Not requested. There is no exact count to explain here yet.",
+  AI_NO_EVIDENCE: "Not requested. There is no exact count to explain for this choice. For an account, try a longer period or one with its readings in it.",
   AI_BUSY: "Not requested. As many reports as allowed are being written now. Try again when one is done.",
   BUDGET_EXHAUSTED: "Not requested. The AI usage limit does not leave room for another report.",
   CAPABILITY_UNAVAILABLE: "Not requested. AI reports are off on this installation.",

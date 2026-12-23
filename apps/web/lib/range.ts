@@ -14,6 +14,8 @@ export interface Selection {
   fromDate: string;
   toDate: string;
   problem: string | null;
+  /** What the reader chose, also when it could not be used: the date fields stay open to be corrected. */
+  chosen: string;
 }
 
 const one = (params: Params, name: string): string | undefined => { const value = params[name]; return typeof value === "string" && value !== "" ? value : undefined; };
@@ -26,7 +28,7 @@ export function selectionFrom(params: Params, now: Date, defaultDays = 30): Sele
   const accountId = one(params, "accountId") ?? null;
   const preset = (days: number, problem: string | null = null): Selection => {
     const from = new Date(pin.getTime() - days * DAY).toISOString();
-    return { range: String(days), from, to: pin.toISOString(), cutoff: pin.toISOString(), accountId, fromDate: from.slice(0, 10), toDate: pin.toISOString().slice(0, 10), problem };
+    return { range: String(days), from, to: pin.toISOString(), cutoff: pin.toISOString(), accountId, fromDate: from.slice(0, 10), toDate: pin.toISOString().slice(0, 10), problem, chosen: one(params, "range") === "custom" ? "custom" : String(days) };
   };
   const range = one(params, "range");
   if (range !== "custom") return range === undefined || PRESETS.some((days) => String(days) === range) ? preset(range === undefined ? defaultDays : Number(range)) : preset(defaultDays, "That range is not available. Showing the default range.");
@@ -38,7 +40,7 @@ export function selectionFrom(params: Params, now: Date, defaultDays = 30): Sele
   if (from.getTime() >= to.getTime()) return preset(defaultDays, "The start must be before the end, and not in the future. Showing the default range.");
   if (to.getTime() - from.getTime() > 366 * DAY) return preset(defaultDays, "A range covers at most 366 days. Showing the default range.");
   if (from.getTime() < Date.UTC(2000, 0, 1)) return preset(defaultDays, "Dates start in 2000. Showing the default range.");
-  return { range: "custom", from: from.toISOString(), to: to.toISOString(), cutoff: pin.toISOString(), accountId, fromDate, toDate, problem: null };
+  return { range: "custom", from: from.toISOString(), to: to.toISOString(), cutoff: pin.toISOString(), accountId, fromDate, toDate, problem: null, chosen: "custom" };
 }
 
 /** "7 days", for "the previous 7 days". The API compares with the period of equal length just before this one. */

@@ -11,7 +11,7 @@ const TYPING_MS = 900;
  * With JavaScript a choice applies by itself and the focus returns to the same field; without it there is a button.
  */
 export function Filters({ selection, accounts, allAccounts = true, extra = {}, children }: { selection: Selection; accounts: Array<{ accountId: string; label: string }>; allAccounts?: boolean; extra?: Record<string, string>; /** More fields of the same form. */ children?: ReactNode }) {
-  const [range, setRange] = useState(selection.range);
+  const [range, setRange] = useState(selection.chosen);
   const [script, setScript] = useState(false);
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);

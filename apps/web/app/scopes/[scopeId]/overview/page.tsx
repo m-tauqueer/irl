@@ -1,15 +1,14 @@
 import { canManage, load, type ScopeDetail } from "../../../../lib/api";
 import { loadAccounts, type AccountView } from "../../../../lib/accounts";
-import { METRICS, postName, type Basis, type Overview, type PostPage } from "../../../../lib/analytics";
-import { formatCount, formatSigned, formatUtc, formatDay } from "../../../../lib/format";
-import { metricLabel } from "../../../../lib/instagram";
+import { METRICS, type Basis, type Overview } from "../../../../lib/analytics";
+import { formatCount, formatUtc } from "../../../../lib/format";
 import { loadFollowers } from "../../../../lib/followers";
 import { apiQuery, lengthWords, pageQuery, selectionFrom } from "../../../../lib/range";
 import { Filters } from "../../../filters";
 import { FollowerChart, followerWords } from "../../../follower-chart";
 import { Badge, Card, Empty, Notice, PageHead, Time } from "../../../ui";
 import { Unavailable } from "../../../unavailable";
-import { Growth, GrowthChart, platformName } from "./growth";
+import { Growth, GrowthChart, TopPosts } from "./growth";
 import { Totals, comparedWords } from "./totals";
 
 export const metadata = { title: "Overview" };
@@ -56,14 +55,9 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const single = shown.length === 1 ? shown[0]! : null;
   const series = overview.ok ? overview.data.growthSeries : null;
   const tracked = overview.ok ? overview.data.tracked : null;
-  // The posts behind the chart: most gained first, on one platform, because counts of two platforms do not compare.
-  const topMetric = series?.metric ?? "likes";
-  const [top, followers] = await Promise.all([
-    series ? load<PostPage>(`${base}/analytics/posts?${apiQuery(selection, { limit: "5", sort: `growth.${topMetric}`, platform: series.platform })}`) : null,
-    single && tracked?.posts !== 0 ? loadFollowers(scopeId, { ...selection, accountId: single.accountId }) : null]);
+  const followers = single && tracked?.posts !== 0 ? await loadFollowers(scopeId, { ...selection, accountId: single.accountId }) : null;
   const names = new Map(accounts.map((account) => [account.accountId, account.label]));
   const previous = `the previous ${lengthWords(selection)}`;
-  const best = top?.ok ? top.data.items.filter((post) => Number(post.growthSinceFirst[topMetric].change ?? 0) > 0) : [];
   const chartLink = (choice: { platform: string; metric: string; basis: Basis }) => `?${pageQuery(selection, { chart: `${choice.platform}:${choice.metric}:${choice.basis}` })}#growth`;
   const update = `${base}/update${single ? `?accountId=${encodeURIComponent(single.accountId)}` : ""}`;
   const head = <><PageHead title="Overview" actions={tracked?.postsWithReading ? <div className="row">{manages && <a className="btn btn-primary" href={update}>Update counts</a>}<a className="btn" href={`${base}/analyst?${pageQuery(selection)}#period`}>Ask AI Analyst</a></div> : undefined}>{formatUtc(`${selection.from.slice(0, 16)}Z`)} to {formatUtc(`${selection.to.slice(0, 16)}Z`)}</PageHead>
@@ -82,11 +76,8 @@ export default async function OverviewPage({ params, searchParams }: { params: P
     </>}
     {attention}
     <div className="grid-2">
-      <Card title="Top posts" aside={<a href={`${base}/posts?${pageQuery(selection, series ? { sort: `growth.${topMetric}`, platform: series.platform } : {})}`}>All posts</a>}>
-        {best.length === 0 ? <p className="muted">{top && !top.ok ? "Unavailable. Reload to try again." : "No post published in this range has gained anything between two readings yet."}</p> : <>
-          <p className="muted small">Published in the range{new Set(accounts.map((account) => account.platform)).size > 1 && ` on ${platformName(series!.platform)}`}, by {metricLabel(series!.platform, topMetric).toLowerCase()} gained since first reading.</p>
-          <ol className="ranked">{best.map((post) => { const grown = post.growthSinceFirst[topMetric]; return <li key={post.postId}><div><a className="post-link" href={`${base}/posts/${post.postId}`}>{postName(post)}</a><span className="reason">{names.get(post.accountId) ?? "Account"}, {formatDay(post.publishedAt)}</span></div>
-            <div className="right"><strong className="num">{formatSigned(grown.change!)}</strong><span className="reason">to {formatCount(post.metrics[topMetric].value!)}, since {formatDay(grown.firstObservedAt!)}</span></div></li>; })}</ol></>}
+      <Card title="Top posts" aside={<a href={`${base}/posts?${pageQuery(selection)}`}>All posts</a>}>
+        {!overview.ok ? <p className="muted">Unavailable. Reload to try again.</p> : <TopPosts overview={overview.data} base={base} names={names} />}
       </Card>
       <Card title="Followers" aside={<a href={`${base}/audience${single ? `?${pageQuery({ ...selection, accountId: single.accountId })}` : ""}`}>Audience</a>}>
         {!overview.ok ? <p className="muted">Unavailable.</p> : <Followers overview={overview.data} accounts={accounts} previous={previous} />}

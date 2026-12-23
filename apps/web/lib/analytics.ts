@@ -10,21 +10,24 @@ export const shownMetrics = (platform: string, items: Array<{ metrics: Record<Me
 export interface Reading { value: string | null; reason: string | null; display: string | null }
 interface Range { min: string | null; max: string | null }
 export interface LifetimeMetric { metric: Metric; reason: string | null; total: string | null; postsWithValue: number; postsMissing: number; missingReasons: Record<string, number>; observedRange: Range; postsUsingOlderReading: number }
-export interface WindowMetric { metric: Metric; reason: string | null; netChange: string | null; postsWithChange: number; postsDecreased: number; excluded: Record<string, number> }
+export interface WindowMetric { metric: Metric; reason: string | null; netChange: string | null; postsWithChange: number; postsDecreased: number; postsUsingOlderReading: number; postsStartedLongBefore: number; excluded: Record<string, number>; startObservedRange: Range; endObservedRange: Range }
 export interface SinceFirstMetric { metric: Metric; reason: string | null; netChange: string | null; postsWithChange: number; postsDecreased: number; postsReadBeforeRange: number; excluded: Record<string, number>; firstObservedRange: Range; lastObservedRange: Range }
 export type Basis = "window" | "sinceFirst";
 export interface GrowthSeries { platform: string; metric: Metric; basis: Basis; posts: number; readingTimes: number; points: Array<{ at: string; change: string }> }
+/** The posts that gained most of one count, whatever their age, from the same readings as the figures above them. */
+export interface TopGrowth { platform: string; metric: Metric; items: Array<PostName & { publishedAt: string | null; basis: Basis; change: string; value: string; startObservedAt: string; endObservedAt: string; startedLongBefore: boolean }> }
 export interface Compared { current: { value: string | null; coverage: number }; previous: { value: string | null; coverage: number }; status: string; changePercent: number | null }
 export interface FollowerChange {
   status: string; reason: string | null; net: string | null; elapsedHours: number | null; velocityPerHour: number | null; growthPercent: number | null;
   start: { observedAt: string; value: string } | null; end: { observedAt: string; value: string } | null; coverage: { observations: number; exactInstants: number };
 }
 export interface Overview {
-  window: { from: string; to: string }; knowledgeCutoffAt: string;
+  window: { from: string; to: string }; knowledgeCutoffAt: string; selection: { accounts: Array<{ accountId: string; platform: string }> };
   lifetime: Array<{ platform: string; posts: number; metrics: LifetimeMetric[]; weightedEngagementRate: { reason: string | null; numerator: string | null; denominatorValue: string | null; percent: number | null; postsIncluded: number; postsExcluded: number; postsUsingOlderReading: number; excluded: Record<string, number> } }>;
   windowChange: Array<{ platform: string; posts: number; metrics: WindowMetric[] }>;
   growthSinceFirst: Array<{ platform: string; posts: number; metrics: SinceFirstMetric[] }>;
   growthSeries: GrowthSeries | null;
+  topGrowth: TopGrowth | null;
   previousPeriod: { window: { from: string; to: string }; totals: Array<{ platform: string; posts: { current: number; previous: number }; metrics: Array<Compared & { metric: Metric }> }>; followers: Array<Compared & { accountId: string }> };
   tracked: { posts: number; postsWithReading: number };
   audience: Array<FollowerChange & { accountId: string; displayHandle: string | null }>;

@@ -35,6 +35,22 @@ export async function consistentRead(client: pg.PoolClient): Promise<void> {
   await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
 }
 
+/** Longest one statement of a screen or a CSV page may run. */
+export const READ_TIMEOUT_MS = 20_000;
+/** A read-only transaction for screens and files. A selection too big to answer in time is refused in a way the reader can act on. */
+export async function boundedRead<T>(pool: pg.Pool, work: (client: pg.PoolClient) => Promise<T>, timeoutMs = READ_TIMEOUT_MS): Promise<T> {
+  try {
+    return await withTransaction(pool, async (client) => {
+      await consistentRead(client);
+      await client.query("SELECT set_config('statement_timeout', $1, true)", [String(timeoutMs)]);
+      return work(client);
+    });
+  } catch (error) {
+    if ((error as { code?: string }).code === "57014") throw new ContractError("VALIDATION_ERROR", { reason: "SELECTION_TOO_LARGE" });
+    throw error;
+  }
+}
+
 /** An instant inside a cursor, or a refusal. */
 export function cursorInstant(iso: string | undefined): Date {
   const at = new Date(iso ?? "");
@@ -115,10 +131,18 @@ export interface WindowMetric {
   netChange: string | null;
   postsWithChange: number;
   postsDecreased: number;
+  /** Posts whose newest reading at either end is not exact, so an older exact one is used there. */
+  postsUsingOlderReading: number;
+  /** Posts whose start was read so long before the range that their change covers a longer time than the range. */
+  postsStartedLongBefore: number;
   excluded: Record<string, number>;
   startObservedRange: Range;
   endObservedRange: Range;
 }
+
+const WEEK_MS = 7 * 24 * HOUR_MS;
+/** How far before the range a start may lie: one range length, and at most a week. */
+export const startAllowanceMs = (from: Date, to: Date): number => Math.min(to.getTime() - from.getTime(), WEEK_MS);
 
 /**
  * Accounts in the scope (one when accountId is given; another scope's account is not found). A listing
@@ -137,9 +161,9 @@ export interface OverviewInput { actorUserId: string; scopeId: string; from: Dat
 /** Filled with the exact snapshots counted in each total, change and rate, for a report's evidence. */
 export interface OverviewEvidence { lifetime: Partial<Record<PostMetric, string[]>>; window: Partial<Record<PostMetric, string[]>>; rate: string[] }
 /** One post's part of a growth figure: the readings its change is taken between. */
-export interface GrowthPart { postId: string; platform: string; start: { value: string; observedAt: Date }; end: { snapshotId: string } }
+export interface GrowthPart { postId: string; platform: string; start: { value: string; observedAt: Date }; end: { value: string; observedAt: Date; snapshotId: string } }
 /** What the parts of one screen share, so its chart and its headline rest on the same posts and readings. */
-export interface OverviewParts { observed: Array<{ postId: string; platform: string }>; window: Partial<Record<PostMetric, GrowthPart[]>> }
+export interface OverviewParts { observed: Array<{ postId: string; platform: string; /** The newest reading, exact or not. */ latest: SnapshotRow }>; window: Partial<Record<PostMetric, GrowthPart[]>> }
 
 type Selection = Omit<OverviewInput, "actorUserId">;
 
@@ -251,7 +275,8 @@ export async function lifetimeTotals(client: pg.PoolClient, input: Selection, pl
 
 /**
  * Totals, change and followers inside a caller's transaction; reports use this part alone. The caller has authorized
- * the scope. Window change covers posts observed in (from, to] and needs a start observation at or before `from`.
+ * the scope. Window change covers posts observed in (from, to]: each metric's latest exact value in the window minus its
+ * latest exact value at or before `from`.
  */
 export async function overviewWithin(client: pg.PoolClient, input: Selection, evidence?: OverviewEvidence, parts?: OverviewParts) {
   assertAnalyticsRange(input.from, input.to);
@@ -287,30 +312,42 @@ export async function overviewWithin(client: pg.PoolClient, input: Selection, ev
   );
   if (windowRows.rows.length > MAX_OVERVIEW_POSTS) throw new ContractError("VALIDATION_ERROR");
 
-  if (parts) parts.observed = windowRows.rows.map((row) => ({ postId: row.post_id as string, platform: row.platform as string }));
+  const observed = windowRows.rows.map((row) => ({ postId: row.post_id as string, platform: row.platform as string, publishedAt: row.published_at as Date | null, start: rowFrom(row, "startobs"), latest: rowFrom(row, "endobs")! }));
+  if (parts) parts.observed = observed;
+  // Where the newest reading at an end is not exact, the exact one before it is used. That needs a second look only there.
+  const sides = { start: new Map<PostMetric, Awaited<ReturnType<typeof postReadings>>>(), end: new Map<PostMetric, Awaited<ReturnType<typeof postReadings>>>() };
+  for (const metric of POST_METRICS) for (const side of ["start", "end"] as const) sides[side].set(metric, await postReadings(client, {
+    scopeId: input.scopeId, metric, asOf: side === "start" ? input.from : asOf, knowledgeCutoffAt: input.knowledgeCutoffAt,
+    posts: observed.filter((post) => { const newest = side === "start" ? post.start : post.latest; return newest && summableMetrics(post.platform).includes(metric) && exactMetric(newest, metric, post.platform) === null && metricReason(newest, metric, post.platform) !== "DEFINITION_UNAVAILABLE"; }),
+  }));
+  const allowedStart = input.from.getTime() - startAllowanceMs(input.from, asOf);
   const windowChange = platforms.map((platform) => {
-    const rows = windowRows.rows.filter((row) => row.platform === platform);
+    const rows = observed.filter((post) => post.platform === platform);
     const metrics = summableMetrics(platform).map((metric): WindowMetric => {
-      const result: WindowMetric = { metric, status: "UNAVAILABLE", reason: rows.length === 0 ? "NO_POSTS_OBSERVED_IN_WINDOW" : "NO_POST_HAS_A_COMPARABLE_START_AND_END", netChange: null, postsWithChange: 0, postsDecreased: 0, excluded: {}, startObservedRange: { min: null, max: null }, endObservedRange: { min: null, max: null } };
+      const result: WindowMetric = { metric, status: "UNAVAILABLE", reason: rows.length === 0 ? "NO_POSTS_OBSERVED_IN_WINDOW" : "NO_POST_HAS_A_COMPARABLE_START_AND_END", netChange: null, postsWithChange: 0, postsDecreased: 0, postsUsingOlderReading: 0, postsStartedLongBefore: 0, excluded: {}, startObservedRange: { min: null, max: null }, endObservedRange: { min: null, max: null } };
       let total = 0n;
-      for (const record of rows) {
-        const start = rowFrom(record, "startobs");
-        const end = rowFrom(record, "endobs")!;
-        const endValue = exactMetric(end, metric, platform);
-        if (endValue === null) { increment(result.excluded, `END_${metricReason(end, metric, platform)}`); continue; }
-        const published = record.published_at as Date | null;
-        if (!start) { increment(result.excluded, published && published.getTime() > input.from.getTime() ? "PUBLISHED_IN_WINDOW_NO_START" : "NO_START_OBSERVATION"); continue; }
-        const startValue = exactMetric(start, metric, platform);
-        if (startValue === null) { increment(result.excluded, `START_${metricReason(start, metric, platform)}`); continue; }
-        if (segment(start) !== segment(end)) { increment(result.excluded, "INCOMPATIBLE_SOURCE"); continue; }
-        const change = BigInt(endValue) - BigInt(startValue);
+      const exactOf = (row: SnapshotRow, side: "start" | "end") => {
+        const value = exactMetric(row, metric, platform);
+        return value !== null ? { snapshotId: row.id, observedAt: row.observed_at, value, segment: segment(row) } : sides[side].get(metric)!.get(row.post_id)?.last;
+      };
+      for (const { postId, publishedAt, start: startRow, latest } of rows) {
+        const end = exactOf(latest, "end");
+        // An exact value from before the range says nothing about the range.
+        if (!end || end.observedAt.getTime() <= input.from.getTime()) { increment(result.excluded, `END_${metricReason(latest, metric, platform)}`); continue; }
+        if (!startRow) { increment(result.excluded, publishedAt && publishedAt.getTime() > input.from.getTime() ? "PUBLISHED_IN_WINDOW_NO_START" : "NO_START_OBSERVATION"); continue; }
+        const start = exactOf(startRow, "start");
+        if (!start) { increment(result.excluded, `START_${metricReason(startRow, metric, platform)}`); continue; }
+        if (start.segment !== end.segment) { increment(result.excluded, "INCOMPATIBLE_SOURCE"); continue; }
+        const change = BigInt(end.value) - BigInt(start.value);
         if (change < 0n) result.postsDecreased += 1;
+        if (start.snapshotId !== startRow.id || end.snapshotId !== latest.id) result.postsUsingOlderReading += 1;
+        if (start.observedAt.getTime() < allowedStart) result.postsStartedLongBefore += 1;
         total += change;
-        if (evidence) (evidence.window[metric] ??= []).push(start.id, end.id);
-        if (parts) (parts.window[metric] ??= []).push({ postId: record.post_id as string, platform, start: { value: startValue, observedAt: start.observed_at }, end: { snapshotId: end.id } });
+        if (evidence) (evidence.window[metric] ??= []).push(start.snapshotId, end.snapshotId);
+        if (parts) (parts.window[metric] ??= []).push({ postId, platform, start: { value: start.value, observedAt: start.observedAt }, end: { value: end.value, observedAt: end.observedAt, snapshotId: end.snapshotId } });
         result.postsWithChange += 1;
-        widen(result.startObservedRange, start.observed_at);
-        widen(result.endObservedRange, end.observed_at);
+        widen(result.startObservedRange, start.observedAt);
+        widen(result.endObservedRange, end.observedAt);
       }
       if (result.postsWithChange > 0) {
         result.status = "AVAILABLE";
@@ -336,7 +373,7 @@ export async function overviewWithin(client: pg.PoolClient, input: Selection, ev
     selection: {
       accounts: accounts.map((item) => ({ accountId: item.id, platform: item.platform, displayHandle: item.display_handle })),
       lifetime: "posts published in the window, each metric at its latest exact value at or before the window end",
-      windowChange: "posts observed in the window; change from the latest observation at or before the window start",
+      windowChange: "posts observed in the window; change from each metric's latest exact value at or before the window start",
     },
     lifetime,
     windowChange,

@@ -7,6 +7,10 @@
 - **One order** (`packages/identity/test/reading-order.test.ts`, written first and failing with 90 instead of 110). Two readings at one instant, the later-learned one with the lower id: the post value, speed (30/h), engagement rate (5.5%), chart, totals, list and report all use 110. Followers use 150, page by page too.
 - **Latest exact value** (`overview.test.ts`). P2's newest reading lacks replies and impressions, so its earlier 4 and 800 count. Weighted rate: (46 + 30 + 100) / (800 + 300 + 2,000) = 5.6774%.
 - **Growth since first reading** (`growth.test.ts`). 10 to 40 and 9 to 7 give +28. The post read before the range gives +60 in the strict figure and is in neither the +28 nor its line. The line reads 0, 0, 15, 13, 28.
+- **Rounded readings.** 100, 600, then "1.2K": the change is +500, not a dropped post. Exact 200, rounded, then 250: +50. A side with only rounded counts gives that as the reason.
+- **Old starts.** Likes read 64 days before a 7-day range: +9,000 with its start time and marked as covering a longer time. Exactly 7 days early is not marked; one hour more is.
+- **Top posts.** +310,000 on a post from January, +147,000 and +500 on older ones, and +900 since first reading rank in that order. The headline is their sum less a fall of 100.
+- **Report choices** (`report-choices.test.ts`). Twelve kinds of account are offered exactly when the server accepts some period for them, checked against 32 periods each.
 - **Previous period.** 350 against 200 = +75%; a later 9,999 is not used. At 50% coverage there is no percentage. Followers: +60 against +40 = +50%.
 - **Sorting.** Nine posts with ties, a measured 0, counts above 2^53, one rounded count and three without the value. Eight orders are checked by hand at page sizes 1, 2, 4 and 50. Every other sort returns each post once.
 - **Search.** `%`, `_`, quotes and SQL are plain text. A pasted link matches without its scheme, `www.` or query.
@@ -46,6 +50,10 @@ Defects found on the way and fixed:
 - The likes figure for a post and the overview could differ in a tie (the bug this work started with).
 
 The phone overview of the busy fixture went from 4,045 to 3,516 px, with the growth line and previous period added.
+
+## Review
+
+An independent agent read commit 7d45390 and found three high, two medium and two low items, all fixed: a change that silently covered more than the range; a rounded reading that dropped a post; top posts limited to new ones; accounts offered that the server refuses; no date fields without JavaScript; İ and Σ in the search; and a percentage across a change of sign. It found no leak, crash or CSV injection.
 
 ## Not checked
 
