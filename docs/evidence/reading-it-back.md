@@ -42,6 +42,7 @@ New or changed: a choice applies at once and the focus returns to it; filters wi
 Defects found on the way and fixed:
 - Without JavaScript every page stayed on its loading picture. The picture is now used only for a browser that has shown it runs scripts.
 - After the merge with entry by hand, a post whose only reading was withdrawn broke the overview. It now counts as not read yet.
+- A post with an earlier reading and a withdrawn one in the range showed a change of 0. It now shows no change, and no change of 0 reaches a report.
 - The likes figure for a post and the overview could differ in a tie (the bug this work started with).
 
 The phone overview of the busy fixture went from 4,045 to 3,516 px, with the growth line and previous period added.

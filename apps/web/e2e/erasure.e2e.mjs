@@ -31,6 +31,8 @@ test("an owner sees what goes, types the name, and the workspace is gone for eve
   for (const [name, size] of Object.entries(SIZES)) for (const colorScheme of ["light", "dark"]) {
     await page.setViewportSize(size);
     await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), colorScheme === "dark");
+    // A resize keeps the old scroll position, which can leave an unrelated button half under the sticky bar.
+    await heading.evaluate((element) => element.scrollIntoView());
     await axe(page, `erase ${name} ${colorScheme}`);
     await noSidewaysScroll(page, `erase ${name}`);
     await shot(page, `erase-${name}-${colorScheme}`);
