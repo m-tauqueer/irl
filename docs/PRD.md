@@ -27,7 +27,7 @@ This is an analytics product. Publishing, scheduling and a content calendar are 
 - Use company Google Workspace sign-in, verifying the Google-issued hosted-domain claim. Signing in does not automatically grant access to any company workspace.
 - A connected social profile has one immutable owning scope. Personal history is private; it is not automatically shared when the user joins a company.
 - Prioritize X, then LinkedIn personal profiles and company pages, then Instagram professional accounts. Reddit comes later.
-- Track eligible posts from the deployment cutoff onward. Historical snapshots exist only from observations actually collected; do not synthesize earlier snapshots.
+- Collect eligible posts from the deployment cutoff onward; older posts can be entered by hand. Historical snapshots exist only from observations actually collected; do not synthesize earlier snapshots.
 - Calculate analytics deterministically. The LLM explains structured results and does not compute the authoritative numbers.
 - Use one operator-selected Claude or OpenAI provider and one active deployment key. Initial AI is operator-configured; per-user keys, local models and additional providers are later work.
 - Keep supporting documentation in `docs/`; the repository root contains `AGENTS.md` and normal project entry files.
@@ -103,7 +103,7 @@ Requirement IDs are stable references for implementation and acceptance. Each re
 
 ### Discovery and observations
 
-**FR-016 — Cutoff-aware discovery.** Persist one installation `deploymentCutoff`; each account records `eligiblePostsSince` independently of its actual `trackingStartedAt`. Discover only eligible posts at or after the effective cutoff. Record published time, first-seen time, provider identity and content availability. Reconnection cannot silently reset eligibility. Record gaps/discovery constraints, particularly when collection starts long after deployment.
+**FR-016 — Cutoff-aware discovery.** Persist one installation `deploymentCutoff`; each account records `eligiblePostsSince` independently of its actual `trackingStartedAt`. Discover only eligible posts at or after the effective cutoff. Record published time, first-seen time, provider identity and content availability. The cutoff limits collection only: self-reported posts may be older and are never collected ([decision 0028](decisions/0028-older-self-reported-posts.md)). Reconnection cannot silently reset eligibility. Record gaps/discovery constraints, particularly when collection starts long after deployment.
 
 **FR-017 — Canonical posts.** Deduplicate posts by `(accountId, externalId)`. A retried discovery batch updates safe metadata without duplicating posts or fabricating publication times. Distinguish replies, reposts and supported content/entity types according to the provider contract.
 
@@ -115,7 +115,7 @@ Requirement IDs are stable references for implementation and acceptance. Each re
 
 **FR-021 — Failure and corrections.** Failed or throttled collection does not become a zero snapshot. Preserve counter corrections/decreases and flag them for analytics. Record partial success without discarding valid independent account/post observations.
 
-**FR-022 — Permanent manual path.** Allow Personal owners and workspace owners/admins to register owned posts and enter/import dated metric observations with explicit provenance; members may read those results but cannot write imported metrics. Validate a versioned import schema, profile identity, scope and cutoff. Accept authorized missing/approximate values honestly. Re-import is idempotent; an import cannot manufacture official API authority or access someone else's scope.
+**FR-022 — Permanent manual path.** Allow Personal owners and workspace owners/admins to register owned posts and enter/import dated metric observations with explicit provenance; members may read those results but cannot write imported metrics. Validate a versioned import schema, profile identity and scope. Self-reported posts may be older than the collection cutoff, but not older than the platform. Accept authorized missing/approximate values honestly. Re-import is idempotent; an import cannot manufacture official API authority or access someone else's scope. Hand-made posts can be edited and removed, follower counts can be entered, and many posts can be updated at once. A self-reported reading can be corrected or withdrawn; the original is kept. A second self-reported reading at the same instant is refused with the existing one ([decision 0025](decisions/0025-entry-by-hand.md)).
 
 **FR-022A — Upgrade without identity squatting.** When a manual stub gains an official collector, transactionally verify the canonical platform identity, owning-scope uniqueness and authorship of candidate posts. Preserve every observation's original source. A same-scope existing verified account requires explicit import/reconciliation review; do not silently merge accounts. A foreign-scope conflict gives no identifying detail. Failed identity verification leaves the manual account usable without granting official status.
 
@@ -177,7 +177,7 @@ Requirement IDs are stable references for implementation and acceptance. Each re
 
 **FR-047 — LinkedIn profiles and pages.** Validate personal-profile statistics, member post discovery permissions, organization discovery/statistics, eligible page role, app approval, storage/retention and AI-use policy before implementation claims. Provide capability-specific automated/manual behavior; a publishing connector alone is insufficient.
 
-**FR-048 — Instagram professional accounts.** Select and validate the applicable official Instagram login/API route for Creator/Business accounts, required permissions, app review and available metrics. Treat changes in metric definitions and professional-account status explicitly. Personal accounts are not promised.
+**FR-048 — Instagram professional accounts.** Select and validate the applicable official Instagram login/API route for Creator/Business accounts, required permissions, app review and available metrics. Treat changes in metric definitions and professional-account status explicitly. Personal accounts are not promised. Until a route is accepted, Instagram counts are entered or imported by hand: likes, comments, reposts, views, reach, shares and saves, without an engagement rate.
 
 **FR-049 — Reddit later.** Validate Reddit access approval, own-account discovery, metric definitions, retention and AI-use rules before promising automatic collection. Upvotes, scores, ratios and views are distinct capabilities; unsupported metrics remain unavailable.
 

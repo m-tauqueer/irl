@@ -214,7 +214,7 @@ test("scope, manual identity, verified claim, and same-scope account constraints
   );
   await expectSqlError(
     client,
-    "INSERT INTO posts (id, scope_id, account_id, manual_dedup_key, published_at, discovered_at, metadata_source) VALUES ($1, $2, $3, 'too-early', $4, $4, 'manual')",
+    "INSERT INTO posts (id, scope_id, account_id, manual_dedup_key, published_at, discovered_at, metadata_source) VALUES ($1, $2, $3, 'too-early', $4, $4, 'OFFICIAL_API')",
     ["00000000-0000-4000-8000-000000000034", workspaceScopeId, accountA, "2026-10-06T00:00:00.000Z"],
     "eligible_posts_since",
   );

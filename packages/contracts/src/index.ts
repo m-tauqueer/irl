@@ -25,6 +25,7 @@ export {
   apiErrorBody,
   type ApiErrorBody,
   type ApiErrorCode,
+  type ErrorDetails,
 } from "./errors.js";
 export { parseExternalId, parseScopeId } from "./identifiers.js";
 export {
@@ -47,3 +48,4 @@ export {
   type Quality,
   type VersionEnvelope,
 } from "./metrics.js";
+export * from "./post-metrics.js";

@@ -408,6 +408,7 @@ model Post {
   contentMetadata Json      @default("{}") @map("content_metadata") @db.JsonB
   deletionState   String    @default("ACTIVE") @map("deletion_state")
   metadataSource  String    @map("metadata_source")
+  entryKey        String?   @map("entry_key")
   account         ScopeAccount @relation(fields: [accountId, scopeId], references: [id, scopeId])
   snapshots       PostSnapshot[]
 
@@ -514,6 +515,9 @@ model PostSnapshot {
   bookmarks             BigInt?
   clicks                BigInt?
   profileVisits         BigInt?           @map("profile_visits")
+  shares                BigInt?
+  saves                 BigInt?
+  withdrawn             Boolean           @default(false)
   post                  Post              @relation(fields: [postId, accountId, scopeId], references: [id, accountId, scopeId])
   binding               CollectorBinding  @relation(fields: [bindingId, accountId, scopeId], references: [id, accountId, scopeId])
   collectionRun         CollectionRun     @relation(fields: [collectionRunId, accountId, scopeId], references: [id, accountId, scopeId])
@@ -522,7 +526,7 @@ model PostSnapshot {
 
   @@index([postId, observedAt, id])
   @@index([scopeId, observedAt])
-  // post_snapshots_supersedes_snapshot_id_idx is a partial index (supersedes_snapshot_id IS NOT NULL) in migration SQL.
+  // post_snapshots_supersedes_snapshot_id_key is a partial unique index (supersedes_snapshot_id IS NOT NULL) in migration SQL.
   @@map("post_snapshots")
 }
 
@@ -546,11 +550,16 @@ model AccountSnapshot {
   followers           BigInt?
   following           BigInt?
   totalPosts          BigInt?          @map("total_posts")
+  supersedesSnapshotId String?         @map("supersedes_snapshot_id") @db.Uuid
+  withdrawn           Boolean          @default(false)
+  supersedes          AccountSnapshot? @relation("AccountSnapshotRevision", fields: [supersedesSnapshotId], references: [id], onDelete: NoAction)
+  supersededBy        AccountSnapshot[] @relation("AccountSnapshotRevision")
   account             ScopeAccount     @relation(fields: [accountId, scopeId], references: [id, scopeId])
   binding             CollectorBinding @relation(fields: [bindingId, accountId, scopeId], references: [id, accountId, scopeId])
   collectionRun       CollectionRun    @relation(fields: [collectionRunId, accountId, scopeId], references: [id, accountId, scopeId])
 
   @@index([accountId, observedAt, id])
+  // account_snapshots_supersedes_snapshot_id_key is a partial unique index in migration SQL.
   @@map("account_snapshots")
 }
 

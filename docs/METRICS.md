@@ -53,6 +53,8 @@ Manual exact numbers are self-reported exact values, not API-verified. Keep orig
 
 Manual corrections use an append-only superseding revision, not in-place edits. Select the effective revision visible at knowledgeCutoffAt and avoid double-counting its original at the same measured time. A later correction does not alter a replay whose knowledge boundary predates it.
 
+A self-reported reading can also be withdrawn. The withdrawal supersedes it, holds no value and is never an observation itself: from its learning time on, neither row is used anywhere, and the latest earlier reading applies. Two self-reported readings of one post or follower count cannot both be in effect at the same instant ([decision 0025](decisions/0025-entry-by-hand.md)).
+
 ## 4. Initial engagement definitions
 
 The initial core engagement definition is versioned per platform:
@@ -78,7 +80,7 @@ Instagram notes ([decision 0022](decisions/0022-instagram-route-and-semantics.md
 - Reach and viewers count unique people or accounts. Never sum them across posts or days.
 - Meta's estimated metrics are marked estimated. This is separate from `APPROXIMATE`, which describes rounded displays.
 - An empty response is missing, never 0. Values can be up to 48 hours late.
-- Manually entered Instagram comments are stored in the `replies` counter and labelled Comments. Views, reach, viewers, shares and saves cannot be entered yet, so Instagram core engagement is unavailable.
+- Manually entered Instagram comments are stored in the `replies` counter and labelled Comments. Views, reach, shares and saves can be entered and imported by hand, each as its own count; viewers cannot. Core engagement and every engagement rate stay unavailable for Instagram: its formula is still not confirmed.
 
 X quotes and bookmarks are additional useful metrics, displayed separately. A future expanded engagement definition can include them, but cannot silently change historical core engagement.
 
@@ -195,6 +197,8 @@ Rate percentiles require compatible engagement numerator/denominator definitions
 
 ## 9. Follower growth and attribution
 
+Counts entered by hand and collected counts are separate sources. The change uses the source of the latest count in the range and starts from the same source; it never spans both. Corrections and withdrawals apply as in section 3.
+
 For account observations:
 
 ~~~text
@@ -217,6 +221,7 @@ If a provider later exposes post-attributed follows, introduce a separate verifi
 - Window growth requires a valid start/end observation per post; posts published inside the window need explicit first-observation coverage, not an invented starting zero.
 - Use ratio of summed valid numerator and denominator for weighted aggregate engagement rate; do not take a simple mean of post percentages.
 - Keep missing-denominator posts outside that aggregate and report excluded count.
+- Which counts may be added up is part of the shared list in `packages/contracts/src/post-metrics.ts`. Reach is not one of them.
 - Do not combine unique reach across posts/accounts as unique people, or blend incompatible platforms under one unlabeled views metric.
 
 ## 11. Charts and freshness
@@ -228,6 +233,8 @@ Do not fill failed/missed collection with 0. Preserve distinct sources and gaps.
 Show latest observedAt, collection state, source and approximation. Stale data is usable but visibly stale. A newly connected post with one snapshot has a current count and a one-point chart; its velocity/acceleration remain unavailable.
 
 Expose account/post tracking start and publication cutoff. Earlier content or history is not silently included.
+
+A self-reported post may be older than the cutoff ([decision 0028](decisions/0028-older-self-reported-posts.md)). Its history starts at its first reading: no growth is stated before it, and same-age comparison still needs readings at that age.
 
 ## 12. Result contract
 
@@ -296,5 +303,5 @@ Compatibility segments are explicit:
 
 No ingestion path classifies post kind yet, so posts are `unclassified` and pooled; X discovery keeps originals and quotes together. A chosen reference count below an earlier count of the same post is a counter decrease and is excluded.
 
-Deletion, merge and a replaced publication time are current state, not versioned by knowledge time. A recomputation after one of them can therefore differ from a saved report, which keeps its original facts and evidence ids.
+Deletion, merge and a replaced or edited publication time are current state, not versioned by knowledge time. A recomputation after one of them can therefore differ from a saved report, which keeps its original facts and evidence ids.
 

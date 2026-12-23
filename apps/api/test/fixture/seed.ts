@@ -159,7 +159,7 @@ export async function seedFixture(pool: pg.Pool, now: Date): Promise<FixtureIds>
   const approx = await post("approximate", manual, at(4 * 24), "behind-the-scenes");
   await snap(manual, approx, at(4 * 24 - 2), { likes: "310", impressions: { approx: "9.8K" } }, { manual: true });
   await snap(manual, approx, at(3 * 24), { likes: { approx: "1.2K" }, impressions: { approx: "31K" } }, { manual: true });
-  await snap(manual, approx, at(2 * 24), { likes: "1490", impressions: "40210", replies: "52", reposts: "38" }, { manual: true });
+  ids.snapshots.approximate = await snap(manual, approx, at(2 * 24), { likes: "1490", impressions: "40210", replies: "52", reposts: "38" }, { manual: true });
   const corrected = await post("corrected", manual, at(6 * 24), "press-quote");
   await snap(manual, corrected, at(6 * 24 - 3), { likes: "100", replies: "9", reposts: "4", impressions: "3000" }, { manual: true });
   ids.snapshots.wrong = await snap(manual, corrected, at(5 * 24), { likes: "2050", replies: "21", reposts: "11", impressions: "7400" }, { manual: true });

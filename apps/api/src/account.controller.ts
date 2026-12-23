@@ -2,17 +2,12 @@ import { Controller, Get, Inject, Param, Post, Query, Req, Res } from "@nestjs/c
 import { loadOperatorConfig } from "@ca/config";
 import { ContractError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
-import { collectionStatus, outboundHold, providerAllowanceState, providerUsageSummary, addManualObservation, authorize, beginOAuthAttempt, createManualPost, createManualStub, credentialKeyring, disconnectVerifiedAccount, decideAccountReview, listAccountHealth, listAccountReviews, listScopePosts, verifySavedLogin, parseImportCount, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
+import { collectionStatus, outboundHold, providerAllowanceState, providerUsageSummary, authorize, beginOAuthAttempt, createManualStub, credentialKeyring, disconnectVerifiedAccount, decideAccountReview, listAccountHealth, listAccountReviews, listScopePosts, verifySavedLogin, postSeries, saveXLogin, xAuthorizationUrl } from "@ca/identity";
 import { X_ADAPTER_VERSION, missingCapabilities, postCountsPurpose, supportsPurpose, type CollectorRegistry, type IdentityEvidenceAdapter } from "@ca/domain";
 import { requestAccountRefresh } from "@ca/queue";
 import { COLLECTOR_REGISTRY, X_IDENTITY } from "./collector-registry.js";
 import { ApiDatabase } from "./database.service.js";
-import { authenticatedSession, authenticatedUser, textField, uuid, type ApiRequest } from "./http-contract.js";
-
-function optionalText(value: unknown, max: number): string | undefined {
-  if (value === undefined || value === null || value === "") return undefined;
-  return textField(value, max);
-}
+import { authenticatedSession, authenticatedUser, optionalText, textField, uuid, type ApiRequest } from "./http-contract.js";
 
 const MAX_MATCHES = 5;
 /** `post.<id>` fields hold the X address or number of a post entered by hand. Blank ones are left out. */
@@ -45,8 +40,9 @@ export class AccountController {
       actorUserId,
       scopeId: uuid(id),
       platform: textField(request.body?.platform, 32),
-      displayHandle: optionalText(request.body?.displayHandle, 80),
+      displayHandle: optionalText(request.body?.displayHandle, 300),
       displayName: optionalText(request.body?.displayName, 120),
+      allowDuplicate: request.body?.allowDuplicate === true || request.body?.allowDuplicate === "true",
     });
   }
 
@@ -178,57 +174,6 @@ export class AccountController {
     const allowance = await providerAllowanceState(pool, { provider: "x", paidCollectionEnabled: config.paidCollectionEnabled, ...(spending ? { spending } : {}) });
     const held = (await outboundHold(pool)) !== null;
     return { outboundHeld: held, accounts: accounts.map((account) => ({ ...account, source: this.sourceOf(account.adapterVersion) })), usage, allowance: { x: allowance }, connectable: { x: Boolean(config.xClientId && config.xClientSecret) }, checkable: { x: this.xIdentity !== null } };
-  }
-
-  @Post("scopes/:scopeId/accounts/:accountId/posts")
-  async createPost(@Param("scopeId") id: string, @Param("accountId") accountId: string, @Req() request: ApiRequest) {
-    const pool = this.database.getPool();
-    const actorUserId = await authenticatedUser(pool, request, true);
-    const scopeId = uuid(id);
-    const created = await createManualPost(pool, {
-      actorUserId,
-      scopeId,
-      accountId: uuid(accountId),
-      dedupKey: textField(request.body?.dedupKey, 120),
-      publishedAt: optionalText(request.body?.publishedAt, 40) ?? null,
-    });
-    return { ...created, scopeId };
-  }
-
-  @Post("scopes/:scopeId/posts/:postId/observations")
-  async observePost(@Param("scopeId") id: string, @Param("postId") postId: string, @Req() request: ApiRequest) {
-    const scopeId = uuid(id);
-    const post = uuid(postId);
-    const pool = this.database.getPool();
-    // Permission first: an outsider gets the same refusal whether or not the post exists.
-    const actorUserId = await authenticatedUser(pool, request, true);
-    await withTransaction(pool, (client) => authorize(client, actorUserId, scopeId, "import_metrics"));
-    const found = await pool.query<{ account_id: string }>("SELECT account_id FROM posts WHERE id = $1 AND scope_id = $2", [post, scopeId]);
-    const accountId = found.rows[0]?.account_id;
-    if (!accountId) throw new ContractError("NOT_FOUND");
-    return this.observe(scopeId, accountId, post, request);
-  }
-
-  @Post("scopes/:scopeId/accounts/:accountId/posts/:postId/observations")
-  async observe(@Param("scopeId") id: string, @Param("accountId") accountId: string, @Param("postId") postId: string, @Req() request: ApiRequest) {
-    const pool = this.database.getPool();
-    const actorUserId = await authenticatedUser(pool, request, true);
-    // The import rules: blank is missing (never zero), an integer is exact, `1.2K` stays an approximate display.
-    const metrics = (["likes", "replies", "reposts", "impressions"] as const).flatMap((name) => {
-      const value = optionalText(request.body?.[name], 32);
-      return value === undefined ? [] : [parseImportCount(value, name)];
-    });
-    if (metrics.length === 0) throw new ContractError("VALIDATION_ERROR");
-    return addManualObservation(pool, {
-      actorUserId,
-      scopeId: uuid(id),
-      accountId: uuid(accountId),
-      postId: uuid(postId),
-      observedAt: textField(request.body?.observedAt, 40),
-      collectedAt: new Date().toISOString(),
-      observationKey: textField(request.body?.observationKey, 120),
-      metrics,
-    });
   }
 
   @Get("scopes/:scopeId/posts")

@@ -51,6 +51,7 @@ export function formatAgo(iso: string, now: string | number | Date): string {
 
 export const METRIC_LABEL: Record<string, string> = {
   impressions: "Impressions", likes: "Likes", replies: "Replies", reposts: "Reposts", core_engagements: "Core engagements", followers: "Followers",
+  views: "Views", reach: "Reach", shares: "Shares", saves: "Saves", quotes: "Quotes", bookmarks: "Bookmarks",
 };
 
 const REASONS: Record<string, string> = {
@@ -77,6 +78,10 @@ const REASONS: Record<string, string> = {
   FEWER_THAN_THREE_COMPATIBLE_OBSERVATIONS: "fewer than three comparable observations",
   NO_COMPATIBLE_EARLIER_OBSERVATION: "no earlier observation from the same source",
   NO_EXACT_OBSERVATION: "no exact observation",
+  NO_CURRENT_INTERVAL: "a speed needs two readings of this post from the same source",
+  NO_EXACT_CURRENT_OBSERVATION: "this post has no exact count to compare yet",
+  CURRENT_COUNTER_DECREASE: "the count went down between this post's last two readings",
+  NEGATIVE_AGE: "a reading is from before the post was published",
   NO_OBSERVATION_AT_AGE: "no observation at that age",
   COUNTER_DECREASE: "the count went down",
   INTERVAL_MISMATCH: "the interval length differs",

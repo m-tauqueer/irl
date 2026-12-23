@@ -47,7 +47,7 @@ These paths are planned, not created by the documentation task. Keep packages co
 - Every application schema change is a versioned migration. Production startup does not run destructive schema synchronization.
 - Pinned on 2026-10-07 after checking current npm metadata: Node engines `>=22.12.0` (validated on Node `v26.7.0`), Next.js `16.4.0`, React `19.3.0`, NestJS `12.1.2`, TypeScript `5.9.3`. Prisma `7.10.0` and pg-boss `12.37.0` are the selected GA versions for later P01 tasks. Prisma CLI `latest` was still the `8.0.0-rc.20` release candidate, so the foundation stays on the Prisma 7 GA line. The lockfile records the installed set.
 
-Persist one InstallationConfig identity and `deploymentCutoffAt` during first installation. An environment hint initializes it once. Restarts, new scopes, and reconnects do not replace it. v1 has no cutoff override and no pre-cutoff import switch. At account creation, copy that instant into `ScopeAccount.eligiblePostsSince`. Compare post `publishedAt` with `eligiblePostsSince`. `trackingStartedAt` is the first real tracking time and is not a publication cutoff. Contract version: [observation-manual-stub-v1](evidence/observation-manual-stub-v1.md).
+Persist one InstallationConfig identity and `deploymentCutoffAt` during first installation. An environment hint initializes it once. Restarts, new scopes, and reconnects do not replace it. v1 has no cutoff override. The cutoff applies to collected posts; self-reported ones may be older ([decision 0028](decisions/0028-older-self-reported-posts.md)). At account creation, copy that instant into `ScopeAccount.eligiblePostsSince`. Compare a collected post's `publishedAt` with `eligiblePostsSince`. `trackingStartedAt` is the first real tracking time and is not a publication cutoff. Contract version: [observation-manual-stub-v1](evidence/observation-manual-stub-v1.md).
 
 ## 3. Canonical terminology and identity
 
@@ -116,9 +116,9 @@ Credential access never returns through public DTOs. Jobs contain credential IDs
 - CollectionRun: id; scopeId; accountId; trigger; actorUserId nullable; idempotencyKey; generation; state; checkpoints; startedAt/finishedAt; result counts; redacted failure reason.
 - RequestAttempt: runId; endpoint family; attempt identity; dispatchedAt; outcome; resource estimate; rate-limit metadata; budget reservation IDs; reconciliation state.
 
-Post uniqueness is accountId plus verified externalPostId. Add a separate local deduplication key for manual posts; do not invent official IDs from arbitrary text.
+Post uniqueness is accountId plus verified externalPostId. Add a separate local deduplication key for manual posts, unique among the account's active posts; do not invent official IDs from arbitrary text.
 
-Common cumulative PostSnapshot columns are nullable: impressions, views, reach, likes, replies, comments, reposts, quotes, bookmarks, clicks, and profileVisits. AccountSnapshot common columns are nullable followers, following, and totalPosts.
+Common cumulative PostSnapshot columns are nullable: impressions, views, reach, likes, replies, comments, reposts, quotes, bookmarks, shares, saves, clicks, and profileVisits. AccountSnapshot common columns are nullable followers, following, and totalPosts.
 
 Use versioned JSONB for additional provider metrics and per-metric metadata. Metadata specifies availability, measurement semantics, unit, provider field, approximation, and policy classification. Typed columns and metadata must agree: exact measured zero is 0 with PRESENT; unavailable is NULL with a reason, never 0.
 
@@ -128,7 +128,7 @@ Lifetime counters, interval aggregates, and point-in-time account values are dis
 
 observationKey is unique for the captured resource and response event. Retrying database persistence reuses it. A new provider fetch is a new event even if its counters happen to equal the previous event.
 
-Manual corrections append a same-subject replacement with supersedesSnapshotId and audit attribution; they never update the original counter in place. Only permitted manual/import observations can be corrected by a user. Analytics selects the effective revision known at knowledgeCutoffAt, so original report replays keep their original evidence. Provider counter decreases at a later time remain independent measured observations, not manual revisions.
+Manual corrections append a same-subject replacement with supersedesSnapshotId and audit attribution; they never update the original counter in place. Only permitted manual/import observations can be corrected by a user. Analytics selects the effective revision known at knowledgeCutoffAt, so original report replays keep their original evidence. A withdrawal is a replacement with `withdrawn` set and no values; analytics then uses neither row. AccountSnapshot has the same two columns. Provider counter decreases at a later time remain independent measured observations, not manual revisions.
 
 All scoped children carry scopeId. Enforce composite foreign keys such as (postId, scopeId) and (accountId, scopeId), backed by unique parent keys. Provider payloads cannot choose a different scope. Use raw SQL migrations for constraints Prisma cannot express.
 
@@ -302,7 +302,7 @@ Display abbreviations such as 1.2K remain approximate; do not convert them into 
 
 Duplicates use import identity plus row hash/observation key. Preview reports additions, duplicates, excluded rows and ownership conflicts. Commit is scoped, idempotent, and audited. Personal owners and workspace `OWNER`/`ADMIN` may create manual accounts, import, and append corrections. A workspace `MEMBER` cannot. No v1 setting grants members metric writes.
 
-Current observations for posts older than `eligiblePostsSince` are excluded. v1 has no import override. A post published at the cutoff instant is eligible. Unknown `publishedAt` is excluded. Commit a series row only when `observedAt >= publishedAt` for post metrics and `collectedAt >= observedAt`.
+Collected observations for posts older than `eligiblePostsSince` are excluded; self-reported ones are accepted (decision 0028). A post published at the cutoff instant is eligible. Unknown `publishedAt` is excluded. Commit a series row only when `observedAt >= publishedAt` for post metrics and `collectedAt >= observedAt`.
 
 Treat post text/comments as untrusted content. Escape rendering; do not execute imported formulas or HTML.
 

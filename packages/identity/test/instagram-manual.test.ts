@@ -74,7 +74,7 @@ test("Instagram takes comments but never impressions, by entry, import or correc
 
     const preview = await previewImportBatch(pool, { actorUserId: owner, scopeId, accountId, format: IMPORT_FORMAT, now: NOW, content: [HEADER, `${postId},2026-10-10T12:00:00Z,r1,5,1,,900`, `${postId},2026-10-10T13:00:00Z,r2,5,1,,`].join("\n") });
     assert.equal(preview.summary.additions, 1);
-    assert.deepEqual(preview.summary.excluded.map((item) => [item.row, item.reason]), [[2, "INVALID_METRIC"]]);
+    assert.deepEqual(preview.summary.excluded.map((item) => [item.row, item.reason]), [[2, "UNSUPPORTED_METRIC"]]);
 
     const at = new Date("2026-10-10T14:00:00Z");
     const facts = await loadPostAnalytics(pool, { actorUserId: owner, scopeId, postId, asOf: at, knowledgeCutoffAt: at });

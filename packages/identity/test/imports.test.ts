@@ -162,11 +162,14 @@ test("import preview separates additions from excluded rows, and one atomic comm
 
   // An import never matches a hand-entered observation with the same key: lineage stays separate.
   await addManualObservation(pool, { actorUserId: owner, scopeId, accountId, postId: post, observedAt: "2026-10-10T16:00:00Z", collectedAt: "2026-10-10T16:00:01Z", observationKey: "m1", metrics: [{ name: "likes", availability: "PRESENT", quality: "EXACT", value: "2" }] });
-  const sameKey = await preview(owner, `${HEADER}\n${post},2026-10-10T16:00:00Z,m1,2,,,`, new Date(NOW.getTime() + 120_000));
+  // At the same time it would contradict that reading, so it is left out and named; at another time it is added.
+  const sameTime = await preview(owner, `${HEADER}\n${post},2026-10-10T16:00:00Z,m1,2,,,`, new Date(NOW.getTime() + 120_000));
+  assert.deepEqual(sameTime.summary.excluded, [{ row: 2, reason: "READING_EXISTS" }]);
+  const sameKey = await preview(owner, `${HEADER}\n${post},2026-10-10T17:00:00Z,m1,2,,,`, new Date(NOW.getTime() + 120_000));
   assert.deepEqual([sameKey.summary.additions, sameKey.summary.alreadyImported], [1, 0]);
   await commitImportBatch(pool, { actorUserId: owner, scopeId, importId: sameKey.importId, expectedAdditions: 1, acceptExcluded: false, now: new Date(NOW.getTime() + 150_000) });
-  const lineage = await pool.query("SELECT source_kind FROM post_snapshots WHERE post_id = $1 AND observed_at = '2026-10-10T16:00:00Z' ORDER BY source_kind::text", [post]);
-  assert.deepEqual(lineage.rows.map((row) => row.source_kind), ["MANUAL", "IMPORT"].sort());
+  const lineage = await pool.query("SELECT source_kind FROM post_snapshots WHERE post_id = $1 AND observed_at >= '2026-10-10T16:00:00Z' ORDER BY source_kind::text", [post]);
+  assert.deepEqual(lineage.rows.map((row) => row.source_kind), ["IMPORT", "MANUAL"]);
 
   // A post deleted after preview fails the whole commit; nothing is written.
   const pending = await preview(owner, `${HEADER}\n${post},2026-10-10T15:00:00Z,r20,20,,,\n${second},2026-10-12T15:00:00Z,r21,8,,,`, new Date(NOW.getTime() + 120_000));
