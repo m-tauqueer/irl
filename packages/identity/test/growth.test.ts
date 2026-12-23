@@ -109,8 +109,11 @@ test("the previous period is read as of its own end and compared only when both 
   await post(pool, own, day(5));
   const thin = likesOf((await scopeOverview(pool, { actorUserId: owner, scopeId, ...range })).previousPeriod.totals[0]!);
   assert.deepEqual([thin.previous, thin.status, thin.changePercent], [{ value: "200", coverage: 0.5 }, "PREVIOUS_COVERAGE_TOO_LOW", null]);
-  // An account whose posts are only kept from 5 November cannot show the whole earlier period.
+  // Collection starts on 5 November. An account kept by hand is not limited by that (decision 0028), so nothing changes.
   await pool.query("UPDATE scope_accounts SET eligible_posts_since = $2 WHERE id = $1", [own.id, day(5)]);
+  assert.equal(likesOf((await scopeOverview(pool, { actorUserId: owner, scopeId, ...range })).previousPeriod.totals[0]!).status, "PREVIOUS_COVERAGE_TOO_LOW");
+  // Once posts are collected, those from before the start are missing from the earlier period unless somebody typed them in.
+  await pool.query("INSERT INTO posts (id, scope_id, account_id, external_post_id, published_at, discovered_at, metadata_source) VALUES (gen_random_uuid(), $1, $2, 'collected-1', $3, $3, 'OFFICIAL_API')", [scopeId, own.id, day(9)]);
   assert.equal(likesOf((await scopeOverview(pool, { actorUserId: owner, scopeId, ...range })).previousPeriod.totals[0]!).status, "PREVIOUS_NOT_TRACKED");
   // Before the year 2000 there is no earlier period at all, and that is not an error.
   assert.deepEqual((await scopeOverview(pool, { actorUserId: owner, scopeId, from: at("2000-01-02T00:00:00Z"), to: at("2000-06-01T00:00:00Z"), knowledgeCutoffAt: day(16) })).previousPeriod.totals, []);

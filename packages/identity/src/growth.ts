@@ -122,12 +122,12 @@ async function previousPeriod(client: pg.PoolClient, input: Omit<OverviewInput, 
   const window = { from: new Date(input.from.getTime() - length), to: new Date(input.from.getTime() - 1) };
   const described = { from: window.from.toISOString(), to: window.to.toISOString() };
   if (length < HOUR_MS || window.from.getTime() < EARLIEST_ANALYTICS_INSTANT) return { window: described, minimumCoverage: PERIOD_MIN_COVERAGE, totals: [], followers: [] };
-  const eligible = await client.query<{ id: string; platform: string; eligible_posts_since: Date }>("SELECT id, platform, eligible_posts_since FROM scope_accounts WHERE scope_id = $1 AND id = ANY($2::uuid[])", [input.scopeId, current.selection.accounts.map((item) => item.accountId)]);
+  const eligible = await client.query<{ id: string; platform: string; eligible_posts_since: Date }>("SELECT id, platform, eligible_posts_since FROM scope_accounts WHERE scope_id = $1 AND id = ANY($2::uuid[]) AND EXISTS (SELECT 1 FROM posts WHERE posts.account_id = scope_accounts.id AND posts.scope_id = $1 AND posts.metadata_source NOT IN ('MANUAL', 'IMPORT'))", [input.scopeId, current.selection.accounts.map((item) => item.accountId)]);
   const platforms = current.lifetime.map((group) => group.platform);
   const before = await lifetimeTotals(client, { ...input, ...window }, platforms);
   const totals = current.lifetime.map((group, index) => {
     const earlier = before[index]!;
-    // Posts from before an account's own start are never stored, so an earlier period cannot be complete.
+    // Collection leaves out posts from before an account's start. One kept by hand has no such limit (decision 0028).
     const untracked = eligible.rows.some((item) => item.platform === group.platform && item.eligible_posts_since.getTime() > window.from.getTime());
     const compare = (now: PeriodSide, then: PeriodSide): Compared => {
       const result = comparePeriods(now, then);

@@ -10,7 +10,7 @@ const share = (value: number): string => `${Math.floor(value * 100)}%`;
 export function comparedWords(item: Compared, previous: string, unit: "posts" | "days"): string {
   if (item.status === "AVAILABLE") return `${item.changePercent! > 0 ? "+" : ""}${formatRate(item.changePercent!)}%, was ${formatCount(item.previous.value!)}`;
   const why: Record<string, string> = {
-    NO_CURRENT_VALUE: "nothing to compare", NO_PREVIOUS_VALUE: "it has no counts", PREVIOUS_NOT_ABOVE_ZERO: `it was ${formatCount(item.previous.value ?? "0")}`, PREVIOUS_NOT_TRACKED: "tracking started later",
+    NO_CURRENT_VALUE: "nothing to compare", NO_PREVIOUS_VALUE: "it has no counts", PREVIOUS_NOT_ABOVE_ZERO: `it was ${formatCount(item.previous.value ?? "0")}`, PREVIOUS_NOT_TRACKED: "collection started later",
     CURRENT_COVERAGE_TOO_LOW: unit === "posts" ? `only ${share(item.current.coverage)} of these posts have a count` : `readings cover ${share(item.current.coverage)} of this range`,
     PREVIOUS_COVERAGE_TOO_LOW: unit === "posts" ? `only ${share(item.previous.coverage)} of its posts had a count` : `readings cover ${share(item.previous.coverage)} of it`,
   };
