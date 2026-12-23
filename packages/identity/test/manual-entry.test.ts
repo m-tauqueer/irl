@@ -10,8 +10,8 @@ import { ContractError, countersFor } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
 import { EVIDENCE_LIMITS, modelInput, readCounts, type MetricDraft } from "@ca/domain";
 import {
-  IMPORT_FORMAT, IMPORT_FORMAT_V2, addFollowerReading, addPostReading, audienceChange, commitImportBatch, correctFollowerReading, correctPostReading, createManualPost, createManualStub, createWorkspace, editManualPost,
-  exportScope, listAccountHealth, listPostFacts, listPostObservations, listQuickUpdate, loadPostAnalytics, previewImportBatch, removeManualPost, renameAccountDisplay, saveQuickUpdate, scopeOverview, withdrawFollowerReading, withdrawPostReading,
+  IMPORT_FORMAT, IMPORT_FORMAT_V2, addFollowerReading, addPostReading, audienceChange, commitDiscoveryPage, commitImportBatch, correctFollowerReading, correctPostReading, createManualPost, createManualStub, createWorkspace, editManualPost,
+  exportScope, listAccountHealth, listPostFacts, listPollCandidates, listPostObservations, listQuickUpdate, loadPostAnalytics, previewImportBatch, removeManualPost, renameAccountDisplay, saveQuickUpdate, scopeOverview, withdrawFollowerReading, withdrawPostReading,
 } from "../src/index.js";
 import { loadReportEvidence } from "../src/report-evidence.js";
 
@@ -116,7 +116,7 @@ test("a post and its first counts are stored together or not at all", async () =
   await assert.rejects(create({ post: "https://x.com/bo_makes/status/42" }), refused("CONFLICT", "NAME_TAKEN"));
   await assert.rejects(create({}), refused("VALIDATION_ERROR", "POST_MISSING"));
   await assert.rejects(create({ post: "https://user:pass@x.com/a" }), refused("VALIDATION_ERROR", "INVALID_LINK"));
-  await assert.rejects(create({ dedupKey: "early", publishedAt: "2026-10-06T23:59:59Z" }), refused("VALIDATION_ERROR", "BEFORE_TRACKING", { trackingSince: TRACKING }));
+  await assert.rejects(create({ dedupKey: "early", publishedAt: "2006-03-20T23:59:59Z" }), refused("VALIDATION_ERROR", "BEFORE_PLATFORM", { platform: "x", earliest: "2006-03-21T00:00:00.000Z" }));
   // One minute of clock difference is allowed, as elsewhere.
   await assert.rejects(create({ dedupKey: "future", publishedAt: "2026-10-20T12:01:01Z" }), refused("VALIDATION_ERROR", "FUTURE_PUBLICATION"));
   await create({ dedupKey: "fast clock", publishedAt: "2026-10-20T12:00:59Z" });
@@ -232,7 +232,7 @@ test("a post typed in by hand can be edited; its time never passes a reading, by
   assert.deepEqual(await row(), { name: "Named at last", url: "https://instagram.com/p/xyz", content: { text: "Words" }, published_at: new Date("2026-10-14T10:00:00Z") });
   await edit(undated, { text: "", url: null });
   assert.deepEqual([(await row()).url, (await row()).content, (await row()).name], [null, {}, "Named at last"]);
-  for (const [changes, reason] of [[{ publishedAt: "2026-10-01T00:00:00Z" }, "BEFORE_TRACKING"], [{ publishedAt: "2099-01-01T00:00:00Z" }, "FUTURE_PUBLICATION"], [{ name: " " }, "NAME_MISSING"], [{ name: "n".repeat(121) }, "NAME_TOO_LONG"], [{ url: "javascript:alert(1)" }, "INVALID_LINK"]] as const) await assert.rejects(edit(undated, changes), refused("VALIDATION_ERROR", reason));
+  for (const [changes, reason] of [[{ publishedAt: "0206-10-01T00:00:00Z" }, "BEFORE_PLATFORM"], [{ publishedAt: "2099-01-01T00:00:00Z" }, "FUTURE_PUBLICATION"], [{ name: " " }, "NAME_MISSING"], [{ name: "n".repeat(121) }, "NAME_TOO_LONG"], [{ url: "javascript:alert(1)" }, "INVALID_LINK"]] as const) await assert.rejects(edit(undated, changes), refused("VALIDATION_ERROR", reason));
   const other = await newPost();
   await assert.rejects(edit(other, { name: "Named at last" }), refused("CONFLICT", "NAME_TAKEN"));
   await assert.rejects(edit(undated, { name: "x" }, member), refused("INSUFFICIENT_ROLE"));
@@ -423,6 +423,160 @@ test("a quick update stores all rows or none, names each refused row, and marks 
   await assert.rejects(save([{ postId: day, values: { likes: "11" } }], { observationKey: "quick-2" }), refused("VALIDATION_ERROR", "ROWS_REFUSED"));
 });
 
+test("review: a withdrawn reading leaves no time behind in reports, last-entry times or discovery", async () => {
+  const { accountId } = await createManualStub(pool, { actorUserId: owner, scopeId, platform: "x", displayHandle: "review_truth" });
+  const postId = await newPost(accountId, "2026-10-20T00:00:00.000Z");
+  const good = "2026-10-20T05:00:00.000Z";
+  await add(postId, good, { likes: "5" }, { now: new Date("2026-10-20T05:00:01Z") });
+  const last = async () => (await listAccountHealth(pool, { actorUserId: owner, scopeId })).find((account) => account.accountId === accountId)!.lastManualEntryAt;
+  const entered = await last();
+  const slip = await add(postId, "2026-10-25T00:00:00Z", { likes: "9" });
+  await withdrawPostReading(pool, { actorUserId: owner, scopeId, postId, snapshotId: slip.snapshotId });
+  const follower = await addFollowerReading(pool, { actorUserId: owner, scopeId, accountId, observedAt: "2026-10-26T00:00:00Z", observationKey: "rt", metrics: readCounts({ followers: "5" }, ["followers"]) });
+  await withdrawFollowerReading(pool, { actorUserId: owner, scopeId, accountId, snapshotId: follower.snapshotId });
+  for (const subject of [{ type: "post", postId } as const, { type: "account_period", accountId, from: "2026-10-19", to: "2026-10-31" } as const]) {
+    const { result, boundary } = await withTransaction(pool, (client) => loadReportEvidence(client, { scopeId, subject, now: new Date() }));
+    assert.equal(boundary?.asOf.toISOString(), good, subject.type);
+    assert.ok(result.ok && result.bundle.asOf === good);
+  }
+  assert.equal(await last(), entered);
+  await withdrawPostReading(pool, { actorUserId: owner, scopeId, postId, snapshotId: (await stored(postId))[0].id });
+  assert.equal(await last(), null);
+});
+
+test("review: only a hand-made account is renamed, and a twin is asked about first", async () => {
+  const [one, two] = [await createManualStub(pool, { actorUserId: owner, scopeId, platform: "x", displayHandle: "twin_one" }), await createManualStub(pool, { actorUserId: owner, scopeId, platform: "x", displayHandle: "twin_two" })];
+  const rename = (displayHandle: string, extra: object = {}) => renameAccountDisplay(pool, { actorUserId: owner, scopeId, accountId: two.accountId, displayHandle, ...extra });
+  await assert.rejects(rename("@Twin_One", { allowDuplicate: false }), refused("CONFLICT", "LIKELY_DUPLICATE", { accountId: one.accountId }));
+  await rename("Twin_Two", { allowDuplicate: false });
+  await rename("twin_one", { allowDuplicate: true });
+  const profile = randomUUID();
+  await pool.query("INSERT INTO social_profiles (id, platform, identity_namespace, external_account_id, entity_type, verified_at) VALUES ($1, 'x', 'x', $1::uuid::text, 'profile', now())", [profile]);
+  await pool.query("UPDATE scope_accounts SET identity_status = 'VERIFIED', connection_status = 'ACTIVE', social_profile_id = $2 WHERE id = $1", [two.accountId, profile]);
+  await assert.rejects(rename("someone_else"), refused("CONFLICT", "NAME_FROM_PLATFORM"));
+});
+
+test("review: a clock 40 seconds fast adds a post published and read just now", async () => {
+  const now = new Date("2026-10-28T12:00:00.000Z"), ahead = "2026-10-28T12:00:40.000Z";
+  const { postId, snapshotId } = await createManualPost(pool, { actorUserId: owner, scopeId, accountId: x, dedupKey: "fast both", publishedAt: ahead, now, reading: { observedAt: ahead, observationKey: "fb", metrics: counts({ likes: "1" }) } });
+  const row = (await pool.query("SELECT published_at, observed_at FROM posts JOIN post_snapshots s ON s.post_id = posts.id WHERE posts.id = $1 AND s.id = $2", [postId, snapshotId])).rows[0];
+  assert.deepEqual([row.published_at, row.observed_at], [now, now]);
+});
+
+test("review: a withdrawn imported row is named, and comes back only when asked", async () => {
+  const postId = await newPost(x, "2026-10-21T00:00:00.000Z");
+  const content = `post_id,observed_at,observation_key,likes\n${postId},2026-10-21T01:00:00Z,back,7\n`;
+  const check = (extra: object = {}) => previewImportBatch(pool, { actorUserId: owner, scopeId, accountId: x, format: IMPORT_FORMAT_V2, content, ...extra });
+  const commit = async (importId: string) => commitImportBatch(pool, { actorUserId: owner, scopeId, importId, expectedAdditions: 1, acceptExcluded: true });
+  await commit((await check()).importId);
+  const value = async () => (await facts(postId)).value;
+  // Twice, because a row brought back can be withdrawn again.
+  for (let round = 0; round < 2; round += 1) {
+    assert.equal(await value(), "7");
+    assert.equal((await check()).summary.alreadyImported, 1);
+    const live = (await listPostObservations(pool, { actorUserId: owner, scopeId, postId, asOf: new Date(), knowledgeCutoffAt: new Date() })).items[0]!.snapshotId;
+    await withdrawPostReading(pool, { actorUserId: owner, scopeId, postId, snapshotId: live });
+    const seen = await check();
+    assert.deepEqual([seen.summary.additions, seen.summary.alreadyImported, seen.summary.excluded], [0, 0, [{ row: 2, reason: "WITHDRAWN" }]]);
+    const back = await check({ restoreWithdrawn: true });
+    assert.equal(back.summary.additions, 1);
+    assert.deepEqual((await commit(back.importId)).inserted, 1);
+  }
+  // Withdrawn and then typed in again by hand: the import does not add a second one.
+  const live = (await listPostObservations(pool, { actorUserId: owner, scopeId, postId, asOf: new Date(), knowledgeCutoffAt: new Date() })).items[0]!.snapshotId;
+  await withdrawPostReading(pool, { actorUserId: owner, scopeId, postId, snapshotId: live });
+  await add(postId, "2026-10-21T01:00:00Z", { likes: "8" });
+  assert.equal((await check({ restoreWithdrawn: true })).summary.excluded[0]?.reason, "READING_EXISTS");
+});
+
+test("review: adding a post again after a lost answer gives the first result", async () => {
+  const create = (likes: string, observationKey = "lost-answer", dedupKey = "lost") => createManualPost(pool, { actorUserId: owner, scopeId, accountId: x, dedupKey, publishedAt: "2026-10-22T00:00:00Z", entryKey: observationKey, reading: { observedAt: "2026-10-22T01:00:00Z", observationKey, metrics: counts({ likes }) } } as Parameters<typeof createManualPost>[1]);
+  const [first, second] = await Promise.all([create("5"), create("5")]);
+  assert.deepEqual(second, first);
+  assert.ok(first!.snapshotId);
+  assert.deepEqual(await create("5"), first);
+  await assert.rejects(create("6"), refused("CONFLICT", "NAME_TAKEN"));
+  await assert.rejects(create("5", "another"), refused("CONFLICT", "NAME_TAKEN"));
+  // The key belongs to one account.
+  const bare = { actorUserId: owner, scopeId, dedupKey: "bare", entryKey: "bare" };
+  const a = await createManualPost(pool, { ...bare, accountId: x } as Parameters<typeof createManualPost>[1]);
+  assert.deepEqual(await createManualPost(pool, { ...bare, accountId: x } as Parameters<typeof createManualPost>[1]), a);
+  assert.notEqual((await createManualPost(pool, { ...bare, accountId: linkedin } as Parameters<typeof createManualPost>[1])).postId, a.postId);
+});
+
+test("review: a reading has one successor, whoever writes it", async () => {
+  const postId = await newPost(linkedin, "2026-10-23T00:00:00.000Z");
+  const first = await add(postId, "2026-10-23T01:00:00Z", { likes: "5" });
+  await correctPostReading(pool, { actorUserId: owner, scopeId, postId, snapshotId: first.snapshotId, observationKey: "one", metrics: counts({ likes: "6" }) });
+  await assert.rejects(pool.query(`INSERT INTO post_snapshots (id, scope_id, account_id, post_id, binding_id, collection_run_id, observation_key, observed_at, collected_at, measurement_kind, source_kind, trust, source_version, metric_schema_version, quality, metric_metadata, likes, supersedes_snapshot_id)
+    SELECT gen_random_uuid(), scope_id, account_id, post_id, binding_id, collection_run_id, 'second successor', observed_at, collected_at, measurement_kind, source_kind, trust, source_version, metric_schema_version, quality, metric_metadata, likes, id FROM post_snapshots WHERE id = $1`, [first.snapshotId]), /duplicate key/);
+});
+
+test("a post two years old counts from its first reading, and nothing is implied about the time before", async () => {
+  const { accountId } = await createManualStub(pool, { actorUserId: owner, scopeId, platform: "x", displayHandle: "older" });
+  const now = new Date("2026-11-20T12:00:00.000Z"), first = "2026-11-18T12:00:00.000Z";
+  const postId = await newPost(accountId, "2024-11-18T12:00:00.000Z");
+  // Ten later posts with readings in their first day: none of them says anything about a two-year-old post.
+  for (let index = 0; index < 10; index += 1) {
+    const published = Date.parse("2026-10-20T00:00:00Z") + index * 24 * H;
+    const id = await newPost(accountId, new Date(published).toISOString());
+    await add(id, new Date(published + H).toISOString(), { likes: String(10 + index) });
+  }
+  const at = (when: string) => loadPostAnalytics(pool, { actorUserId: owner, scopeId, postId, asOf: new Date(when), knowledgeCutoffAt: new Date() });
+  const window = (from: string, to: string) => scopeOverview(pool, { actorUserId: owner, scopeId, accountId, from: new Date(from), to: new Date(to), knowledgeCutoffAt: new Date() });
+  const change = async (from: string, to: string) => (await window(from, to)).windowChange[0]!.metrics.find((metric) => metric.metric === "likes")!;
+  await add(postId, first, { likes: "5000" });
+  let likes = (await at(first)).metrics.likes;
+  assert.deepEqual([likes.value, likes.velocity.perHour, likes.velocity.reason, likes.cohort.current?.ageHours], ["5000", null, "FEWER_THAN_TWO_EXACT_OBSERVATIONS", 17520]);
+  assert.deepEqual([likes.cohort.status, likes.cohort.cohortSize], ["BASELINE_INSUFFICIENT", 0]);
+  const before = await change("2026-11-15T00:00:00Z", "2026-11-19T00:00:00Z");
+  assert.deepEqual([before.netChange, before.excluded], [null, { NO_START_OBSERVATION: 1 }]);
+  // The total belongs to the week it was published in, not to the week it was entered.
+  assert.equal((await window("2026-11-15T00:00:00Z", "2026-11-19T00:00:00Z")).lifetime[0]!.posts, 0);
+  await add(postId, "2026-11-19T12:00:00Z", { likes: "5048" });
+  likes = (await at("2026-11-19T12:00:00Z")).metrics.likes;
+  assert.deepEqual([likes.velocity.perHour, likes.velocity.intervalHours], [2, 24]);
+  assert.equal((await change("2026-11-18T12:00:00Z", "2026-11-20T00:00:00Z")).netChange, "48");
+  // The old post is an earlier post for the new ones, and has no reading at their age.
+  const young = await newPost(accountId, "2026-11-19T00:00:00.000Z");
+  await add(young, "2026-11-19T01:00:00Z", { likes: "20" });
+  const cohort = (await loadPostAnalytics(pool, { actorUserId: owner, scopeId, postId: young, asOf: new Date("2026-11-19T02:00:00Z"), knowledgeCutoffAt: new Date() })).metrics.likes.cohort;
+  assert.deepEqual([cohort.cohortSize, cohort.excluded.NO_OBSERVATION_AT_AGE], [10, 1]);
+  const listed = (await listQuickUpdate(pool, { actorUserId: owner, scopeId, accountId, now })).posts.find((post) => post.postId === postId)!;
+  assert.deepEqual([listed.due, listed.comparable.map((age) => age.state)], [false, ["MISSED", "MISSED"]]);
+  // By import too, for a post that is there.
+  const csv = `post_id,observed_at,observation_key,likes\n${postId},2025-01-01T00:00:00Z,old,40\n`;
+  assert.equal((await previewImportBatch(pool, { actorUserId: owner, scopeId, accountId, format: IMPORT_FORMAT_V2, content: csv })).summary.additions, 1);
+});
+
+test("an older post stays out of collection whatever id it gets", async () => {
+  const { accountId } = await createManualStub(pool, { actorUserId: owner, scopeId, platform: "x", displayHandle: "adopted" });
+  const [quiet, moved, held] = [await newPost(accountId, "2024-01-01T00:00:00.000Z"), await newPost(accountId, "2024-01-02T00:00:00.000Z"), await newPost(accountId, "2024-01-03T00:00:00.000Z")];
+  await add(held, "2024-02-01T00:00:00Z", { likes: "3" });
+  // What a stub upgrade leaves behind: the hand-made posts carry the platform's ids.
+  for (const [index, id] of [quiet, moved, held].entries()) await pool.query("UPDATE posts SET external_post_id = $2 WHERE id = $1", [id, `90${index}`]);
+  const binding = randomUUID();
+  await pool.query("INSERT INTO collector_bindings (id, scope_id, account_id, source_kind, adapter_version, capability_version, status) VALUES ($1, $2, $3, 'OFFICIAL_API', 't', 't', 'ACTIVE')", [binding, scopeId, accountId]);
+  const candidates = () => listPollCandidates(pool, { scopeId, accountId, now: new Date(), maxPostAgeMs: 5 * 366 * 24 * H });
+  assert.deepEqual(await candidates(), []);
+  const observedAt = new Date("2026-10-20T00:00:00Z");
+  const seen = (externalPostId: string, publishedAt: string | null) => ({ externalPostId, publishedAt: publishedAt === null ? null : new Date(publishedAt), observedAt, collectedAt: observedAt, observationKey: `seen-${externalPostId}`, metrics: counts({ likes: "9" }) });
+  const page = await commitDiscoveryPage(pool, { workerId: "w", scopeId, accountId, bindingId: binding, generation: 1, pageCursor: null, nextCursor: null, posts: [
+    seen("900", null), // The platform names no time: the typed one decides.
+    seen("901", "2026-10-15T00:00:00Z"), // The platform says it is new: the typed time was wrong, and it is collected.
+    seen("902", "2026-10-15T00:00:00Z"), // The same, but a stored reading from 2024 contradicts the platform.
+    seen("903", "2026-10-06T00:00:00Z"), // Older than the cutoff and unknown here: never created.
+  ] });
+  assert.deepEqual([page.postIds, page.skippedBeforeCutoff], [[moved], 3]);
+  assert.deepEqual((await pool.query("SELECT post_id FROM post_snapshots WHERE account_id = $1 AND source_kind = 'OFFICIAL_API'", [accountId])).rows, [{ post_id: moved }]);
+  assert.deepEqual((await candidates()).map((post) => post.id), [moved]);
+  // The database refuses it for any writer: an official post, a self-reported one turned official, and a collected reading.
+  await assert.rejects(pool.query("INSERT INTO posts (id, scope_id, account_id, external_post_id, published_at, discovered_at, metadata_source) VALUES (gen_random_uuid(), $1, $2, '904', '2026-10-06T00:00:00Z', now(), 'OFFICIAL_API')", [scopeId, accountId]), /precedes eligible_posts_since/);
+  await assert.rejects(pool.query("UPDATE posts SET metadata_source = 'OFFICIAL_API' WHERE id = $1", [quiet]), /precedes eligible_posts_since/);
+  await assert.rejects(pool.query(`INSERT INTO post_snapshots (id, scope_id, account_id, post_id, binding_id, collection_run_id, observation_key, observed_at, collected_at, measurement_kind, source_kind, trust, source_version, metric_schema_version, quality, metric_metadata)
+    SELECT gen_random_uuid(), scope_id, account_id, $1, $2, collection_run_id, 'smuggled', observed_at, collected_at, 'LIFETIME', 'OFFICIAL_API', 'API_VERIFIED', 't', 'v', 'EXACT', '{}' FROM post_snapshots WHERE post_id = $3 LIMIT 1`, [quiet, binding, moved]), /is not collected/);
+});
+
 test("an existing database is upgraded in place: its readings, names and imports keep working", async () => {
   const old = await fresh("irl_manual_entry_upgrade");
   try {
@@ -462,5 +616,32 @@ test("an existing database is upgraded in place: its readings, names and imports
     await withdrawFollowerReading(old, { actorUserId: person, scopeId: scope, accountId: account, snapshotId: follower.snapshotId });
     assert.equal((await old.query("SELECT erase_scope($1, now()) AS done", [scope])).rows[0].done, true);
     assert.equal((await old.query("SELECT (SELECT count(*) FROM post_snapshots) + (SELECT count(*) FROM account_snapshots) + (SELECT count(*) FROM posts) AS n")).rows[0].n, "0");
+  } finally { await old.end(); }
+});
+
+test("review: the upgrade stops on two corrections of one reading, names them and changes nothing", async () => {
+  const old = await fresh("irl_manual_entry_twins");
+  try {
+    const folder = join(root, "packages/database/prisma/migrations");
+    const names = readdirSync(folder).filter((name) => /^\d/.test(name)).sort();
+    const added = names.indexOf("20261223100000_manual_entry");
+    for (const name of names.slice(0, added)) await old.query(readFileSync(join(folder, name, "migration.sql"), "utf8"));
+    await old.query("INSERT INTO installation_config (id, deployment_cutoff_at) VALUES ('00000000-0000-4000-8000-000000000001', $1)", [TRACKING]);
+    const person = await user(old, "twins");
+    const { scopeId: scope } = await createWorkspace(old, { ownerUserId: person, name: "Twins" });
+    const [account, binding, run, post, first, a, b] = Array.from({ length: 7 }, () => randomUUID()) as [string, string, string, string, string, string, string];
+    await old.query("INSERT INTO scope_accounts (id, scope_id, platform, identity_status, connection_status, eligible_posts_since) VALUES ($1, $2, 'x', 'UNVERIFIED', 'MANUAL_ONLY', $3)", [account, scope, TRACKING]);
+    await old.query("INSERT INTO collector_bindings (id, scope_id, account_id, source_kind, adapter_version, capability_version, status) VALUES ($1, $2, $3, 'MANUAL', 'm', 'm', 'ACTIVE')", [binding, scope, account]);
+    await old.query("INSERT INTO collection_runs (id, scope_id, account_id, trigger, idempotency_key, generation, state) VALUES ($1, $2, $3, 'MANUAL', 'r', 1, 'SUCCEEDED')", [run, scope, account]);
+    await old.query("INSERT INTO posts (id, scope_id, account_id, manual_dedup_key, discovered_at, metadata_source) VALUES ($1, $2, $3, 'p', now(), 'MANUAL')", [post, scope, account]);
+    for (const [id, before] of [[first, null], [a, first], [b, first]]) await old.query(`INSERT INTO post_snapshots (id, scope_id, account_id, post_id, binding_id, collection_run_id, observation_key, observed_at, collected_at, measurement_kind, source_kind, trust, source_version, metric_schema_version, quality, metric_metadata, supersedes_snapshot_id)
+      VALUES ($1::uuid, $2, $3, $4, $5, $6, $1::uuid::text, '2026-10-10T05:00:00Z', '2026-10-10T05:00:00Z', 'LIFETIME', 'MANUAL', 'SELF_REPORTED', 'manual', 'v', 'EXACT', '{}', $7)`, [id, scope, account, post, binding, run, before]);
+    const upgrade = () => old.query(readFileSync(join(folder, names[added]!, "migration.sql"), "utf8"));
+    await assert.rejects(upgrade(), (error: unknown) => { assert.match(String(error), /1 reading\(s\) have more than one correction/); assert.ok(String(error).includes(first)); return true; });
+    assert.equal((await old.query("SELECT count(*)::int AS n FROM post_snapshots")).rows[0].n, 3);
+    assert.equal((await old.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'post_snapshots' AND column_name = 'withdrawn'")).rowCount, 0);
+    // Once a person has chosen, by making the later correction follow the earlier one, the same upgrade goes through.
+    await old.query("UPDATE post_snapshots SET supersedes_snapshot_id = $1 WHERE id = $2", [a, b]);
+    await upgrade();
   } finally { await old.end(); }
 });
