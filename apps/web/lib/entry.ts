@@ -1,8 +1,9 @@
 import { metricLabel } from "./instagram.ts";
-import { formatUtc } from "./format.ts";
+import { formatUtc, formatUtcDay } from "./format.ts";
+import { PLATFORM_LABEL } from "./health.ts";
 
 /** What the API says about a refused entry. `reason` names the rule; the rest are its facts. */
-export interface Refusal { code?: string; reason?: string; metric?: string; trackingSince?: string; publishedAt?: string; earliestReadingAt?: string; name?: string; handle?: string; limit?: number; reading?: { snapshotId: string; observedAt: string } }
+export interface Refusal { code?: string; reason?: string; metric?: string; platform?: string; earliest?: string; publishedAt?: string; earliestReadingAt?: string; name?: string; handle?: string; limit?: number; reading?: { snapshotId: string; observedAt: string } }
 
 const COUNT_HELP = "Use a whole number such as 1204 or 1,204, or a rounded one such as 1.2K.";
 const REASONS: Record<string, (refusal: Refusal, platform?: string) => string> = {
@@ -12,7 +13,7 @@ const REASONS: Record<string, (refusal: Refusal, platform?: string) => string> =
   INVALID_TIME: () => "Give a full date and time.",
   FUTURE_READING: () => "The reading time is in the future. Use the time you saw the counts.",
   FUTURE_PUBLICATION: () => "The publish time is in the future. Add the post once it is out.",
-  BEFORE_TRACKING: ({ trackingSince }) => `Tracking for this account began on ${trackingSince ? formatUtc(trackingSince) : "a later date"}. Posts published before that cannot be added.`,
+  BEFORE_PLATFORM: ({ platform, earliest }) => `${PLATFORM_LABEL[platform ?? ""] ?? "The platform"} opened on ${earliest ? formatUtcDay(earliest) : "a later date"}, so the publish time cannot be earlier. Check the year.`,
   BEFORE_PUBLICATION: ({ publishedAt }) => `The reading time is before the post was published${publishedAt ? ` (${formatUtc(publishedAt)})` : ""}.`,
   AFTER_A_READING: ({ earliestReadingAt }) => `The publish time cannot be after a stored reading. The first one is from ${earliestReadingAt ? formatUtc(earliestReadingAt) : "earlier"}. Withdraw it first if it is wrong.`,
   READING_EXISTS: ({ reading }) => `There is already a reading for ${reading ? formatUtc(reading.observedAt) : "this time"}. Nothing was stored.`,
@@ -28,6 +29,7 @@ const REASONS: Record<string, (refusal: Refusal, platform?: string) => string> =
   WRONG_PLATFORM: () => "That address belongs to another site. Choose the matching platform.",
   NOT_A_PROFILE: () => "That is not the address of a profile. Use the profile page or the handle.",
   LIKELY_DUPLICATE: ({ handle }) => `This scope already has an account called ${handle ?? "this"} on this platform.`,
+  NAME_FROM_PLATFORM: () => "This account was verified, so its name comes from the platform.",
   NOT_FOUND: () => "The post was removed or belongs to another account.",
   CONFLICT: () => "This entry was already used for other values. Reload and try again.",
 };

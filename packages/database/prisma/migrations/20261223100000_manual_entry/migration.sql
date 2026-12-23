@@ -1,6 +1,23 @@
 -- Entering, correcting and withdrawing readings by hand (decision 0025). No table is added, so erase_scope is unchanged.
 -- (No blank line follows a semicolon inside a function: the offline check reads one as the end of a statement.)
 
+-- A reading has at most one successor. A database that holds two (possible only by SQL) stops here: which one is right
+-- is a person's decision, so nothing is deleted or chosen. See "When an upgrade stops" in docs/SELF_HOST.md.
+DO $$
+DECLARE
+  twins integer;
+  example uuid;
+BEGIN
+  SELECT count(*), min("supersedes_snapshot_id"::text)::uuid INTO twins, example FROM (
+    SELECT "supersedes_snapshot_id" FROM "post_snapshots" WHERE "supersedes_snapshot_id" IS NOT NULL GROUP BY 1 HAVING count(*) > 1) doubled;
+  IF twins > 0 THEN
+    RAISE EXCEPTION '% reading(s) have more than one correction, for example %. Nothing was changed. Follow "When an upgrade stops" in docs/SELF_HOST.md.', twins, example USING ERRCODE = '23505';
+  END IF;
+END;
+$$;
+CREATE UNIQUE INDEX "post_snapshots_supersedes_snapshot_id_key" ON "post_snapshots" ("supersedes_snapshot_id") WHERE "supersedes_snapshot_id" IS NOT NULL;
+DROP INDEX "post_snapshots_supersedes_snapshot_id_idx";
+
 -- Shares and saves join views and reach, which had columns and no way in. A platform's own list is kept in the code
 -- (packages/contracts/src/post-metrics.ts); the database only insists that a value and its description agree.
 ALTER TABLE "post_snapshots"
@@ -33,6 +50,10 @@ BEGIN
   IF post_published IS NOT NULL AND NEW."observed_at" < post_published THEN
     RAISE EXCEPTION 'observed_at precedes published_at';
   END IF;
+  -- The backstop for collection: no collected reading of a post from before the cutoff, however the post got its id.
+  IF NEW."source_kind" = 'OFFICIAL_API' AND EXISTS (SELECT 1 FROM "scope_accounts" WHERE "id" = NEW."account_id" AND post_published < "eligible_posts_since") THEN
+    RAISE EXCEPTION 'a post from before eligible_posts_since is not collected';
+  END IF;
   PERFORM "enforce_metric_column"(NEW."metric_metadata", 'impressions', NEW."impressions");
   PERFORM "enforce_metric_column"(NEW."metric_metadata", 'views', NEW."views");
   PERFORM "enforce_metric_column"(NEW."metric_metadata", 'reach', NEW."reach");
@@ -50,6 +71,8 @@ BEGIN
 END;
 $$;
 
+-- The tracking cutoff limits what is collected, not what a person knows: posts entered or imported by hand may be older
+-- (decision 0028). A post from any other source may not, and turning one into the other is checked as well.
 -- A changed publication time never moves past a reading that still counts. A withdrawn one does not hold it back.
 CREATE OR REPLACE FUNCTION "posts_respect_account_cutoff"() RETURNS trigger
 LANGUAGE plpgsql
@@ -58,7 +81,7 @@ DECLARE
   account_cutoff timestamptz;
 BEGIN
   SELECT "eligible_posts_since" INTO account_cutoff FROM "scope_accounts" WHERE "id" = NEW."account_id";
-  IF NEW."published_at" IS NOT NULL AND NEW."published_at" < account_cutoff THEN
+  IF NEW."metadata_source" NOT IN ('MANUAL', 'IMPORT') AND NEW."published_at" IS NOT NULL AND NEW."published_at" < account_cutoff THEN
     RAISE EXCEPTION 'published_at precedes eligible_posts_since';
   END IF;
   IF TG_OP = 'UPDATE' AND NEW."published_at" IS NOT NULL AND NEW."published_at" IS DISTINCT FROM OLD."published_at" AND EXISTS (
@@ -71,10 +94,19 @@ BEGIN
 END;
 $$;
 
+DROP TRIGGER "posts_account_cutoff" ON "posts";
+CREATE TRIGGER "posts_account_cutoff"
+  BEFORE INSERT OR UPDATE OF "published_at", "account_id", "metadata_source" ON "posts"
+  FOR EACH ROW EXECUTE FUNCTION "posts_respect_account_cutoff"();
+
 -- A name is unique among the posts an account still has. A removed or merged post keeps its name in its record and no
 -- longer blocks a new one.
 DROP INDEX "posts_manual_dedup_key";
 CREATE UNIQUE INDEX "posts_manual_dedup_key" ON "posts" ("account_id", "manual_dedup_key") WHERE "manual_dedup_key" IS NOT NULL AND "deletion_state" = 'ACTIVE';
+
+-- One submission of the "Add post" form, so sending it again finds the first post.
+ALTER TABLE "posts" ADD COLUMN "entry_key" TEXT;
+CREATE UNIQUE INDEX "posts_entry_key" ON "posts" ("account_id", "entry_key") WHERE "entry_key" IS NOT NULL AND "deletion_state" = 'ACTIVE';
 
 -- The second import format names its counts in the header. The first one stays valid.
 ALTER TABLE "import_batches" DROP CONSTRAINT "import_batches_format_check";

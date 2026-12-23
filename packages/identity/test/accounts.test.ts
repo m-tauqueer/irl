@@ -20,11 +20,16 @@ import {
   createManualPost,
   decideAccountReview,
   renameAccountDisplay,
+  addFollowerReading,
+  audienceChange,
+  correctFollowerReading,
+  listAccountReviews,
+  withdrawFollowerReading,
   saveXLogin,
   upgradeManualAccount,
   type VerifiedSocialIdentity,
 } from "../src/index.js";
-import { fixtureIdentityEvidence, type IdentityEvidenceAdapter, type IdentityEvidenceCollector, type ProviderPostAuthorship } from "@ca/domain";
+import { fixtureIdentityEvidence, readCounts, type IdentityEvidenceAdapter, type IdentityEvidenceCollector, type ProviderPostAuthorship } from "@ca/domain";
 
 const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://irl:irl_local_test@127.0.0.1:5433/postgres";
 const databaseName = "irl_accounts";
@@ -132,13 +137,14 @@ test("verified profiles have one owner and manual stubs cannot reserve them", as
     identity: identity("person-1", "profile", "app"),
   });
   assert.equal(new Set([claimed.accountId, page.accountId, namespaced.accountId]).size, 3);
-  await renameAccountDisplay(pool, { actorUserId: owner, scopeId: personalScope, accountId: claimed.accountId, displayHandle: "@renamed", displayName: "Renamed" });
+  // A verified account is shown as the platform names it.
+  await assert.rejects(renameAccountDisplay(pool, { actorUserId: owner, scopeId: personalScope, accountId: claimed.accountId, displayHandle: "@renamed" }), (error: unknown) => error instanceof ContractError && error.code === "CONFLICT" && error.details?.reason === "NAME_FROM_PLATFORM");
   const renamed = await pool.query(
     `SELECT scope_accounts.display_handle, social_profiles.external_account_id
      FROM scope_accounts JOIN social_profiles ON social_profiles.id = scope_accounts.social_profile_id WHERE scope_accounts.id = $1`,
     [claimed.accountId],
   );
-  assert.equal(renamed.rows[0].display_handle, "renamed");
+  assert.notEqual(renamed.rows[0].display_handle, "renamed");
   assert.equal(renamed.rows[0].external_account_id, "person-1");
 
   const ownerShared = await started(pool, owner, ownerSession, workspace);
@@ -455,8 +461,21 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
     () => decideAccountReview(pool, { actorUserId: rival, scopeId: rivalScope, reviewId: review.reviewId, decision: "approve" }),
     (error: unknown) => error instanceof ContractError && error.code === "NOT_FOUND",
   );
+  // Follower counts typed on the spare account describe the same profile, so they move over with the posts.
+  const follow = (accountId: string, day: number, value: string) => addFollowerReading(pool, { actorUserId: owner, scopeId: workspace, accountId, observedAt: `2026-10-${day}T00:00:00.000Z`, observationKey: `f-${day}`, metrics: readCounts({ followers: value }, ["followers"]) });
+  const typo = await follow(duplicate, 10, "1000");
+  await correctFollowerReading(pool, { actorUserId: owner, scopeId: workspace, accountId: duplicate, snapshotId: typo.snapshotId, observationKey: "fix", metrics: readCounts({ followers: "100" }, ["followers"]) });
+  const slip = await follow(duplicate, 11, "999");
+  await withdrawFollowerReading(pool, { actorUserId: owner, scopeId: workspace, accountId: duplicate, snapshotId: slip.snapshotId });
+  await follow(duplicate, 12, "120");
+  await follow(stub, 12, "121");
+  assert.deepEqual((await listAccountReviews(pool, { actorUserId: owner, scopeId: workspace })).map((item) => [item.reviewId, item.followerReadings]), [[review.reviewId, 2]]);
   const approved = await decideAccountReview(pool, { actorUserId: admin, scopeId: workspace, reviewId: review.reviewId, decision: "approve" });
-  assert.deepEqual(approved, { status: "APPROVED", importedPosts: 1, importedSnapshots: 3 });
+  // The connected account already has a reading for the 12th; its own stays and the other is counted as left behind.
+  assert.deepEqual(approved, { status: "APPROVED", importedPosts: 1, importedSnapshots: 3, importedFollowers: 1, followersLeft: 1 });
+  const audience = await audienceChange(pool, { actorUserId: owner, scopeId: workspace, accountId: stub, from: new Date("2026-10-09T00:00:00Z"), to: new Date("2026-10-20T00:00:00Z"), knowledgeCutoffAt: new Date() });
+  assert.deepEqual(audience.observations.items.map((item) => [item.value, item.source.trust]), [["100", "SELF_REPORTED"], ["121", "SELF_REPORTED"]]);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM account_snapshots WHERE account_id = $1", [duplicate])).rows[0].n, 5);
   const imported = await pool.query(
     "SELECT id, external_post_id, metadata_source, manual_dedup_key, content_metadata -> 'importedFrom' AS lineage FROM posts WHERE account_id = $1 AND external_post_id = 'ext-c'",
     [stub],
@@ -506,7 +525,7 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
     keyring, adapter: via(evidence("official-1", [{ externalPostId: "ext-s", authorExternalAccountId: "official-1" }])), posts: [{ postId: postS, externalPostId: "ext-s" }],
   });
   if (sharedReview.outcome !== "review_required") throw new Error("expected review");
-  assert.deepEqual(await decideAccountReview(pool, { actorUserId: owner, scopeId: workspace, reviewId: sharedReview.reviewId, decision: "approve" }), { status: "APPROVED", importedPosts: 1, importedSnapshots: 1 });
+  assert.deepEqual(await decideAccountReview(pool, { actorUserId: owner, scopeId: workspace, reviewId: sharedReview.reviewId, decision: "approve" }), { status: "APPROVED", importedPosts: 1, importedSnapshots: 1, importedFollowers: 0, followersLeft: 0 });
   const merged = await pool.query(
     `SELECT id, external_post_id, content_metadata -> 'importedFrom' ->> 'postId' AS source, (SELECT count(*)::int FROM post_snapshots WHERE post_id = posts.id) AS snapshots
      FROM posts WHERE account_id = $1 AND manual_dedup_key = 'shared' AND deletion_state = 'ACTIVE'`,
@@ -542,7 +561,7 @@ test("stub upgrade verifies provider evidence, keeps manual lineage and reviews 
     keyring, adapter: via(evidence("official-1", [{ externalPostId: "ext-d", authorExternalAccountId: "official-1" }])), posts: [{ postId: postD, externalPostId: "ext-d" }],
   });
   if (declined.outcome !== "review_required") throw new Error("expected review");
-  assert.deepEqual(await decideAccountReview(pool, { actorUserId: owner, scopeId: workspace, reviewId: declined.reviewId, decision: "reject" }), { status: "REJECTED", importedPosts: 0, importedSnapshots: 0 });
+  assert.deepEqual(await decideAccountReview(pool, { actorUserId: owner, scopeId: workspace, reviewId: declined.reviewId, decision: "reject" }), { status: "REJECTED", importedPosts: 0, importedSnapshots: 0, importedFollowers: 0, followersLeft: 0 });
   assert.equal((await pool.query("SELECT deletion_state FROM posts WHERE id = $1", [postD])).rows[0].deletion_state, "ACTIVE");
   assert.equal((await pool.query("SELECT count(*)::int AS count FROM posts WHERE external_post_id = 'ext-d'")).rows[0].count, 0);
   assert.deepEqual(await retired(third), { bindings: 0, credentials: 0 });

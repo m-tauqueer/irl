@@ -76,7 +76,7 @@ test("a new person reaches a first chart in one form, then corrects and withdraw
   await context.close();
 });
 
-test("mistakes are named: an unclear count, a future time and a post from before tracking", async () => {
+test("mistakes are named: an unclear count, a future time and a mistyped year", async () => {
   const { page, context } = await app.as("alice", { viewport: SIZES.narrow, timezoneId: "UTC" });
   await open(page, app.scope("northwind", "accounts"));
   const form = card(page, "@field_notes");
@@ -87,9 +87,9 @@ test("mistakes are named: an unclear count, a future time and a post from before
   await at(new Date(Date.now() + 26 * H));
   await add();
   await said(page, /The publish time is in the future/);
-  await at(new Date("2025-01-01T12:00:00Z"));
+  await at(new Date("2005-01-01T12:00:00Z"));
   await add();
-  await said(page, /Tracking for this account began on \d+ \w+ \d{4}, \d\d:\d\d/);
+  await said(page, /X opened on 21 Mar 2006, so the publish time cannot be earlier\. Check the year\./);
   await at(new Date(Date.now() - 3 * H));
   // The browser stops an unclear count before anything is sent.
   await form.getByLabel("Likes", { exact: true }).fill("1,2");
@@ -102,6 +102,15 @@ test("mistakes are named: an unclear count, a future time and a post from before
   await ready(page);
   assert.match(await content(page), /A thought worth keeping[\s\S]*1,204/);
   await look(page, "entry-post-phone");
+  assert.match(await content(page), /No comparison: a speed needs two readings/);
+  // The open table scrolls inside its own frame.
+  await page.getByText("All readings as a table").click();
+  await noSidewaysScroll(page, "readings table on a phone");
+  await page.getByRole("link", { name: "Fix this number" }).click();
+  await page.locator("#correct").getByLabel("Likes", { exact: true }).waitFor();
+  assert.equal(await page.locator("#correct").getByLabel("Likes", { exact: true }).inputValue(), "1204");
+  await page.getByRole("link", { name: "Cancel" }).click();
+  await ready(page);
   // Rename it, then remove it; its name is free again.
   await page.getByText("Edit name, link, text or publish time").click();
   await page.getByLabel("Name", { exact: true }).fill("Kept thought");
@@ -115,6 +124,22 @@ test("mistakes are named: an unclear count, a future time and a post from before
   assert.doesNotMatch(await content(page), /Kept thought/);
   const again = await context.request.post(`/api/v1/scopes/${app.ids.scopes.northwind}/accounts/${app.ids.accounts.fieldNotes}/posts`, { headers: { origin: app.base }, data: { post: "Kept thought" } });
   assert.equal(again.status(), 201);
+  await context.close();
+});
+
+test("a post from years ago is accepted and shows only what was read", async () => {
+  const { page, context } = await app.as("alice", { timezoneId: "UTC" });
+  await open(page, app.scope("northwind", "accounts"));
+  const form = card(page, "@field_notes");
+  await form.getByText("Add a post", { exact: true }).click();
+  await form.getByLabel("Link or text").fill("An old favourite");
+  await form.getByLabel(/^Published at/).fill("2024-05-01T09:00");
+  await form.getByLabel("Likes", { exact: true }).fill("5,000");
+  await form.getByRole("button", { name: "Add post" }).click();
+  await page.waitForURL(/\/posts\/[0-9a-f-]{36}$/);
+  await ready(page);
+  assert.match(await content(page), /published 1 May 2024[\s\S]*5,000[\s\S]*Change per hour\s+Not measurable/);
+  await look(page, "entry-older-post-desktop");
   await context.close();
 });
 
@@ -150,7 +175,36 @@ test("followers by hand from the Audience and Accounts pages, with a correction"
   await page.locator("#correct").getByLabel("Followers", { exact: true }).fill("1050");
   await page.getByRole("button", { name: "Save correction" }).click();
   await page.getByText("+50").first().waitFor();
+  await page.getByText("These readings as a table").click();
   await look(page, "entry-followers-phone");
+  assert.equal(await page.getByRole("link", { name: "Fix this number" }).count(), 1);
+  await context.close();
+});
+
+test("a withdrawn imported row says so and can be brought back; a rename onto a twin asks first", async () => {
+  const { page, context } = await app.as("alice", { timezoneId: "UTC" });
+  const post = `/api/v1/scopes/${app.ids.scopes.northwind}/posts/${app.ids.posts.zero}`;
+  await open(page, app.scope("northwind", "accounts"));
+  await page.locator("#import").getByLabel("Account").selectOption({ label: "@field_notes" });
+  await page.getByLabel("Rows").fill(`post_id,observed_at,observation_key,likes\n${app.ids.posts.zero},${minutesAgo(90).toISOString()},again,3`);
+  const check = page.getByRole("button", { name: "Check file" });
+  await check.click();
+  await page.getByRole("button", { name: "Add 1 row" }).click();
+  await page.getByText("Added 1 reading.").waitFor();
+  const { items } = await (await context.request.get(`${post}/observations`)).json();
+  assert.equal((await context.request.post(`${post}/observations/${items.at(-1).snapshotId}/withdraw`, { headers: { origin: app.base }, data: {} })).status(), 201);
+  await check.click();
+  await page.getByText(/it was imported before and then withdrawn/).waitFor();
+  await page.getByRole("button", { name: "Bring back 1 withdrawn row" }).click();
+  await page.getByRole("button", { name: "Add 1 row" }).click();
+  await page.getByText("Added 1 reading.").waitFor();
+  assert.equal((await (await context.request.get(`${post}/observations`)).json()).items.at(-1).metrics.likes.value, "3");
+  const account = card(page, "@field_notes");
+  await account.getByText("Rename", { exact: true }).click();
+  await account.getByLabel(/^Handle or profile/).fill("https://x.com/northwind");
+  await account.getByRole("button", { name: /^Save name/ }).click();
+  await account.getByText(/already has an account called northwind/).waitFor();
+  await account.getByRole("button", { name: "Cancel" }).click();
   await context.close();
 });
 

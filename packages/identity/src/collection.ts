@@ -141,7 +141,7 @@ export interface DuePostCandidate {
 }
 
 /**
- * Bounded candidates for polling: active posts with a provider id, inside the age bound, with their last official
+ * Bounded candidates for polling: active posts with a provider id, not older than the account's cutoff, inside the age bound, with their last official
  * observation. The least recently observed come first, so the bound never starves older posts.
  */
 export async function listPollCandidates(pool: pg.Pool | pg.PoolClient, input: { scopeId: string; accountId: string; now: Date; maxPostAgeMs: number; limit?: number }): Promise<DuePostCandidate[]> {
@@ -152,6 +152,7 @@ export async function listPollCandidates(pool: pg.Pool | pg.PoolClient, input: {
      FROM posts
      WHERE posts.scope_id = $1 AND posts.account_id = $2 AND posts.deletion_state = 'ACTIVE' AND posts.external_post_id IS NOT NULL
        AND posts.published_at IS NOT NULL AND posts.published_at >= $3 AND posts.published_at <= $4
+       AND posts.published_at >= (SELECT eligible_posts_since FROM scope_accounts WHERE scope_accounts.id = posts.account_id)
      ORDER BY last_observed_at ASC NULLS FIRST, posts.published_at DESC, posts.id
      LIMIT $5`,
     [input.scopeId, input.accountId, new Date(input.now.getTime() - input.maxPostAgeMs), input.now, input.limit ?? 1000],

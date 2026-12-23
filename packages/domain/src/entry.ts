@@ -79,6 +79,10 @@ export function readPostReference(raw: string): PostReference {
   return { url: null, text: typed, name: characters.length <= 80 ? line : `${characters.slice(0, 80).join("").replace(/\s\S*$/, "")}…` };
 }
 
+/** When each platform opened. An earlier publish time is a typing error, not an old post. */
+const PLATFORM_OPENED: Record<string, string> = { x: "2006-03-21T00:00:00.000Z", linkedin: "2003-05-05T00:00:00.000Z", instagram: "2010-10-06T00:00:00.000Z", reddit: "2005-06-23T00:00:00.000Z" };
+export const earliestPublication = (platform: string): Date => new Date(PLATFORM_OPENED[platform] ?? "2003-01-01T00:00:00.000Z");
+
 const PLATFORM_HOST: Record<string, RegExp> = {
   x: /^(?:https?:\/\/)?(?:[a-z0-9-]+\.)?(?:x|twitter)\.com(?:\/|$)/i,
   instagram: /^(?:https?:\/\/)?(?:[a-z0-9-]+\.)?instagram\.com(?:\/|$)/i,

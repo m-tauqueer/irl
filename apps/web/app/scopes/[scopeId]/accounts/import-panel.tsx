@@ -17,7 +17,7 @@ const WHY: Record<string, string> = {
   COLUMN_COUNT: "the number of columns is wrong", UNKNOWN_POST: "the post is not on this account", POST_INACTIVE: "the post was removed", UNKNOWN_PUBLICATION: "the post has no publication time",
   MISSING_OBSERVED_AT: "the reading time is missing", INVALID_OBSERVED_AT: "the time is not ISO 8601 with a zone", FUTURE_OBSERVED_AT: "the time is in the future", BEFORE_PUBLICATION: "the time is before publication",
   INVALID_KEY: "the key is not valid", INVALID_METRIC: "a count is not valid", NO_METRICS: "no count is given", DUPLICATE_IN_FILE: "the row repeats another row", ALREADY_IMPORTED: "it is already stored", CONFLICTS_WITH_STORED: "a different value is stored under this key",
-  READING_EXISTS: "a reading for that time is stored already; correct it on the page of the post", UNSUPPORTED_METRIC: "this platform has no such count",
+  WITHDRAWN: "it was imported before and then withdrawn", READING_EXISTS: "a reading for that time is stored already; correct it on the page of the post", UNSUPPORTED_METRIC: "this platform has no such count",
 };
 
 interface Preview {
@@ -55,12 +55,11 @@ export function ImportPanel({ scopeId, accounts }: { scopeId: string; accounts: 
     return result;
   }
 
-  async function submitPreview(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function check(restoreWithdrawn = false) {
     if (pending) return;
     setPending(true); setMessage(""); setProblem(""); setPreview(null); setAcceptExcluded(false);
     try {
-      setPreview(await call("imports/preview", { accountId, format: formatOf(content), content }) as Preview);
+      setPreview(await call("imports/preview", { accountId, format: formatOf(content), content, restoreWithdrawn }) as Preview);
     } catch (error) { setProblem(error instanceof Error ? error.message : "The import could not be completed."); }
     finally { setPending(false); }
   }
@@ -85,12 +84,13 @@ export function ImportPanel({ scopeId, accounts }: { scopeId: string; accounts: 
     setContent(await file.text()); setPreview(null); setProblem("");
   }
   const excluded = preview?.summary.excluded ?? [];
+  const withdrawn = excluded.filter((item) => item.reason === "WITHDRAWN").length;
   const account = accounts.find((item) => item.accountId === accountId);
   return <section className="card" id="import" aria-labelledby="import-title">
     <h2 id="import-title">Import readings</h2>
     <p className="muted">Check a CSV first, then store it. Nothing is stored by the check. A blank count is missing, not 0; a value such as 1.2K stays approximate. Imported values are marked self-reported.</p>
     <details className="more"><summary>File format</summary><p>First line for this account: <code>{headerFor(account?.platform)}</code></p><p>Leave out the counts you do not have. The key is any name of your own for the row; the same key is never stored twice. Times are ISO 8601 with a zone, such as 2026-10-07T10:00:00Z. For Instagram, comments go under replies, and views are not impressions. Each post page shows its <code>post_id</code>. At most 1,000 rows and 256 KB.</p></details>
-    <form className="form" onSubmit={submitPreview}>
+    <form className="form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void check(); }}>
       <div className="fields"><label className="field">Account<select className="input" disabled={pending} value={accountId} onChange={(event) => {
           const next = accounts.find((item) => item.accountId === event.target.value);
           // An untouched first line follows the platform.
@@ -109,6 +109,7 @@ export function ImportPanel({ scopeId, accounts }: { scopeId: string; accounts: 
       {preview.additions.length > SHOWN && <p className="muted">Showing {SHOWN} of {preview.additions.length}. All of them are added.</p>}
       {excluded.length > 0 && <><h3>Rows left out</h3><ul>{excluded.slice(0, SHOWN).map((item, index) => <li key={index}>Row {item.row}: {WHY[item.reason] ?? item.reason.toLowerCase().replaceAll("_", " ")}{item.column ? ` (${item.column})` : ""}</li>)}</ul>
         {excluded.length > SHOWN && <p className="muted">And {excluded.length - SHOWN} more.</p>}
+        {withdrawn > 0 && <div><button type="button" className="btn" aria-disabled={pending} onClick={() => void check(true)}>Bring back {withdrawn} withdrawn {withdrawn === 1 ? "row" : "rows"}</button></div>}
         {preview.summary.additions > 0 && <label className="check"><input type="checkbox" checked={acceptExcluded} onChange={(event) => setAcceptExcluded(event.currentTarget.checked)} /> Add the valid rows without the ones left out</label>}</>}
       {preview.summary.additions > 0 && <div><button type="button" className="btn btn-primary" onClick={commit} aria-disabled={pending} disabled={excluded.length > 0 && !acceptExcluded}>{pending ? "Adding…" : `Add ${preview.summary.additions} row${preview.summary.additions === 1 ? "" : "s"}`}</button></div>}
     </div>}
