@@ -47,7 +47,7 @@ These paths are planned, not created by the documentation task. Keep packages co
 - Every application schema change is a versioned migration. Production startup does not run destructive schema synchronization.
 - Pinned on 2026-10-07 after checking current npm metadata: Node engines `>=22.12.0` (validated on Node `v26.7.0`), Next.js `16.4.0`, React `19.3.0`, NestJS `12.1.2`, TypeScript `5.9.3`. Prisma `7.10.0` and pg-boss `12.37.0` are the selected GA versions for later P01 tasks. Prisma CLI `latest` was still the `8.0.0-rc.20` release candidate, so the foundation stays on the Prisma 7 GA line. The lockfile records the installed set.
 
-Persist one InstallationConfig identity and `deploymentCutoffAt` during first installation. An environment hint initializes it once. Restarts, new scopes, and reconnects do not replace it. v1 has no cutoff override and no pre-cutoff import switch. At account creation, copy that instant into `ScopeAccount.eligiblePostsSince`. Compare post `publishedAt` with `eligiblePostsSince`. `trackingStartedAt` is the first real tracking time and is not a publication cutoff. Contract version: [observation-manual-stub-v1](evidence/observation-manual-stub-v1.md).
+Persist one InstallationConfig identity and `deploymentCutoffAt` during first installation. An environment hint initializes it once. Restarts, new scopes, and reconnects do not replace it. v1 has no cutoff override. The cutoff applies to collected posts; self-reported ones may be older ([decision 0028](decisions/0028-older-self-reported-posts.md)). At account creation, copy that instant into `ScopeAccount.eligiblePostsSince`. Compare a collected post's `publishedAt` with `eligiblePostsSince`. `trackingStartedAt` is the first real tracking time and is not a publication cutoff. Contract version: [observation-manual-stub-v1](evidence/observation-manual-stub-v1.md).
 
 ## 3. Canonical terminology and identity
 
@@ -305,7 +305,7 @@ Display abbreviations such as 1.2K remain approximate; do not convert them into 
 
 Duplicates use import identity plus row hash/observation key. Preview reports additions, duplicates, excluded rows and ownership conflicts. Commit is scoped, idempotent, and audited. Personal owners and workspace `OWNER`/`ADMIN` may create manual accounts, import, and append corrections. A workspace `MEMBER` cannot. No v1 setting grants members metric writes.
 
-Current observations for posts older than `eligiblePostsSince` are excluded. v1 has no import override. A post published at the cutoff instant is eligible. Unknown `publishedAt` is excluded. Commit a series row only when `observedAt >= publishedAt` for post metrics and `collectedAt >= observedAt`.
+Collected observations for posts older than `eligiblePostsSince` are excluded; self-reported ones are accepted (decision 0028). A post published at the cutoff instant is eligible. Unknown `publishedAt` is excluded. Commit a series row only when `observedAt >= publishedAt` for post metrics and `collectedAt >= observedAt`.
 
 Treat post text/comments as untrusted content. Escape rendering; do not execute imported formulas or HTML.
 

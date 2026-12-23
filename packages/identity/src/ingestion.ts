@@ -5,6 +5,7 @@ import { ContractError, POST_COUNTERS, SchemaError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
 import { assertObservationTime, assertSourceAttribution, classifyProviderFailure, metricColumns, type MetricDraft } from "@ca/domain";
 import { authorize } from "./access.js";
+import { inEffect } from "./in-effect.js";
 import { correctPostReading } from "./readings.js";
 import { adoptReportedPost } from "./reported-posts.js";
 
@@ -150,7 +151,7 @@ export async function commitDiscoveryPage(
          DO UPDATE SET discovered_at = LEAST(posts.discovered_at, EXCLUDED.discovered_at),
                        published_at = CASE
                          WHEN EXCLUDED.published_at IS NULL THEN posts.published_at
-                         WHEN EXISTS (SELECT 1 FROM post_snapshots WHERE post_snapshots.post_id = posts.id AND post_snapshots.observed_at < EXCLUDED.published_at)
+                         WHEN EXISTS (SELECT 1 FROM post_snapshots WHERE post_snapshots.post_id = posts.id AND post_snapshots.observed_at < EXCLUDED.published_at AND ${inEffect("post_snapshots")})
                            THEN posts.published_at
                          ELSE EXCLUDED.published_at
                        END
@@ -162,6 +163,12 @@ export async function commitDiscoveryPage(
       // A post already marked DELETED or MERGED keeps its history but receives no new observations.
       if (existing.deletion_state !== "ACTIVE") {
         skippedInactive += 1;
+        continue;
+      }
+      // An older post typed in by hand may carry this id. It stays a hand-kept post: the cutoff limits collection
+      // whatever the provider left out, and wherever a stored reading keeps the older time (decision 0028).
+      if (existing.published_at && existing.published_at.getTime() < eligibleSince.getTime()) {
+        skippedBeforeCutoff += 1;
         continue;
       }
       // An observation can never precede the stored publication time.

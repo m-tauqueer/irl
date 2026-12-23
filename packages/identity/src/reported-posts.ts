@@ -69,15 +69,14 @@ export async function assertStatedNumbers(client: pg.PoolClient, input: { scopeI
 /**
  * The platform's own list names a post of this verified account. If an uploaded file or a typed link named the same
  * number here before, it is the same post, so it takes the official number and keeps its self-reported readings beside
- * the official ones. Only an official listing calls this, and only for posts since tracking began: an older post never
- * becomes one that is collected, and so never one that costs anything.
+ * the official ones. Only an official listing calls this. A post from before tracking began takes the number too, so it is
+ * not listed twice, and stays hand-kept: polling and the database refuse to collect it (decision 0028).
  */
 export async function adoptReportedPost(client: pg.PoolClient, input: { scopeId: string; accountId: string; externalPostId: string }): Promise<void> {
   await client.query(
     `UPDATE posts SET external_post_id = $3 WHERE id = (
-       SELECT posts.id FROM posts JOIN scope_accounts ON scope_accounts.id = posts.account_id
+       SELECT posts.id FROM posts
        WHERE posts.account_id = $1 AND posts.scope_id = $2 AND posts.external_post_id IS NULL AND posts.deletion_state = 'ACTIVE'
-         AND (posts.published_at IS NULL OR posts.published_at >= scope_accounts.eligible_posts_since)
          AND (posts.reported_post_id = $3 OR (posts.reported_post_id IS NULL AND posts.canonical_url ~ ('^https?://([a-z0-9-]+\\.)?(x|twitter)\\.com/[^/]+/status/' || $4 || '([/?#]|$)')))
          AND NOT EXISTS (SELECT 1 FROM posts official WHERE official.account_id = $1 AND official.external_post_id = $3)
        ORDER BY posts.reported_post_id NULLS LAST, posts.discovered_at, posts.id LIMIT 1)`,

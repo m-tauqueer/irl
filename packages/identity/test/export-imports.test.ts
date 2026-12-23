@@ -84,30 +84,30 @@ test("an X file becomes posts and self-reported readings once; again it changes 
   const seen = await inspectExportFile(pool, { ...target, bytes });
   assert.deepEqual([seen.format, seen.total, seen.posts, seen.handles, seen.accountUnnamed], ["x-content-csv-v1", 5, 3, ["demo_writer"], false]);
   const shown = await preview(bytes);
-  assert.deepEqual([shown.summary.newPosts, shown.summary.readings, shown.summary.withMissingValues, shown.trackingSince], [2, 2, 1, CUTOFF]);
-  assert.deepEqual(shown.summary.skipped.map((group) => [group.reason, group.count, group.rows.map((item) => item.row)]).sort(), [["BEFORE_TRACKING", 1, [2]], ["INVALID_COUNT", 1, [5]], ["NOT_A_POST", 1, [6]]]);
+  assert.deepEqual([shown.summary.newPosts, shown.summary.readings, shown.summary.withMissingValues, shown.summary.olderPosts, shown.trackingSince], [3, 3, 1, 1, CUTOFF]);
+  assert.deepEqual(shown.summary.skipped.map((group) => [group.reason, group.count, group.rows.map((item) => item.row)]).sort(), [["INVALID_COUNT", 1, [5]], ["NOT_A_POST", 1, [6]]]);
   assert.deepEqual(await totals(), { posts: 0, readings: 0 });
 
   await assert.rejects(() => commit(shown, { actorUserId: member }), code("INSUFFICIENT_ROLE"));
   await assert.rejects(() => commit(shown, { scopeId: elsewhere }), code("NOT_FOUND"));
   await assert.rejects(() => commit(shown, { acceptSkipped: false }), code("IMPORT_INVALID"));
-  await assert.rejects(() => commit(shown, { expectedReadings: 3 }), code("CONFLICT"));
+  await assert.rejects(() => commit(shown, { expectedReadings: 4 }), code("CONFLICT"));
   await assert.rejects(() => commit(shown, { now: new Date(NOW.getTime() + 61 * 60_000) }), code("CONFLICT"));
   // The commit of irl's own CSV cannot store this batch in its own way.
-  await assert.rejects(() => commitImportBatch(pool, { actorUserId: owner, scopeId, importId: shown.importId, expectedAdditions: 2, acceptExcluded: true, now: NOW }), code("CONFLICT"));
+  await assert.rejects(() => commitImportBatch(pool, { actorUserId: owner, scopeId, importId: shown.importId, expectedAdditions: 3, acceptExcluded: true, now: NOW }), code("CONFLICT"));
   assert.deepEqual(await totals(), { posts: 0, readings: 0 });
 
   // Two clicks at once store one import.
   const [first, second] = await Promise.all([commit(shown), commit(shown)]);
   assert.deepEqual(first, second);
-  assert.deepEqual([first!.newPosts, first!.readings], [2, 2]);
-  const posts = await pool.query("SELECT external_post_id, reported_post_id, manual_dedup_key, canonical_url, published_at, metadata_source, content_metadata FROM posts ORDER BY published_at");
+  assert.deepEqual([first!.newPosts, first!.readings], [3, 3]);
+  const posts = await pool.query("SELECT external_post_id, reported_post_id, manual_dedup_key, canonical_url, published_at, metadata_source, content_metadata FROM posts WHERE published_at >= $1 ORDER BY published_at", [CUTOFF]);
   assert.deepEqual({ ...posts.rows[0], published_at: posts.rows[0].published_at.toISOString() }, {
     external_post_id: null, reported_post_id: xId(ONE), manual_dedup_key: `Hello <b>world</b> · ${xId(ONE).slice(-6)}`, canonical_url: `https://x.com/Demo_Writer/status/${xId(ONE)}`, published_at: ONE, metadata_source: "IMPORT", content_metadata: { importId: shown.importId, text: "Hello <b>world</b>" },
   });
   // The posts hold the text; the committed batch keeps no copy of the file.
   assert.deepEqual((await pool.query("SELECT rows FROM import_batches WHERE id = $1", [shown.importId])).rows, [{ rows: [] }]);
-  const readings = await pool.query("SELECT likes::text, impressions::text, observed_at, collected_at, source_kind, trust, source_version, metric_metadata FROM post_snapshots ORDER BY likes NULLS LAST");
+  const readings = await pool.query("SELECT likes::text, impressions::text, observed_at, collected_at, source_kind, trust, source_version, metric_metadata FROM post_snapshots WHERE post_id IN (SELECT id FROM posts WHERE published_at >= $1) ORDER BY likes NULLS LAST", [CUTOFF]);
   assert.deepEqual([readings.rows[0].likes, readings.rows[0].impressions, readings.rows[0].observed_at, readings.rows[0].collected_at, readings.rows[0].source_kind, readings.rows[0].trust, readings.rows[0].source_version], ["10", "100", READ, NOW, "IMPORT", "SELF_REPORTED", "x-content-csv-v1"]);
   assert.deepEqual([readings.rows[1].likes, readings.rows[1].metric_metadata.likes], [null, { availability: "NOT_RETURNED", quality: "EXACT" }]);
   // Post text stays with the post, not in the import's summary or the activity record.
@@ -117,7 +117,7 @@ test("an X file becomes posts and self-reported readings once; again it changes 
 
   // The same file again: nothing. The same file with another time: refused, because one file is one reading.
   const again = await preview(bytes);
-  assert.deepEqual([again.summary.newPosts, again.summary.readings, again.summary.alreadyStored], [0, 0, 2]);
+  assert.deepEqual([again.summary.newPosts, again.summary.readings, again.summary.alreadyStored], [0, 0, 3]);
   await assert.rejects(() => commit(again), code("IMPORT_INVALID"));
   await assert.rejects(() => preview(bytes, { readAt: new Date(READ.getTime() - 60_000) }), refused("OTHER_READING_TIME", READ.toISOString()));
 
@@ -131,7 +131,7 @@ test("an X file becomes posts and self-reported readings once; again it changes 
   const newer = await preview(file(row(ONE, "20"), row(TWO, "5")), { readAt: later, now: soon });
   assert.deepEqual([newer.summary.newPosts, newer.summary.readings, newer.summary.skippedRows], [0, 2, 0]);
   await commit(newer, { now: soon, acceptSkipped: false });
-  assert.deepEqual(await totals(), { posts: 2, readings: 4 });
+  assert.deepEqual(await totals(), { posts: 3, readings: 5 });
   assert.deepEqual((await pool.query("SELECT likes::text FROM post_snapshots JOIN posts ON posts.id = post_id WHERE reported_post_id = $1 ORDER BY observed_at", [xId(ONE)])).rows.map((item) => item.likes), ["10", "20"]);
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM collector_bindings WHERE account_id = $1 AND source_kind = 'IMPORT'", [accountId])).rows[0].n, 1);
   await pool.end();
@@ -210,7 +210,8 @@ test("a post number from a file claims nothing: it reserves no identity, starts 
   await commit(await preview(bytes));
 
   // Another scope connects the real profile and reads the same posts. Nothing is refused, shared or revealed.
-  const otherScope = (await createWorkspace(pool, { ownerUserId: await user(pool, "real-owner"), name: "Real owner" })).scopeId;
+  const realOwner = await user(pool, "real-owner");
+  const otherScope = (await createWorkspace(pool, { ownerUserId: realOwner, name: "Real owner" })).scopeId;
   const real = await account(pool, otherScope, { verified: true });
   const discover = async (scope: string, target: string, posts: string[], cursor: string | null = null) => {
     const bindingId = randomUUID();
@@ -238,6 +239,22 @@ test("a post number from a file claims nothing: it reserves no identity, starts 
   await discover(otherScope, real, [ONE, TWO]);
   const joined = await pool.query("SELECT external_post_id, reported_post_id, published_at, (SELECT array_agg(trust::text ORDER BY observed_at) FROM post_snapshots WHERE post_id = posts.id) AS trusts FROM posts WHERE account_id = $1 ORDER BY published_at", [real]);
   assert.deepEqual(joined.rows.map((item) => [item.external_post_id, item.reported_post_id, item.trusts]), [[xId(ONE), null, ["SELF_REPORTED", "API_VERIFIED"]], [xId(TWO), xId(TWO), ["SELF_REPORTED", "API_VERIFIED"]]]);
+  // An older post takes its official number, so it is one post, and is still never read: not when found, not later.
+  const now = new Date(NOW.getTime() + 60_000);
+  const old = await previewExportImport(pool, { actorUserId: realOwner, scopeId: otherScope, accountId: real, bytes: file(row(OLD, "3")), readAt: READ, now });
+  assert.deepEqual([old.summary.readings, old.summary.olderPosts], [1, 1]);
+  await commitExportImport(pool, { actorUserId: realOwner, scopeId: otherScope, importId: old.importId, expectedPosts: 1, expectedReadings: 1, acceptSkipped: false, now });
+  for (const publishedAt of [null, new Date(OLD)]) {
+    await pool.query("UPDATE scope_accounts SET discovery_checkpoint = NULL WHERE id = $1", [real]);
+    await pool.query("DELETE FROM collection_runs WHERE trigger = 'DISCOVERY' AND id NOT IN (SELECT collection_run_id FROM post_snapshots)");
+    await pool.query("UPDATE collection_runs SET idempotency_key = id::text WHERE trigger = 'DISCOVERY'");
+    const binding = (await pool.query("SELECT id FROM collector_bindings WHERE account_id = $1 AND source_kind = 'OFFICIAL_API' AND superseded_at IS NULL", [real])).rows[0].id as string;
+    const page = await commitDiscoveryPage(pool, { workerId: "worker", scopeId: otherScope, accountId: real, bindingId: binding, generation: 1, pageCursor: null, nextCursor: null,
+      posts: [{ externalPostId: xId(OLD), publishedAt, observedAt: now, collectedAt: now, observationKey: `old-${String(publishedAt)}`, metrics: [{ name: "likes", availability: "PRESENT", quality: "EXACT", value: "9" }] }] });
+    assert.deepEqual([page.postIds, page.skippedBeforeCutoff], [[], 1]);
+  }
+  assert.deepEqual((await pool.query("SELECT external_post_id AS n, (SELECT array_agg(trust::text) FROM post_snapshots WHERE post_id = posts.id) AS trusts FROM posts WHERE account_id = $1 AND published_at < $2", [real, CUTOFF])).rows, [{ n: xId(OLD), trusts: ["SELF_REPORTED"] }]);
+  assert.deepEqual((await listPollCandidates(pool, { scopeId: otherScope, accountId: real, now, maxPostAgeMs: 90 * 86_400_000 })).map((item) => item.externalPostId).sort(), [xId(ONE), xId(TWO)]);
   // The first scope's own posts did not change.
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM posts WHERE account_id = $1 AND external_post_id IS NULL", [accountId])).rows[0].n, 2);
 
@@ -454,6 +471,14 @@ test("an import with a wrong download time is undone whole, and the same file ca
   // A late second commit of the same preview does not bring it back.
   assert.equal((await commit(shown)).readings, 3);
   assert.equal((await counting()).length, 1);
+
+  // At the first time again: what the undo took back returns, what a person took back by hand needs their word.
+  const same = await preview(bytes, { readAt: wrong });
+  assert.deepEqual([same.summary.readings, same.summary.skipped.map((group) => [group.reason, group.count])], [2, [["WITHDRAWN", 1]]]);
+  const restored = await preview(bytes, { readAt: wrong, restoreWithdrawn: true });
+  assert.deepEqual([restored.summary.readings, restored.summary.skippedRows], [3, 0]);
+  await commit(restored);
+  await undo({ importId: restored.importId });
 
   const right = await preview(bytes);
   assert.deepEqual([right.summary.newPosts, right.summary.readings, right.summary.skippedRows], [1, 3, 0]);

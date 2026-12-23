@@ -63,14 +63,14 @@ export class ExportFileController {
 
   /** `downloadedAt` is the time the person confirmed. It is never assumed: without it the request is refused. */
   @Post("scopes/:scopeId/accounts/:accountId/export-files/preview")
-  async preview(@Param("scopeId") id: string, @Param("accountId") accountId: string, @Query("downloadedAt") downloadedAt: unknown, @Req() request: ApiRequest, @Res({ passthrough: true }) reply: Reply) {
+  async preview(@Param("scopeId") id: string, @Param("accountId") accountId: string, @Query("downloadedAt") downloadedAt: unknown, @Query("restoreWithdrawn") restore: unknown, @Req() request: ApiRequest, @Res({ passthrough: true }) reply: Reply) {
     const pool = this.database.getPool();
     const target = { actorUserId: await authenticatedUser(pool, request, true), scopeId: uuid(id), accountId: uuid(accountId) };
     return answer(reply, async () => {
       await assertExportTarget(pool, target);
       const readAt = parseInstant(textField(downloadedAt, 40));
       if (!readAt) throw new ContractError("VALIDATION_ERROR");
-      return previewExportImport(pool, { ...target, readAt, bytes: await uploaded(request) });
+      return previewExportImport(pool, { ...target, readAt, restoreWithdrawn: restore === "true", bytes: await uploaded(request) });
     });
   }
 

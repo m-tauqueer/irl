@@ -410,6 +410,7 @@ model Post {
   contentMetadata Json      @default("{}") @map("content_metadata") @db.JsonB
   deletionState   String    @default("ACTIVE") @map("deletion_state")
   metadataSource  String    @map("metadata_source")
+  entryKey        String?   @map("entry_key")
   account         ScopeAccount @relation(fields: [accountId, scopeId], references: [id, scopeId])
   snapshots       PostSnapshot[]
 
@@ -528,7 +529,7 @@ model PostSnapshot {
 
   @@index([postId, observedAt, id])
   @@index([scopeId, observedAt])
-  // post_snapshots_supersedes_snapshot_id_idx is a partial index (supersedes_snapshot_id IS NOT NULL) in migration SQL.
+  // post_snapshots_supersedes_snapshot_id_key is a partial unique index (supersedes_snapshot_id IS NOT NULL) in migration SQL.
   @@map("post_snapshots")
 }
 

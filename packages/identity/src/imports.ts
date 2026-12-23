@@ -24,7 +24,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 export type ImportExclusion =
   | "COLUMN_COUNT" | "UNKNOWN_POST" | "POST_INACTIVE" | "UNKNOWN_PUBLICATION" | "MISSING_OBSERVED_AT" | "INVALID_OBSERVED_AT"
   | "FUTURE_OBSERVED_AT" | "BEFORE_PUBLICATION" | "INVALID_KEY" | "INVALID_METRIC" | "NO_METRICS" | "DUPLICATE_IN_FILE"
-  | "ALREADY_IMPORTED" | "CONFLICTS_WITH_STORED" | "READING_EXISTS" | "UNSUPPORTED_METRIC";
+  | "ALREADY_IMPORTED" | "CONFLICTS_WITH_STORED" | "READING_EXISTS" | "WITHDRAWN" | "UNSUPPORTED_METRIC";
 
 interface StagedRow {
   row: number;
@@ -32,6 +32,8 @@ interface StagedRow {
   observedAt: string;
   observationKey: string;
   metrics: MetricDraft[];
+  /** Set when the row brings back a withdrawn one: the key of this new reading. */
+  storageKey?: string;
 }
 
 export interface ImportSummary {
@@ -94,6 +96,25 @@ function snapshotKey(scopeId: string, accountId: string, postId: string, observa
   return createHash("sha256").update(JSON.stringify(["import", scopeId, accountId, postId, observationKey])).digest("hex");
 }
 
+/**
+ * The reading an imported row stands for. One that was withdrawn does not count, so the row may come back as a new
+ * reading; its key follows from the withdrawal, which keeps every later check of the same file repeatable.
+ */
+async function importedReading(client: pg.PoolClient, scopeId: string, postId: string, firstKey: string): Promise<{ key: string; stored: { observed_at: Date; metric_metadata: unknown } | null; withdrawn: boolean }> {
+  for (let key = firstKey, withdrawn = false; ; withdrawn = true) {
+    const found = await client.query<{ observed_at: Date; metric_metadata: unknown; withdrawal: string | null }>(
+      `WITH RECURSIVE line AS (
+         SELECT id, withdrawn FROM post_snapshots WHERE observation_key = $1 AND scope_id = $2 AND post_id = $3 AND source_kind = 'IMPORT'
+         UNION ALL SELECT next.id, next.withdrawn FROM post_snapshots next JOIN line ON next.supersedes_snapshot_id = line.id)
+       SELECT observed_at, metric_metadata, (SELECT id FROM line WHERE withdrawn) AS withdrawal FROM post_snapshots WHERE observation_key = $1 AND scope_id = $2 AND post_id = $3 AND source_kind = 'IMPORT'`,
+      [key, scopeId, postId],
+    );
+    const stored = found.rows[0] ?? null;
+    if (!stored?.withdrawal) return { key, stored, withdrawn };
+    key = createHash("sha256").update(JSON.stringify(["import-again", firstKey, stored.withdrawal])).digest("hex");
+  }
+}
+
 /** Which counts a header names, or a refusal. Column order is free in both formats. */
 function countColumns(format: ImportFormat, header: string[] | undefined): PostCounter[] {
   if (!header || new Set(header).size !== header.length) return invalid();
@@ -109,7 +130,7 @@ function contentHash(content: string): string {
 
 export async function previewImportBatch(
   pool: pg.Pool,
-  input: { actorUserId: string; scopeId: string; accountId: string; format: unknown; content: unknown; now?: Date },
+  input: { actorUserId: string; scopeId: string; accountId: string; format: unknown; content: unknown; /** Also add rows whose earlier reading was withdrawn. */ restoreWithdrawn?: boolean; now?: Date },
 ): Promise<ImportPreview> {
   const format = input.format === IMPORT_FORMAT || input.format === IMPORT_FORMAT_V2 ? input.format : invalid();
   if (typeof input.content !== "string" || input.content.includes("\u0000") || Buffer.byteLength(input.content, "utf8") > IMPORT_LIMITS.maxBytes) invalid();
@@ -178,21 +199,19 @@ export async function previewImportBatch(
       seen.add(identity);
       seen.add(instant);
       const normalized = metricColumns(metrics, "manual", "post");
-      const stored = await client.query<{ observed_at: Date; metric_metadata: unknown }>(
-        "SELECT observed_at, metric_metadata FROM post_snapshots WHERE observation_key = $1 AND scope_id = $2 AND post_id = $3 AND source_kind = 'IMPORT'",
-        [snapshotKey(input.scopeId, input.accountId, postId, observationKey), input.scopeId, postId],
-      );
-      if (stored.rows[0]) {
-        const same = stored.rows[0].observed_at.getTime() === observedAt.getTime() && isDeepStrictEqual(stored.rows[0].metric_metadata, JSON.parse(JSON.stringify(normalized.metadata)));
+      const { key: storageKey, stored, withdrawn } = await importedReading(client, input.scopeId, postId, snapshotKey(input.scopeId, input.accountId, postId, observationKey));
+      if (stored) {
+        const same = stored.observed_at.getTime() === observedAt.getTime() && isDeepStrictEqual(stored.metric_metadata, JSON.parse(JSON.stringify(normalized.metadata)));
         if (same) summary.alreadyImported += 1;
         else exclude("CONFLICTS_WITH_STORED");
         continue;
       }
       // Another reading already counts at this time. A second one would contradict it, so it is corrected instead.
       if (await readingAt(client, "post_snapshots", input.scopeId, postId, observedAt)) { exclude("READING_EXISTS"); continue; }
+      if (withdrawn && input.restoreWithdrawn !== true) { exclude("WITHDRAWN"); continue; }
       if (metrics.some((metric) => metric.quality === "APPROXIMATE")) summary.approximateRows += 1;
       if (metrics.some((metric) => metric.availability !== "PRESENT")) summary.rowsWithMissingValues += 1;
-      staged.push({ row, postId, observedAt: observedAt.toISOString(), observationKey, metrics });
+      staged.push({ row, postId, observedAt: observedAt.toISOString(), observationKey, metrics, ...(withdrawn ? { storageKey } : {}) });
     }
     summary.additions = staged.length;
     const importId = randomUUID();
@@ -269,7 +288,7 @@ export async function commitImportBatch(
       const publishedAt = post.rows[0]?.published_at;
       if (!publishedAt || observedAt.getTime() < publishedAt.getTime() || observedAt.getTime() > now.getTime()) throw new ContractError("CONFLICT");
       const metrics = metricColumns(row.metrics, "manual", "post");
-      const key = snapshotKey(input.scopeId, stored.account_id, row.postId, row.observationKey);
+      const key = row.storageKey ?? snapshotKey(input.scopeId, stored.account_id, row.postId, row.observationKey);
       const taken = await readingAt(client, "post_snapshots", input.scopeId, row.postId, observedAt);
       const written = taken ? null : await insertPostReading(client, { scopeId: input.scopeId, accountId: stored.account_id, postId: row.postId, bindingId, runId, key, observedAt, collectedAt: now, metrics: row.metrics, sourceKind: "IMPORT", sourceVersion: format });
       if (written) { inserted += 1; continue; }

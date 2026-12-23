@@ -8,7 +8,8 @@ import { assertOutboundAllowed } from "./outbound.js";
 import { encryptString, randomToken, sha256, type CredentialKeyring } from "./crypto.js";
 import { openStoredSecret } from "./credentials.js";
 import { meteredIdentityCall } from "./identity-call.js";
-import { manualBinding } from "./readings.js";
+import { inEffect } from "./in-effect.js";
+import { copyFollowerReadings, manualBinding } from "./readings.js";
 import { assertStatedNumbers, knownPosts, xNumberOf } from "./reported-posts.js";
 
 const INSTALLATION_ID = "00000000-0000-4000-8000-000000000001";
@@ -129,10 +130,10 @@ async function lockAccount(client: pg.PoolClient, scopeId: string, accountId: st
 }
 
 /** An account of this scope with the same handle, however it was typed. Other scopes are never looked at. */
-async function sameHandle(client: pg.PoolClient, scopeId: string, platform: string, handle: string): Promise<string | null> {
+async function sameHandle(client: pg.PoolClient, scopeId: string, platform: string, handle: string, except: string | null = null): Promise<string | null> {
   const rows = await client.query<{ id: string; display_handle: string }>("SELECT id, display_handle FROM scope_accounts WHERE scope_id = $1 AND platform = $2 AND display_handle IS NOT NULL ORDER BY created_at, id", [scopeId, platform]);
   const plain = (value: string) => { try { return cleanHandle(platform, value).toLowerCase(); } catch { return value.toLowerCase(); } };
-  return rows.rows.find((row) => plain(row.display_handle) === plain(handle))?.id ?? null;
+  return rows.rows.find((row) => row.id !== except && plain(row.display_handle) === plain(handle))?.id ?? null;
 }
 
 export async function createManualStub(
@@ -160,16 +161,21 @@ export async function createManualStub(
   });
 }
 
-/** Changes how an account is shown. What is left out stays. The name proves nothing and changes no ownership. */
+/** Changes how an account typed in by hand is shown. A verified one keeps the name the platform gave it. What is left out stays. The name proves nothing and changes no ownership. */
 export async function renameAccountDisplay(
   pool: pg.Pool,
-  input: { actorUserId: string; scopeId: string; accountId: string; displayHandle?: string | null; displayName?: string | null },
+  input: { actorUserId: string; scopeId: string; accountId: string; displayHandle?: string | null; displayName?: string | null; /** False refuses once when another account here has the handle. */ allowDuplicate?: boolean },
 ): Promise<void> {
   const displayName = optionalLabel(input.displayName, 120);
   await withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "manage_connector");
     const account = await lockAccount(client, input.scopeId, input.accountId);
+    if (account.identity_status !== "UNVERIFIED") throw new ContractError("CONFLICT", { reason: "NAME_FROM_PLATFORM" });
     const displayHandle = optionalLabel(input.displayHandle ? cleanHandle(account.platform, input.displayHandle) : null, 80);
+    if (input.allowDuplicate === false && displayHandle) {
+      const twin = await sameHandle(client, input.scopeId, account.platform, displayHandle, account.id);
+      if (twin) throw new ContractError("CONFLICT", { reason: "LIKELY_DUPLICATE", accountId: twin, handle: displayHandle });
+    }
     await client.query(
       "UPDATE scope_accounts SET display_handle = CASE WHEN $3 THEN $4 ELSE display_handle END, display_name = CASE WHEN $5 THEN $6 ELSE display_name END WHERE id = $1 AND scope_id = $2",
       [account.id, input.scopeId, input.displayHandle !== undefined, displayHandle, input.displayName !== undefined, displayName],
@@ -634,18 +640,20 @@ export async function verifySavedLogin(pool: pg.Pool, input: Parameters<typeof u
   return reconnectVerifiedAccount(pool, input);
 }
 
-export interface AccountReview { reviewId: string; accountId: string; targetAccountId: string; matchedPosts: number; openedAt: string }
+export interface AccountReview { reviewId: string; accountId: string; targetAccountId: string; matchedPosts: number; /** Follower counts typed on the first account. */ followerReadings: number; openedAt: string }
 
 /** Open questions about two accounts in this scope that belong to one profile. */
 export async function listAccountReviews(pool: pg.Pool, input: { actorUserId: string; scopeId: string }): Promise<AccountReview[]> {
   return withTransaction(pool, async (client) => {
     await authorize(client, input.actorUserId, input.scopeId, "read");
-    const rows = await client.query<{ id: string; account_id: string; target_account_id: string; matched: number; created_at: Date }>(
-      `SELECT id, account_id, target_account_id, jsonb_array_length(verified_posts) AS matched, created_at FROM account_identity_evidence
+    const rows = await client.query<{ id: string; account_id: string; target_account_id: string; matched: number; followers: number; created_at: Date }>(
+      `SELECT id, account_id, target_account_id, jsonb_array_length(verified_posts) AS matched, created_at,
+              (SELECT count(*)::int FROM account_snapshots s WHERE s.account_id = account_identity_evidence.account_id AND s.scope_id = $1 AND s.trust = 'SELF_REPORTED' AND ${inEffect("account_snapshots", "s")}) AS followers
+       FROM account_identity_evidence
        WHERE scope_id = $1 AND review_status = 'PENDING' ORDER BY created_at, id LIMIT 100`,
       [input.scopeId],
     );
-    return rows.rows.map((row) => ({ reviewId: row.id, accountId: row.account_id, targetAccountId: row.target_account_id, matchedPosts: row.matched, openedAt: row.created_at.toISOString() }));
+    return rows.rows.map((row) => ({ reviewId: row.id, accountId: row.account_id, targetAccountId: row.target_account_id, matchedPosts: row.matched, followerReadings: row.followers, openedAt: row.created_at.toISOString() }));
   });
 }
 
@@ -691,7 +699,7 @@ async function retireStubLogin(client: pg.PoolClient, scopeId: string, accountId
 export async function decideAccountReview(
   pool: pg.Pool,
   input: { actorUserId: string; scopeId: string; reviewId: string; decision: "approve" | "reject" },
-): Promise<{ status: "APPROVED" | "REJECTED"; importedPosts: number; importedSnapshots: number }> {
+): Promise<{ status: "APPROVED" | "REJECTED"; importedPosts: number; importedSnapshots: number; /** Readings not copied, because the post already has one for that time. */ snapshotsLeft: number; importedFollowers: number; /** Counts not copied, because the other account has its own for that time. */ followersLeft: number }> {
   if (input.decision !== "approve" && input.decision !== "reject") throw new ContractError("VALIDATION_ERROR");
   const reviewId = postUuid(input.reviewId);
   return withTransaction(pool, async (client) => {
@@ -721,13 +729,13 @@ export async function decideAccountReview(
         [review.id, input.actorUserId],
       );
       await audit(client, input.scopeId, input.actorUserId, "account.review_reject", [review.account_id, review.id]);
-      return { status: "REJECTED" as const, importedPosts: 0, importedSnapshots: 0 };
+      return { status: "REJECTED" as const, importedPosts: 0, importedSnapshots: 0, snapshotsLeft: 0, importedFollowers: 0, followersLeft: 0 };
     }
     if (stub.identity_status !== "UNVERIFIED" || target.identity_status !== "VERIFIED" || target.social_profile_id !== review.social_profile_id) {
       throw new ContractError("CONFLICT");
     }
     await assertStubPosts(client, input.scopeId, stub.id, review.verified_posts);
-    const generation = await client.query<{ generation: number; eligible_posts_since: Date }>("SELECT generation, eligible_posts_since FROM scope_accounts WHERE id = $1 AND scope_id = $2", [target.id, input.scopeId]);
+    const generation = await client.query<{ generation: number }>("SELECT generation FROM scope_accounts WHERE id = $1 AND scope_id = $2", [target.id, input.scopeId]);
     const runId = randomUUID();
     await client.query(
       `INSERT INTO collection_runs (id, scope_id, account_id, trigger, actor_user_id, idempotency_key, generation, state, started_at, finished_at)
@@ -735,7 +743,7 @@ export async function decideAccountReview(
       [runId, input.scopeId, target.id, input.actorUserId, `review-import:${review.id}`, generation.rows[0]!.generation],
     );
     const imported: Array<{ sourcePostId: string; targetPostId: string; snapshots: Array<[string, string]> }> = [];
-    let importedSnapshots = 0;
+    let importedSnapshots = 0, snapshotsLeft = 0;
     for (const declared of review.verified_posts) {
       const source = await client.query<{ manual_dedup_key: string | null; canonical_url: string | null; published_at: Date | null; discovered_at: Date; content_metadata: Record<string, unknown>; metadata_source: string }>(
         "SELECT manual_dedup_key, canonical_url, published_at, discovered_at, content_metadata, metadata_source FROM posts WHERE id = $1 AND account_id = $2 AND scope_id = $3 FOR UPDATE",
@@ -772,7 +780,7 @@ export async function decideAccountReview(
           [targetPostId, target.id, declared.externalPostId, JSON.stringify(lineage)],
         );
       } else {
-        if (post.published_at && post.published_at.getTime() < generation.rows[0]!.eligible_posts_since.getTime()) throw new ContractError("CONFLICT");
+        // A copied post stays self-reported, so it may be older than the cutoff; collection leaves it alone (decision 0028).
         targetPostId = randomUUID();
         await client.query(
           `INSERT INTO posts (id, scope_id, account_id, external_post_id, manual_dedup_key, canonical_url, published_at, discovered_at, content_metadata, metadata_source)
@@ -793,8 +801,7 @@ export async function decideAccountReview(
       const snapshots = await client.query<SnapshotRow>(
         `${WITHDRAWN_CHAIN("$1")} SELECT id, observation_key, source_kind, trust, supersedes_snapshot_id FROM post_snapshots
          WHERE post_id = $1 AND account_id = $2 AND scope_id = $3 AND id NOT IN (SELECT id FROM gone)
-           AND NOT EXISTS (SELECT 1 FROM post_snapshots there WHERE there.post_id = $4 AND there.observed_at = post_snapshots.observed_at AND there.trust = 'SELF_REPORTED' AND NOT there.withdrawn
-             AND NOT EXISTS (SELECT 1 FROM post_snapshots later WHERE later.supersedes_snapshot_id = there.id))
+           AND NOT EXISTS (SELECT 1 FROM post_snapshots there WHERE there.post_id = $4 AND there.observed_at = post_snapshots.observed_at AND there.trust = 'SELF_REPORTED' AND ${inEffect("post_snapshots", "there")})
          ORDER BY observed_at, collected_at, id`,
         // One self-reported reading per moment (decision 0025): the owning account's own stays, the original keeps the other.
         [declared.postId, stub.id, input.scopeId, targetPostId],
@@ -822,15 +829,18 @@ export async function decideAccountReview(
         remaining = remaining.filter((snapshot) => !copies.has(snapshot.id));
       }
       importedSnapshots += copies.size;
+      const counting = await client.query<{ id: string }>(`SELECT id FROM post_snapshots s WHERE post_id = $1 AND scope_id = $2 AND trust = 'SELF_REPORTED' AND ${inEffect("post_snapshots", "s")}`, [declared.postId, input.scopeId]);
+      snapshotsLeft += counting.rows.filter((row) => !copies.has(row.id)).length;
       await client.query("UPDATE posts SET deletion_state = 'MERGED' WHERE id = $1 AND account_id = $2 AND scope_id = $3", [declared.postId, stub.id, input.scopeId]);
       imported.push({ sourcePostId: declared.postId, targetPostId, snapshots: [...copies.entries()] });
     }
+    const followers = await copyFollowerReadings(client, { scopeId: input.scopeId, from: stub.id, to: target.id, runId, reviewId: review.id });
     await client.query(
       `UPDATE account_identity_evidence SET review_status = 'APPROVED', decided_by_user_id = $2, decided_at = clock_timestamp(), imported = $3::jsonb
        WHERE id = $1`,
       [review.id, input.actorUserId, JSON.stringify(imported)],
     );
     await audit(client, input.scopeId, input.actorUserId, "account.review_import", [stub.id, target.id, review.id]);
-    return { status: "APPROVED" as const, importedPosts: imported.length, importedSnapshots };
+    return { status: "APPROVED" as const, importedPosts: imported.length, importedSnapshots, snapshotsLeft, ...followers };
   });
 }

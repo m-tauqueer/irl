@@ -42,6 +42,8 @@ Owner decisions are confirmed in the conversation. Technical baseline decisions 
 
 - [0027 — Importing the files platforms give to creators](0027-platform-export-files.md): technical decision. X's Content export is imported after a confirmed download time; Instagram and LinkedIn files are read but not stored yet; a post number from a file is a claim, never an official id.
 
+- [0028 — Older posts may be entered by hand; collection keeps its cutoff](0028-older-self-reported-posts.md): product decision made for the owner. Self-reported posts may predate `eligiblePostsSince`; discovery, polling and the database still refuse collected ones.
+
 ## Change protocol
 
 Record context, decision, rejected alternatives, consequences, evidence, affected documents and implementation tasks. Supersede an old record instead of deleting the history. Changing a default must not silently migrate existing observations or invalidate historical report semantics.

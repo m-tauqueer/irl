@@ -3,8 +3,9 @@ import { isDeepStrictEqual } from "node:util";
 import type pg from "pg";
 import { ContractError, POST_COUNTERS, supportsMetric, type PostCounter } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
-import { cleanText, metricColumns, readExportFile, type ExportFormat, type ParsedExport, type RowSkip } from "@ca/domain";
+import { cleanText, earliestPublication, metricColumns, readExportFile, type ExportFormat, type ParsedExport, type RowSkip } from "@ca/domain";
 import { authorize } from "./access.js";
+import { inEffect } from "./in-effect.js";
 import { manualBinding } from "./readings.js";
 import { knownPosts, postIndex } from "./reported-posts.js";
 
@@ -27,7 +28,7 @@ const STORED: Record<Exclude<ExportFormat, "linkedin-aggregate-xlsx-v1">, Partia
 };
 const FORMATS: readonly string[] = [...Object.keys(STORED), "linkedin-aggregate-xlsx-v1"];
 
-export type ExportRowSkip = RowSkip | "BEFORE_TRACKING" | "POST_REMOVED" | "PUBLISHED_AFTER_READING" | "OWN_READING_TOO_EARLY" | "DIFFERENT_VALUE" | "READING_EXISTS" | "OTHER_ACCOUNT";
+export type ExportRowSkip = RowSkip | "BEFORE_PLATFORM" | "POST_REMOVED" | "PUBLISHED_AFTER_READING" | "OWN_READING_TOO_EARLY" | "DIFFERENT_VALUE" | "READING_EXISTS" | "WITHDRAWN" | "OTHER_ACCOUNT";
 type RefusalReason = "WRONG_PLATFORM" | "NO_HANDLE" | "WRONG_ACCOUNT" | "COMPANY_ACCOUNT" | "READING_IN_FUTURE" | "READING_BEFORE_POST" | "READING_BEFORE_TOTAL" | "OTHER_READING_TIME";
 
 /** The file is readable but may not be imported this way. `found` is untrusted text; `at` is an ISO instant. */
@@ -46,6 +47,10 @@ interface Summary {
   total: number; newPosts: number; readings: number; alreadyStored: number;
   /** Posts typed by hand that the file's links recognised. */
   matchedByLink: number;
+  /** Readings of posts from before tracking began here. They are kept by hand and never collected (decision 0028). */
+  olderPosts: number;
+  /** Also bring back readings that somebody withdrew one by one. */
+  restoreWithdrawn: boolean;
   withMissingValues: number; skippedRows: number; skipped: SkipGroup[];
   /** The confirmed download time, which names this upload. */
   readAt: string;
@@ -121,33 +126,44 @@ const metricsOf = (counts: Record<string, string | null>, kind: "post" | "accoun
   metricColumns(Object.entries(counts).map(([name, value]) => ({ name, availability: value === null ? "NOT_RETURNED" as const : "PRESENT" as const, quality: "EXACT" as const, value })), "manual", kind);
 
 interface StoredReading {
-  id: string; subject: string; supersedes: string | null; withdrawn: boolean;
+  id: string; subject: string; supersedes: string | null; withdrawn: boolean; /** Withdrawn together with its whole import. */ undone: boolean;
   metadata: Record<string, { availability?: string; quality?: string; value?: string; display?: string }>;
 }
-interface AtMoment { /** The reading that counts now. */ current: StoredReading; /** It and what it replaced. */ chain: StoredReading[] }
+interface AtMoment {
+  /** The reading that counts now, if one does. */
+  current: StoredReading | null;
+  /** It and what it replaced. */
+  chain: StoredReading[];
+  /** Readings that somebody took back one by one. Undoing an import is not that: it is made to import again. */
+  takenBack: StoredReading[];
+}
 
-/** The self-reported readings that count at one moment, with the ones they corrected. A withdrawn moment is free again. */
+/** What is known of each post, or of the account, at one moment. */
 async function readingsAt(client: pg.PoolClient, table: "post_snapshots" | "account_snapshots", scopeId: string, accountId: string, at: Date): Promise<Map<string, AtMoment>> {
   const rows = (await client.query<StoredReading>(
-    `SELECT id, ${table === "post_snapshots" ? "post_id" : "account_id"} AS subject, supersedes_snapshot_id AS supersedes, withdrawn, metric_metadata AS metadata FROM ${table}
+    `SELECT id, ${table === "post_snapshots" ? "post_id" : "account_id"} AS subject, supersedes_snapshot_id AS supersedes, withdrawn, metric_metadata AS metadata,
+            withdrawn AND EXISTS (SELECT 1 FROM collection_runs run WHERE run.id = ${table}.collection_run_id AND run.idempotency_key LIKE 'undo:%') AS undone FROM ${table}
      WHERE scope_id = $1 AND account_id = $2 AND observed_at = $3 AND trust = 'SELF_REPORTED' ORDER BY collected_at, id`, [scopeId, accountId, at])).rows;
   const byId = new Map(rows.map((row) => [row.id, row]));
   const replaced = new Set(rows.flatMap((row) => row.supersedes ?? []));
   const found = new Map<string, AtMoment>();
-  for (const current of rows) {
-    if (current.withdrawn || replaced.has(current.id)) continue;
+  for (const head of rows) {
+    if (replaced.has(head.id)) continue;
     const chain: StoredReading[] = [];
-    for (let row: StoredReading | undefined = current; row; row = row.supersedes ? byId.get(row.supersedes) : undefined) chain.push(row);
-    found.set(current.subject, { current, chain });
+    for (let row: StoredReading | undefined = head; row; row = row.supersedes ? byId.get(row.supersedes) : undefined) chain.push(row);
+    const moment = found.get(head.subject) ?? { current: null, chain: [], takenBack: [] };
+    if (!head.withdrawn) { moment.current = head; moment.chain = chain; } else if (!head.undone) moment.takenBack.push(...chain.slice(1));
+    found.set(head.subject, moment);
   }
   return found;
 }
 
 type Compared = { kind: "ADD" } | { kind: "ALREADY" } | { kind: "SKIP"; reason: ExportRowSkip; column?: string; stored?: string; file?: string };
 /** One reading per moment (decision 0025): the same values are already stored, anything else is left out and named. */
-function against(there: AtMoment | undefined, counts: Record<string, string | null>, kind: "post" | "account"): Compared {
+function against(there: AtMoment | undefined, counts: Record<string, string | null>, kind: "post" | "account", restoreWithdrawn: boolean): Compared {
   if (!there) return { kind: "ADD" };
   const metadata = plain(metricsOf(counts, kind).metadata);
+  if (!there.current) return !restoreWithdrawn && there.takenBack.some((row) => isDeepStrictEqual(row.metadata, metadata)) ? { kind: "SKIP", reason: "WITHDRAWN" } : { kind: "ADD" };
   // The same file again changes nothing, even when someone has corrected the reading since.
   if (there.chain.some((row) => isDeepStrictEqual(row.metadata, metadata))) return { kind: "ALREADY" };
   for (const [name, value] of Object.entries(counts)) {
@@ -161,13 +177,12 @@ function against(there: AtMoment | undefined, counts: Record<string, string | nu
 type Outcome = { post: StagedPost; postId: string | null; by: "official" | "stated" | "link" | null; undated: boolean } & Compared;
 
 /** Compares staged posts with what is stored now. The preview shows the result; the commit repeats it under the account lock. */
-async function compare(client: pg.PoolClient, input: { scopeId: string; accountId: string; cutoff: Date; readAt: Date }, staged: StagedPost[]): Promise<Outcome[]> {
+async function compare(client: pg.PoolClient, input: { scopeId: string; accountId: string; platform: string; readAt: Date; restoreWithdrawn: boolean }, staged: StagedPost[]): Promise<Outcome[]> {
   const find = postIndex(await knownPosts(client, input.scopeId, input.accountId));
   const stored = await readingsAt(client, "post_snapshots", input.scopeId, input.accountId, input.readAt);
   // A post typed without a time takes the file's. Its own readings must then not be older than the post.
   const earliest = new Map((await client.query<{ id: string; at: Date }>(
-    `SELECT s.post_id AS id, min(s.observed_at) AS at FROM post_snapshots s JOIN posts ON posts.id = s.post_id AND posts.published_at IS NULL WHERE posts.scope_id = $1 AND posts.account_id = $2 AND NOT s.withdrawn
-       AND NOT EXISTS (SELECT 1 FROM post_snapshots later WHERE later.supersedes_snapshot_id = s.id) GROUP BY s.post_id`, [input.scopeId, input.accountId])).rows.map((row) => [row.id, row.at.getTime()]));
+    `SELECT s.post_id AS id, min(s.observed_at) AS at FROM post_snapshots s JOIN posts ON posts.id = s.post_id AND posts.published_at IS NULL WHERE posts.scope_id = $1 AND posts.account_id = $2 AND ${inEffect("post_snapshots", "s")} GROUP BY s.post_id`, [input.scopeId, input.accountId])).rows.map((row) => [row.id, row.at.getTime()]));
   const taken = new Set<string>();
   return staged.map((post): Outcome => {
     let match = find(post.id, post.url);
@@ -176,12 +191,12 @@ async function compare(client: pg.PoolClient, input: { scopeId: string; accountI
     if (match) taken.add(match.post.id);
     const base = { post, postId: match?.post.id ?? null, by: match?.by ?? null, undated: match !== null && match.post.publishedAt === null };
     const skip = (reason: ExportRowSkip): Outcome => ({ ...base, kind: "SKIP", reason });
-    if (Date.parse(post.publishedAt) < input.cutoff.getTime()) return skip("BEFORE_TRACKING");
+    if (Date.parse(post.publishedAt) < earliestPublication(input.platform).getTime()) return skip("BEFORE_PLATFORM");
     if (!match) return { ...base, kind: "ADD" };
     if (match.post.state !== "ACTIVE") return skip("POST_REMOVED");
     if (match.post.publishedAt && match.post.publishedAt.getTime() > input.readAt.getTime()) return skip("PUBLISHED_AFTER_READING");
     if (base.undated && (earliest.get(match.post.id) ?? Infinity) < Date.parse(post.publishedAt)) return skip("OWN_READING_TOO_EARLY");
-    return { ...base, ...against(stored.get(match.post.id), post.counts, "post") };
+    return { ...base, ...against(stored.get(match.post.id), post.counts, "post", input.restoreWithdrawn) };
   });
 }
 
@@ -224,7 +239,7 @@ function totalReadAt(date: string, readAt: Date): Date {
 }
 
 /** Works out what an import would add at the confirmed download time, and keeps that for one hour. */
-export async function previewExportImport(pool: pg.Pool, input: Target & { bytes: Uint8Array; readAt: Date; now?: Date }): Promise<ExportPreview> {
+export async function previewExportImport(pool: pg.Pool, input: Target & { bytes: Uint8Array; readAt: Date; restoreWithdrawn?: boolean; now?: Date }): Promise<ExportPreview> {
   if (Number.isNaN(input.readAt.getTime())) throw new ContractError("VALIDATION_ERROR");
   await assertExportTarget(pool, input);
   const file = await readExportFile(input.bytes);
@@ -239,7 +254,7 @@ export async function previewExportImport(pool: pg.Pool, input: Target & { bytes
     if (newest > readAt) throw new ExportImportRefusal("READING_BEFORE_POST", null, newest);
     await otherReadingTime(client, { ...input, hash, readAt });
 
-    const summary: Summary = { total: file.total, newPosts: 0, readings: 0, alreadyStored: 0, matchedByLink: 0, withMissingValues: 0, skippedRows: 0, skipped: [], readAt, recordedAt: readAt, accountUnnamed: isUnnamed(file), followers: file.followers };
+    const summary: Summary = { total: file.total, newPosts: 0, readings: 0, alreadyStored: 0, matchedByLink: 0, olderPosts: 0, restoreWithdrawn: input.restoreWithdrawn === true, withMissingValues: 0, skippedRows: 0, skipped: [], readAt, recordedAt: readAt, accountUnnamed: isUnnamed(file), followers: file.followers };
     let rows: Array<StagedPost | StagedFollowers> = [];
     let sample: ExportPreview["sample"] = [];
     let counters: PostCounter[] = [];
@@ -247,7 +262,7 @@ export async function previewExportImport(pool: pg.Pool, input: Target & { bytes
     if (file.format === "linkedin-aggregate-xlsx-v1") {
       const at = totalReadAt(file.followers!.date, input.readAt), followers = file.followers!.value;
       summary.recordedAt = at.toISOString();
-      const result = against((await readingsAt(client, "account_snapshots", input.scopeId, input.accountId, at)).get(input.accountId), { followers }, "account");
+      const result = against((await readingsAt(client, "account_snapshots", input.scopeId, input.accountId, at)).get(input.accountId), { followers }, "account", summary.restoreWithdrawn);
       if (result.kind === "SKIP") skips.push({ row: 1, reason: result.reason, ...(result.column ? { column: result.column, stored: result.stored!, file: result.file! } : {}) });
       else if (result.kind === "ALREADY") summary.alreadyStored = 1;
       else { rows = [{ row: 1, followers }]; summary.readings = 1; }
@@ -262,7 +277,7 @@ export async function previewExportImport(pool: pg.Pool, input: Target & { bytes
         if (Object.values(counts).every((value) => value === null)) { skips.push({ row: post.row, reason: "NO_COUNTS" }); continue; }
         staged.push({ row: post.row, id: post.platformPostId, url: post.url, publishedAt: post.publishedAt, text: post.text === null ? null : Array.from(post.text.slice(0, MAX_TEXT * 2)).slice(0, MAX_TEXT).join(""), counts });
       }
-      const outcomes = await compare(client, { scopeId: input.scopeId, accountId: input.accountId, cutoff: account.eligible_posts_since, readAt: input.readAt }, staged);
+      const outcomes = await compare(client, { scopeId: input.scopeId, accountId: input.accountId, platform: account.platform, readAt: input.readAt, restoreWithdrawn: summary.restoreWithdrawn }, staged);
       const additions = outcomes.filter((outcome) => outcome.kind === "ADD");
       for (const outcome of outcomes) if (outcome.kind === "SKIP") skips.push({ row: outcome.post.row, reason: outcome.reason, ...(outcome.column ? { column: outcome.column, stored: outcome.stored!, file: outcome.file! } : {}) });
       rows = additions.map((outcome) => outcome.post);
@@ -270,6 +285,7 @@ export async function previewExportImport(pool: pg.Pool, input: Target & { bytes
       summary.readings = additions.length;
       summary.alreadyStored = outcomes.filter((outcome) => outcome.kind === "ALREADY").length;
       summary.matchedByLink = additions.filter((outcome) => outcome.by === "link").length;
+      summary.olderPosts = additions.filter((outcome) => Date.parse(outcome.post.publishedAt) < account.eligible_posts_since.getTime()).length;
       summary.withMissingValues = additions.filter((outcome) => Object.values(outcome.post.counts).includes(null)).length;
       sample = additions.slice(0, SHOWN).map(({ post, postId }) => ({ row: post.row, name: postNames(post)[0]!, publishedAt: post.publishedAt, isNew: postId === null, counts: post.counts }));
     }
@@ -329,7 +345,7 @@ export async function commitExportImport(pool: pg.Pool, input: CommitInput): Pro
         [runId, scopeId, accountId, input.actorUserId, `import:${input.importId}`, now, JSON.stringify({ importId: input.importId, formatVersion: format })],
       );
       const where: Where = { client, scopeId, accountId, importId: input.importId, bindingId, runId, at: new Date(summary.recordedAt), now, format };
-      const counted = format === "linkedin-aggregate-xlsx-v1" ? await storeFollowers(where, (rows[0] as StagedFollowers).followers) : await storePosts(where, account.eligible_posts_since, rows as StagedPost[]);
+      const counted = format === "linkedin-aggregate-xlsx-v1" ? await storeFollowers(where, (rows[0] as StagedFollowers).followers, summary.restoreWithdrawn) : await storePosts(where, { platform: account.platform, restoreWithdrawn: summary.restoreWithdrawn }, rows as StagedPost[]);
       const result: ExportCommitResult = { importId: input.importId, runId, ...counted };
       await client.query("UPDATE collection_runs SET result_counts = $2::jsonb WHERE id = $1", [runId, JSON.stringify({ inserted: result.readings, newPosts: result.newPosts, alreadyImported: result.alreadyStored, excluded: summary.skippedRows })]);
       await insertAuditEvent(client, { scopeId, actorUserId: input.actorUserId, action: "import.commit", targetIds: [input.importId, runId], operationId: input.importId });
@@ -347,9 +363,9 @@ export async function commitExportImport(pool: pg.Pool, input: CommitInput): Pro
 interface Where { client: pg.PoolClient; scopeId: string; accountId: string; importId: string; bindingId: string; runId: string; at: Date; now: Date; format: string }
 type Counted = Pick<ExportCommitResult, "newPosts" | "readings" | "alreadyStored">;
 
-async function storePosts(where: Where, cutoff: Date, rows: StagedPost[]): Promise<Counted> {
+async function storePosts(where: Where, options: { platform: string; restoreWithdrawn: boolean }, rows: StagedPost[]): Promise<Counted> {
   const { client, scopeId, accountId, importId, bindingId, runId, at, now, format } = where;
-  const outcomes = await compare(client, { scopeId, accountId, cutoff, readAt: at }, rows);
+  const outcomes = await compare(client, { scopeId, accountId, readAt: at, ...options }, rows);
   // Something changed since the preview so that a reviewed row no longer fits: nothing is stored.
   if (outcomes.some((outcome) => outcome.kind === "SKIP")) changed();
   const additions = outcomes.filter((outcome) => outcome.kind === "ADD");
@@ -387,9 +403,9 @@ async function storePosts(where: Where, cutoff: Date, rows: StagedPost[]): Promi
   return { newPosts: posts.length, readings: readings.length, alreadyStored: outcomes.length - additions.length };
 }
 
-async function storeFollowers(where: Where, followers: string): Promise<Counted> {
+async function storeFollowers(where: Where, followers: string, restoreWithdrawn: boolean): Promise<Counted> {
   const { client, scopeId, accountId, importId, bindingId, runId, at, now, format } = where;
-  const there = against((await readingsAt(client, "account_snapshots", scopeId, accountId, at)).get(accountId), { followers }, "account");
+  const there = against((await readingsAt(client, "account_snapshots", scopeId, accountId, at)).get(accountId), { followers }, "account", restoreWithdrawn);
   if (there.kind === "SKIP") changed();
   if (there.kind === "ALREADY") return { newPosts: 0, readings: 0, alreadyStored: 1 };
   await client.query(
@@ -458,7 +474,7 @@ export async function undoImport(pool: pg.Pool, input: { actorUserId: string; sc
     const removed = await client.query(
       `UPDATE posts SET deletion_state = 'DELETED', reported_post_id = NULL
        WHERE account_id = $1 AND scope_id = $2 AND content_metadata ->> 'importId' = $3 AND deletion_state = 'ACTIVE' AND external_post_id IS NULL AND metadata_source = 'IMPORT'
-         AND NOT EXISTS (SELECT 1 FROM post_snapshots s WHERE s.post_id = posts.id AND NOT s.withdrawn AND NOT EXISTS (SELECT 1 FROM post_snapshots later WHERE later.supersedes_snapshot_id = s.id))`,
+         AND NOT EXISTS (SELECT 1 FROM post_snapshots s WHERE s.post_id = posts.id AND ${inEffect("post_snapshots", "s")})`,
       [accountId, scopeId, importId],
     );
     const undo: UndoResult = { importId, withdrawn, removedPosts: removed.rowCount ?? 0 };

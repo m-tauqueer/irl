@@ -29,7 +29,7 @@ export class EntryController {
   @Post("scopes/:scopeId/accounts/:accountId/rename")
   async rename(@Param("scopeId") id: string, @Param("accountId") accountId: string, @Req() request: ApiRequest) {
     const { pool, ...who } = await this.actor(request, id);
-    await renameAccountDisplay(pool, { ...who, accountId: uuid(accountId), displayHandle: textField(request.body?.displayHandle, 300) });
+    await renameAccountDisplay(pool, { ...who, accountId: uuid(accountId), displayHandle: textField(request.body?.displayHandle, 300), allowDuplicate: request.body?.allowDuplicate === true || request.body?.allowDuplicate === "true" });
     return { ok: true };
   }
 
@@ -44,6 +44,7 @@ export class EntryController {
       dedupKey: optionalText(body?.dedupKey, POST_NAME_MAX) ?? null,
       post: optionalText(body?.post, POST_TEXT_MAX * 2) ?? null,
       publishedAt: optionalText(body?.publishedAt, 40) ?? null,
+      entryKey: optionalText(body?.observationKey, 120) ?? null,
       reading: metrics.length > 0 ? { metrics, observedAt: optionalText(body?.observedAt, 40) ?? new Date().toISOString(), observationKey: optionalText(body?.observationKey, 120) ?? "first" } : null,
     });
     return { postId, snapshotId, scopeId: who.scopeId };

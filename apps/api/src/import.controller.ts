@@ -14,7 +14,7 @@ export class ImportController {
     const pool = this.database.getPool();
     const actorUserId = await authenticatedUser(pool, request, true);
     // The content is checked for size, format version, columns and rows; nothing is written but the preview.
-    return previewImportBatch(pool, { actorUserId, scopeId: uuid(id), accountId: uuid(request.body?.accountId), format: request.body?.format, content: request.body?.content });
+    return previewImportBatch(pool, { actorUserId, scopeId: uuid(id), accountId: uuid(request.body?.accountId), format: request.body?.format, content: request.body?.content, restoreWithdrawn: request.body?.restoreWithdrawn === true });
   }
 
   @Post("scopes/:scopeId/imports/:importId/commit")

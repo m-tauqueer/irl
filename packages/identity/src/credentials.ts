@@ -3,6 +3,7 @@ import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { insertAuditEvent, withTransaction } from "@ca/database";
 import { X_LOGIN_PENDING } from "@ca/domain";
+import { inEffect } from "./in-effect.js";
 import { authorize, type ActorAccess } from "./access.js";
 import { assertOutboundAllowed } from "./outbound.js";
 import { CREDENTIAL_ENVELOPE_VERSION, openCredential, sealCredential, type CredentialBinding, type CredentialKeyring } from "./crypto.js";
@@ -290,7 +291,11 @@ export async function listAccountHealth(pool: pg.Pool, input: { actorUserId: str
               (SELECT max(finished_at) FROM collection_runs WHERE collection_runs.account_id = scope_accounts.id AND collection_runs.scope_id = scope_accounts.scope_id AND collection_runs.state = 'SUCCEEDED'
                  AND collection_runs.trigger NOT IN ('MANUAL', 'IMPORT', 'CORRECTION', 'REVIEW_IMPORT', 'IDENTITY')) AS last_collected_at,
               (SELECT max(finished_at) FROM collection_runs WHERE collection_runs.account_id = scope_accounts.id AND collection_runs.scope_id = scope_accounts.scope_id AND collection_runs.state = 'SUCCEEDED'
-                 AND collection_runs.trigger IN ('MANUAL', 'IMPORT', 'CORRECTION', 'REVIEW_IMPORT')) AS last_manual_entry_at
+                 AND collection_runs.trigger IN ('MANUAL', 'IMPORT', 'CORRECTION', 'REVIEW_IMPORT')
+                 -- An entry counts while something it stored still does; a withdrawal is not an entry.
+                 AND (EXISTS (SELECT 1 FROM post_snapshots s WHERE s.collection_run_id = collection_runs.id AND ${inEffect("post_snapshots", "s")})
+                   OR EXISTS (SELECT 1 FROM account_snapshots s WHERE s.collection_run_id = collection_runs.id AND ${inEffect("account_snapshots", "s")})
+                   OR NOT EXISTS (SELECT 1 FROM post_snapshots s WHERE s.collection_run_id = collection_runs.id UNION ALL SELECT 1 FROM account_snapshots s WHERE s.collection_run_id = collection_runs.id))) AS last_manual_entry_at
        FROM scope_accounts
        LEFT JOIN LATERAL (SELECT * FROM collector_bindings WHERE account_id = scope_accounts.id AND scope_id = scope_accounts.scope_id AND superseded_at IS NULL
          ORDER BY (source_kind = 'OFFICIAL_API') DESC, created_at DESC, id LIMIT 1) AS bindings ON true
