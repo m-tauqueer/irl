@@ -19,6 +19,8 @@ export interface OfferedSentences {
 /** At most this many of each are offered, which bounds the size and cost of a request. */
 export const SENTENCE_LIMITS = Object.freeze({ findings: 14, gaps: 10, hypotheses: 2, suggestions: 6, limitations: 5 });
 
+/** Older posts may be entered by hand (decision 0028). */
+const OLD_POST_HOURS = 30 * 24;
 const AT_AGE = "of earlier posts at the same age";
 const RATES: ReadonlySet<FactKind> = new Set(["ENGAGEMENT_RATE", "PERIOD_ENGAGEMENT_RATE"]);
 const usable = (fact: EvidenceFact): boolean => fact.status === "AVAILABLE" || fact.status === "COUNTER_DECREASE";
@@ -191,9 +193,12 @@ export function draftSentences(bundle: EvidenceBundle): OfferedSentences {
   const weakest = own(below).sort((left, right) => weight(left) - weight(right)),
     strongest = own(above).sort((left, right) => weight(right) - weight(left));
   const name = (fact: EvidenceFact) => measureWord(bare(fact), platform);
+  // The next post would need as long to reach the age of an old one, so nothing is measured against an old post's age.
+  const old = of("COUNT_COMPARISON").some((fact) => Number(fact.values.ageHours ?? 0) > OLD_POST_HOURS);
   const suggest = (text: string, from: readonly EvidenceFact[]) => {
-    suggestions.push(say(text, from.slice(0, 12)));
+    if (!old || !text.includes("at the same age")) suggestions.push(say(text, from.slice(0, 12)));
   };
+  if (old) suggest("record the same measures for the next post at regular intervals so its pace can be measured.", levels);
   const beats = (fact: EvidenceFact) => `then check whether ${name(fact)} ${be([fact.metric])} above the median ${AT_AGE}`,
     against = (fact: EvidenceFact) => `compare ${name(fact)} with this post at the same age`;
   const change = (fact: EvidenceFact, second = false): string => {

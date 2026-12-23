@@ -4,7 +4,7 @@ import test, { after, before } from "node:test";
 import type pg from "pg";
 import { ContractError } from "@ca/contracts";
 import { withTransaction } from "@ca/database";
-import { REPORT_OUTPUT_TOKENS, evidenceFingerprint, fixtureReportRuntime, productionReportRuntime, type AiProvider, type PreparedReportRequest, type ProviderRaw, type EvidenceBundle, type ReportRuntime, type ReportSubject } from "@ca/domain";
+import { REPORT_OUTPUT_TOKENS, evidenceFingerprint, isProven, offeredSentences, fixtureReportRuntime, productionReportRuntime, type AiProvider, type PreparedReportRequest, type ProviderRaw, type EvidenceBundle, type ReportRuntime, type ReportSubject } from "@ca/domain";
 import { beginReportAttempt, disconnectVerifiedAccount, finishReportAttempt, listScopeReports, readScopeReport, removeMember, saveAnalysisReport } from "@ca/identity";
 import { TransientJobError, reportFailures, reportHandlers, requestReport, settleLostReports, startCommandWorker, startQueueSender, startReportSweeper, type JobCommand, type QueueSender } from "../src/index.js";
 import { countRows, freshDatabase, insertUser, insertWorkspace, waitFor } from "./helpers.js";
@@ -464,6 +464,43 @@ test("cached text follows the evidence: new data, corrections, generation, polic
   const after = await listScopeReports(pool, { actorUserId: w.owner, scopeId: w.scopeId, runtime, now: NOW });
   assert.ok(after.reports.every((report) => report.subject?.removed && report.subject.label === "removed post"));
   assert.equal(JSON.stringify([gone, after]).includes("post-0"), false, "a removed post's name is not shown");
+});
+
+test("a report on a hand-entered post from years ago has its true age, and nothing in it calls the post new", async () => {
+  await open();
+  const w = await world(3), published = new Date("2023-12-01T08:00:00.000Z"), old = randomUUID();
+  await pool.query("INSERT INTO posts (id, scope_id, account_id, manual_dedup_key, published_at, discovered_at, metadata_source) VALUES ($1, $2, $3, 'old post', $4, $5, 'MANUAL')", [old, w.scopeId, w.accountId, published, T0]);
+  w.posts.push(old);
+  await observe(w, old, 1, "10");
+  const { runtime } = runtimeOf();
+  const report = async (subject: ReportSubject): Promise<EvidenceBundle> => {
+    const { requestId } = await ask(w, runtime, { subject });
+    await deliver(requestId!, runtime);
+    assert.equal(await stateOf(requestId!), "READY");
+    return (await pool.query<{ evidence: EvidenceBundle }>("SELECT evidence FROM report_requests WHERE id = $1", [requestId])).rows[0]!.evidence;
+  };
+  const texts = (bundle: EvidenceBundle) => { const all = offeredSentences(bundle); return [...all.findings, ...all.gaps, ...all.hypotheses, ...all.suggestions].map(({ text }) => text); };
+  const age = (hours: number) => (at(hours).getTime() - published.getTime()) / 3_600_000;
+
+  const once = await report(postSubject(w, 3)), first = once.facts.find((fact) => fact.kind === "COUNT_COMPARISON" && fact.metric === "likes")!;
+  assert.deepEqual([first.status, first.values.ageHours, first.values.comparedPosts], ["BASELINE_INSUFFICIENT", age(1), 0]);
+  assert.equal(once.facts.some((fact) => fact.kind === "SPEED"), false, "one reading has no speed, whatever the age");
+  await observe(w, old, 3, "30");
+  const twice = await report(postSubject(w, 3));
+  assert.equal(twice.facts.find((fact) => fact.kind === "COUNT_COMPARISON")!.values.ageHours, age(3));
+  assert.equal(twice.facts.find((fact) => fact.kind === "SPEED")!.values.perHour, 10, "the change between its readings, not since publication");
+  // It was published before the period, so its lifetime total is not part of the period's.
+  const period = await report({ type: "account_period", accountId: w.accountId, from: "2026-12-01", to: "2026-12-02" });
+  assert.deepEqual([period.facts.find((fact) => fact.kind === "PERIOD_TOTAL" && fact.metric === "likes")!.values.total, period.facts.find((fact) => fact.kind === "PERIOD_TOTAL" && fact.metric === "likes")!.values.posts], ["90", 3]);
+
+  for (const bundle of [once, twice, period]) {
+    assert.ok(texts(bundle).length > 3);
+    for (const text of texts(bundle)) assert.doesNotMatch(text, /\b(?:new|newest|recent|recently|just published|fresh|today)\b/i);
+    for (const claim of ["The post is new.", "This is a recent post.", "The post was recently published.", "The newest post has few likes.", "Likes grew since publication.", "Likes were recorded for this new post.", "The post is too new to compare.", "Likes cannot be compared because the post is new."]) {
+      for (const section of ["measured", "gap"] as const) assert.equal(isProven(claim, section, bundle.facts, bundle), false, claim);
+    }
+  }
+  for (const bundle of [once, twice]) assert.equal(texts(bundle).some((text) => text.includes("at the same age")), false, "the next post would need years to reach that age");
 });
 
 test("a report stored before the platform was recorded still opens, and is not called outdated for its older shape", async () => {
