@@ -205,7 +205,7 @@ test("imports that overlap, or data that changes after the preview, never store 
 });
 
 test("a post number from a file claims nothing: it reserves no identity, starts no official read and joins only the platform's own list", async () => {
-  const { pool, owner, scopeId, accountId, preview, commit } = await world("irl_export_identity");
+  const { pool, scopeId, accountId, preview, commit } = await world("irl_export_identity");
   const bytes = file(row(ONE, "10"), row(TWO, "20"));
   await commit(await preview(bytes));
 
