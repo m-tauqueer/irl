@@ -8,13 +8,21 @@ irl is a self-hosted analytics app for creators: X first, then LinkedIn and Inst
 
 | Branch | Contents | State |
 |---|---|---|
-| `main` | Everything through P10, CI and LinkedIn fixes, and entering, correcting and withdrawing data by hand (decisions 0025, 0028) | Every check has passed, in two runs: 370 passed and 1 failed, then the failing suite passed 59 of 59 after its test was fixed |
-| `wip/overview` | Overview with "What grew", sorting, search and CSV of posts (0026) | Unfinished. An independent review found 7 problems. The fixes are written, and the growth and overview tests passed (27). No other suite has run on the last commit |
-| `wip/file-import` | Uploading the files X, Instagram and LinkedIn give to creators (0027) | Unfinished. Reading, storing and undoing work on the server and have tests. The screens cover X only |
-| `wip/ai-checker` | The checker that refuses false sentences in AI reports | Code finished. Unit, API and worker suites passed. No full run yet on the last commit |
-| `wip/report-pages` | Print a report, delete a report, show whether the AI limit leaves room (0029) | Unfinished and not reviewed. Contains `wip/ai-checker` |
+| `main` | Everything through P10, CI and LinkedIn fixes, and entering, correcting and withdrawing data by hand (decisions 0025, 0028) | Passed on the first laptop. On GitHub 367 passed and 4 failed, for two reasons that `wip/overview` fixes |
+| `wip/overview` | Overview with "What grew", sorting, search and CSV of posts (0026) | **Everything passed on GitHub (404).** An independent review found 7 problems. The fixes are written but nobody has reviewed them |
+| `wip/file-import` | Uploading the files X, Instagram and LinkedIn give to creators (0027) | Unfinished. Reading, storing and undoing work on the server and have tests. The screens cover X only, and some are behind the server. On GitHub 393 passed and 11 failed |
+| `wip/ai-checker` | The checker that refuses false sentences in AI reports | Code finished. On GitHub 383 passed and 4 failed, the same 4 as on `main` |
+| `wip/report-pages` | Print a report, delete a report, show whether the AI limit leaves room (0029) | Written but not reviewed. Contains `wip/ai-checker`. On GitHub 398 passed and 4 failed, the same 4 as on `main` |
 
-All four branches compile and pass lint. None has had a full run on its last commit.
+All branches compile and pass lint. The GitHub results are from 2026-12-23, on the first push of each branch. They are under Actions in the repository, with full logs.
+
+Why tests fail on GitHub:
+
+- **On `main`, `wip/ai-checker`, `wip/report-pages` and `wip/file-import`** (`screens`, `shell`, `erasure`): the posts page is 24 px wider than a tablet screen with the fonts of GitHub's computer, and the erasure journey measures a button that is half under the top bar. `wip/overview` fixes both, so merge it first and then merge `main` into the others.
+- **Only on `wip/file-import`:**
+  - `apps/web/test`: no sentence yet for the refusal `COMPANY_ACCOUNT` and the reason `BEFORE_PLATFORM`.
+  - `isolation.e2e.mjs`: no case for the new route `POST scopes/:scopeId/imports/:importId/undo`. Add one: a colleague and a removed member must be refused.
+  - `upload.e2e.mjs` and `entry.e2e.mjs`: the journeys wait for fields that are not visible in the import panel. Find out whether the page or the journey is wrong before changing either.
 
 `main` has one known fault that `wip/overview` fixes: withdrawing the only reading of a post makes the overview page fail.
 
@@ -47,10 +55,10 @@ Load on the machine:
 
 ## 3. What to do next, in this order
 
-1. **Finish `wip/overview`.** Run the domain, identity, web and browser suites and fix what fails. Check the seven review points in section 4. Replace the `VERIFY_RESULT` placeholder in `docs/evidence/reading-it-back.md` with the real result. Merge into `main`.
-2. **Finish `wip/file-import`.** Add screens for Instagram files, LinkedIn files and "Undo this import". Remove the "before the start date" exclusion (`BEFORE_TRACKING`, `trackingSince`), because decision 0028 accepts older posts; use `earliestPublication(platform)` in `packages/domain/src/entry.ts` instead. Update decision 0027, which still says that Instagram and LinkedIn are read only. Have the security fixes reviewed (section 4). Merge.
-3. **Merge `wip/ai-checker`** after a full run.
-4. **Finish `wip/report-pages`.** Run its tests, have the deletion reviewed, merge.
+1. **Merge `wip/overview`.** Its tests pass. First have the fixes for the seven review points in section 4 reviewed by someone who did not write them. Replace the `VERIFY_RESULT` placeholder in `docs/evidence/reading-it-back.md` with the real result. Merge into `main`.
+2. **Finish `wip/file-import`.** Merge `main` into it and fix the failures listed in section 1. Add screens for Instagram files, LinkedIn files and "Undo this import". Remove the "before the start date" exclusion (`BEFORE_TRACKING`, `trackingSince`), because decision 0028 accepts older posts; use `earliestPublication(platform)` in `packages/domain/src/entry.ts` instead. Update decision 0027, which still says that Instagram and LinkedIn are read only. Have the security fixes reviewed (section 4). Merge.
+3. **Merge `wip/ai-checker`** after merging `main` into it and a full run.
+4. **Finish `wip/report-pages`.** Merge `main` into it, have the deletion of reports reviewed, run everything, merge.
 5. **Run `pnpm verify --browser` and `pnpm audit` on the merged `main`.**
 6. **Check the live AI again**, only with the owner's key and permission: `scripts/live-report-check.mjs` on `wip/ai-checker` uses invented facts and stops at 0.05 dollars. Without `LIVE=yes` it sends nothing. The last run published 21 of 22 reports. Then replace `docs/evidence/p07-live-reports.md`, which shows reports from an older version, and update `docs/evidence/p07.md`.
 7. **Walk through the whole app** at 1440 and 390 px, light and dark, as a new user. Known wishes: say "Comments" instead of "Replies" for LinkedIn, remove empty gaps when three platforms are shown.
