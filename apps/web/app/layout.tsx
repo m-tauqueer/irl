@@ -5,6 +5,7 @@ import { Shell } from "./shell";
 import "./ui.css";
 import "./shell.css";
 import "./charts.css";
+import "./print.css";
 
 export const metadata: Metadata = { title: { default: "irl", template: "%s · irl" }, description: "Self-hosted creator analytics" };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: [{ media: "(prefers-color-scheme: light)", color: "#f3f3f1" }, { media: "(prefers-color-scheme: dark)", color: "#0a0a0b" }] };

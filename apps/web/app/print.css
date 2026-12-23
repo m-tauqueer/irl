@@ -1,0 +1,43 @@
+/* Paper: the content of a page in black on white, whatever theme is on. Navigation, buttons and forms stay behind. */
+@page { margin: 16mm 14mm; }
+@media print {
+  html, html.dark {
+    color-scheme: light;
+    --paper: #ffffff; --card: #ffffff; --chip: #ffffff; --ink: #000000; --muted: #333333; --line: #bbbbbb; --control-line: #777777;
+    --accent-text: #000000; --good: #000000; --good-bg: #ffffff; --warn: #000000; --warn-bg: #ffffff; --bad: #000000; --bad-bg: #ffffff;
+    --data: #000000; --data-soft: #777777;
+  }
+  body { font-size: 11pt; }
+  h1 { font-size: 18pt; }
+  h2 { font-size: 13pt; }
+  .side-slot, .topbar, .tabbar, .skip, nav, .btn, .chart-tip, .no-print, .card-head > a, .notice a, .stack > p:first-child:has(> a) { display: none !important; }
+  /* A form on paper is no use. The filters stay, because they say which account and range is shown. */
+  form:not(.filters), .card:has(> form), .card:has(> details form) { display: none; }
+  /* A closed section stays closed, except where the paper would otherwise lack part of the record. */
+  details.more:not([open]):not(.print-open) { display: none; }
+  details.print-open::details-content { content-visibility: visible; display: block; block-size: auto; }
+  details.more > summary::before { display: none; }
+
+  /* Ordinary blocks break across pages more reliably than grids. */
+  .shell, .main-col, .stack, .card, .claims, .claim { display: block; min-height: 0; }
+  .canvas { max-width: none; padding: 0; }
+  .stack > * + *, .card > * + *, .claims > * + * { margin-top: 12px; }
+  .claim > * + * { margin-top: 4px; }
+  .card { border: 0; border-top: 1px solid var(--control-line); border-radius: 0; padding: 12px 0 0; }
+  .notice { border: 1px solid var(--control-line); }
+  .claim { padding-bottom: 12px; }
+  .evidence { display: block; }
+  .evidence li { display: inline; }
+  .evidence li + li::before { content: "; "; }
+  .evidence a { display: inline; padding: 0; border: 0; }
+  a { text-decoration: none; }
+  .table-wrap { overflow: visible; margin: 0; padding: 0; }
+  .table { font-size: 9.5pt; }
+  .table th { white-space: normal; }
+  .table tr:target > * { background: none; }
+
+  p, li { orphans: 3; widows: 3; }
+  h1, h2, h3, .card-head, summary { break-after: avoid; }
+  .claim, .notice, .stats, .chart, tr, li, dl.facts > div { break-inside: avoid; }
+  thead { display: table-header-group; }
+}

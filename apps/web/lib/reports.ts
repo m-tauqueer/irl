@@ -8,7 +8,7 @@ export interface ReportRow { reportId: string; subject: Subject | null; asOf: st
 export interface ReportOverview { availability: Availability; writer: { provider: string; model: string } | null; requests: ReportRequestRow[]; reports: ReportRow[] }
 export interface Fact { evidenceId: string; kind: string; metric: string; status: string; values: Record<string, string | number | null>; direction: "UP" | "DOWN" | "FLAT" | null; observedAt: string | null; snapshotIds: string[] }
 export interface Claim { text: string; evidenceIds: string[] }
-export type ReportView =
+export type ReportView = { mayDelete: boolean } & (
   | { kind: "FACTS"; reportId: string }
   | { kind: "WITHDRAWN"; reportId: string; subject: Subject; generatedAt: string }
   | {
@@ -16,7 +16,7 @@ export type ReportView =
     report: { summary: Claim; observations: Claim[]; hypotheses: Array<Claim & { limitation: string }>; suggestions: Claim[]; limitations: string[] };
     generatedAt: string; asOf: string; latestObservedAt: string | null; knowledgeCutoffAt: string; freshness: "CURRENT" | "NEWER_DATA" | "SOURCES_CHANGED"; lastCollectionFailedAt: string | null;
     provider: string; model: string; usage: { inputTokens?: number | null; outputTokens?: number | null; costMicros?: string };
-  };
+  });
 
 export const WRITER_LABEL: Record<string, string> = { claude: "Claude", openai: "OpenAI" };
 export function subjectTitle(subject: Subject): string {
@@ -35,6 +35,17 @@ const OFF: Record<string, { title: string; text: string }> = {
   LIMIT_REACHED: { title: "The AI limit is used up", text: "No new report can be requested until the operator raises the limit. Stored reports stay readable." },
 };
 export const offText = (reason: string): { title: string; text: string } => OFF[reason] ?? OFF.AI_DISABLED!;
+
+/**
+ * Whether another report fits, for everybody in the scope. No amounts: one operator key serves every scope, so what is
+ * left also tells what the others used (decision 0029). Null while reports are off for another reason, which is said elsewhere.
+ */
+export function allowance(availability: Availability, active: number): { tone: "good" | "neutral" | "warn"; state: string; text: string } | null {
+  if (availability.status === "ON") return { tone: "good", state: "Room for another report", text: "A report about very much data can still be refused." };
+  if (availability.status === "BUSY") return { tone: "neutral", state: "Room, but wait for a report to finish", text: "Only a few can be written at the same time." };
+  if (availability.reason !== "LIMIT_REACHED") return null;
+  return { tone: "warn", state: "Limit reached", text: active > 0 ? "A report in progress may use less than was set aside for it, so look again when it ends." : "Deleting a report does not give room back." };
+}
 
 /** Said beside "Try again", because each try is another call. */
 const USED = "The call counts against the AI limit.";

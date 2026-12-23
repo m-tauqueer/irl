@@ -3,11 +3,12 @@ import { postName, type PostPage } from "../../../../lib/analytics";
 import { load, type ScopeDetail } from "../../../../lib/api";
 import { formatAgo } from "../../../../lib/format";
 import { pageQuery, selectionFrom } from "../../../../lib/range";
-import { WRITER_LABEL, failureOf, offText, subjectRange, subjectTitle, type ReportOverview, type ReportRequestRow } from "../../../../lib/reports";
+import { WRITER_LABEL, allowance, failureOf, offText, subjectRange, subjectTitle, type ReportOverview, type ReportRequestRow } from "../../../../lib/reports";
 import { ActionForm } from "../../../action-form";
 import { ObservationKey } from "../../../observation-key";
 import { Badge, Card, Empty, Notice, PageHead, Time } from "../../../ui";
 import { Unavailable } from "../../../unavailable";
+import { DeletedNotice } from "./deleted";
 import { ReportProgress } from "./progress";
 
 export const metadata = { title: "AI Analyst" };
@@ -51,11 +52,14 @@ export default async function AnalystPage({ params, searchParams }: { params: Pr
   const label = (accountId: string) => names.find((account) => account.accountId === accountId)?.label;
   const personal = scope.data.kind === "PERSONAL";
   const off = availability.status === "OFF" ? offText(availability.reason) : null;
+  const room = allowance(availability, active);
   return <div className="stack">
     <PageHead title="AI Analyst">{writer ? <>{WRITER_LABEL[writer.provider] ?? writer.provider} explains stored counts in words. </> : "A model explains stored counts in words. "}Every number is calculated here, without a model.</PageHead>
+    {query.deleted === "1" && <DeletedNotice />}
     <ReportProgress active={active} summary={`${active} report${active === 1 ? "" : "s"} in progress, ${requests.length - active} failed, ${reports.length} stored.`} />
     {off && <Notice title={off.title}>{off.text} All other pages work without it.{(availability.status === "OFF" && (availability.reason === "AI_DISABLED" || availability.reason === "LIVE_DISPATCH_OFF")) && " Nothing is sent to a model."}{postId && <> <a href={`/scopes/${id}/posts/${encodeURIComponent(postId)}`}>Back to the post</a></>}</Notice>}
     {availability.status === "BUSY" && <Notice title="Reports are being written">As many as allowed are in progress. You can ask for another when one is done.</Notice>}
+    {room && <p className="row"><strong>AI allowance</strong><Badge tone={room.tone}>{room.state}</Badge><span className="muted small">{room.text}</span></p>}
     {open && <div className="grid-2">
       <Card title="Explain a post" id="post">{!posts.ok && !postId ? <p>The posts could not be loaded. Reload the page to try again.</p> : choices.length === 0 && !postId ? <p className="muted">There are no posts to explain yet.</p> : <ActionForm endpoint={`${base}/reports`} label="Request post report" done={DONE} messages={REFUSED}>
         <label className="field">Post<select className="input" name="postId" required defaultValue={postId ?? ""}>{!postId && <option value="" disabled>Choose a post</option>}

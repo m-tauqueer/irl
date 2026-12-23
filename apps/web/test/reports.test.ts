@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { factText, failureOf, limitationText, offText, type Fact } from "../lib/reports.ts";
+import { allowance, factText, failureOf, limitationText, offText, type Fact } from "../lib/reports.ts";
 
 const fact = (kind: string, metric: string, values: Fact["values"], extra: Partial<Fact> = {}): Fact => ({ evidenceId: "E1", kind, metric, status: "AVAILABLE", values, direction: null, observedAt: null, snapshotIds: [], ...extra });
 
@@ -50,4 +50,12 @@ test("every code the server can send has its own words", () => {
   const unknown = failureOf("SOMETHING_NEW").text;
   for (const code of failures) assert.notEqual(failureOf(code).text, unknown, code);
   for (const reason of ["LIVE_DISPATCH_OFF", "RATE_CARD_MISSING", "LIMITS_UNSET", "LIMIT_REACHED"]) assert.notEqual(offText(reason), offText("AI_DISABLED"), reason);
+});
+
+test("the allowance is told as a state without an amount, and only when a limit decides it", () => {
+  const told = [allowance({ status: "ON" }, 0), allowance({ status: "BUSY" }, 5), allowance({ status: "OFF", reason: "LIMIT_REACHED" }, 0), allowance({ status: "OFF", reason: "LIMIT_REACHED" }, 1)];
+  assert.deepEqual(told.map((item) => item?.state), ["Room for another report", "Room, but wait for a report to finish", "Limit reached", "Limit reached"]);
+  for (const item of told) assert.doesNotMatch(`${item!.state} ${item!.text}`, /\d|\$|token/i);
+  assert.match(told[3]!.text, /in progress/);
+  for (const reason of ["AI_DISABLED", "LIVE_DISPATCH_OFF", "OUTBOUND_HOLD", "RATE_CARD_MISSING", "LIMITS_UNSET"]) assert.equal(allowance({ status: "OFF", reason }, 0), null, reason);
 });
